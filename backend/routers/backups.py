@@ -26,14 +26,15 @@ from models.clients import Client
 from routers.assignments import Assignment
 from routers.expenses import Expense
 from routers.capital import CapitalRecord
+from routers.balance_sheet import BalanceSheetRecord
 from routers.talent import Shortlist
 from routers.service_info import ServiceInfo
 from models.operations import AttendanceRecord, RequirementRecord, RecruitmentRecord, DocumentRecord, AuditRecord
 
 router = APIRouter(prefix="/admin/backups", dependencies=[Depends(require_owner)])
 BASE_COLLECTIONS = ("clients", "invoice_companies", "workers", "jobs", "assignments", "company_requests", "shortlists", "invoices", "payroll", "expenses", "resume_files", "client_logos", "settings")
-COLLECTIONS = (*BASE_COLLECTIONS, "attendance", "staffing_requirements", "recruitment", "documents", "audit_events", "capital_contributions")
-MODELS = {"capital_contributions": CapitalRecord, "attendance": AttendanceRecord, "staffing_requirements": RequirementRecord, "recruitment": RecruitmentRecord, "documents": DocumentRecord, "audit_events": AuditRecord,"clients": Client, "invoice_companies": InvoiceCompany, "workers": Worker, "jobs": Job,
+COLLECTIONS = (*BASE_COLLECTIONS, "attendance", "staffing_requirements", "recruitment", "documents", "audit_events", "capital_contributions", "balance_sheets")
+MODELS = {"balance_sheets": BalanceSheetRecord, "capital_contributions": CapitalRecord, "attendance": AttendanceRecord, "staffing_requirements": RequirementRecord, "recruitment": RecruitmentRecord, "documents": DocumentRecord, "audit_events": AuditRecord,"clients": Client, "invoice_companies": InvoiceCompany, "workers": Worker, "jobs": Job,
           "assignments": Assignment, "company_requests": CompanyRequest, "shortlists": Shortlist,
           "invoices": Invoice, "payroll": Payroll, "expenses": Expense}
 MAX_BYTES = 64 * 1024 * 1024
