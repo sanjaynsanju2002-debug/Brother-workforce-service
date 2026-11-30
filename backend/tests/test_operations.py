@@ -23,7 +23,7 @@ os.environ.setdefault("DB_NAME", "bws_operations_test")
 
 from lib import attendance_report_email, auth, daily_attendance
 from lib.ledger import today
-from routers import admin, assignments, backups, clients, employee_attendance, expenses, finance, invoices, operations, payments, payroll, public, team
+from routers import admin, assignments, backups, capital, clients, employee_attendance, expenses, finance, invoices, operations, payments, payroll, public, team
 from server import app
 from tests.test_invoices import payload as invoice_payload
 from tests.test_site_improvements import BusinessCollection, Database as BaseDatabase
@@ -114,7 +114,7 @@ def store(monkeypatch):
         initial = copy.deepcopy(getattr(db, name).records) if hasattr(db, name) else []
         setattr(db, name, Collection()); getattr(db, name).records = initial
     db.jobs.records = []; db.company_requests.records = []
-    for module in (attendance_report_email, auth, daily_attendance, admin, assignments, backups, clients, employee_attendance, expenses, finance, invoices, operations, payments, payroll, public, team): monkeypatch.setattr(module, "db", db)
+    for module in (attendance_report_email, auth, daily_attendance, admin, assignments, backups, capital, clients, employee_attendance, expenses, finance, invoices, operations, payments, payroll, public, team): monkeypatch.setattr(module, "db", db)
     return db
 
 

@@ -210,10 +210,12 @@ function Dashboard({
     }
   }, [account.data, activeTab]);
   const attendancePending = useRef({ dirty: false, busy: false });
+  const capitalPending = useRef({ dirty: false, busy: false });
   const leaveAttendance = () => {
-    if (activeTab !== "attendance") return true;
-    if (attendancePending.current.busy) { toast.info("Wait for attendance to finish saving before leaving."); return false; }
-    return !attendancePending.current.dirty || window.confirm("Discard unsaved attendance changes before leaving this section?");
+    if (!["attendance", "profit-loss"].includes(activeTab)) return true;
+    const pending = activeTab === "attendance" ? attendancePending.current : capitalPending.current;
+    if (pending.busy) { toast.info("Wait for the current save to finish before leaving."); return false; }
+    return !pending.dirty || window.confirm("Discard unsaved changes before leaving this section?");
   };
   const navigateSection = (tab: string) => { if (tab === activeTab || leaveAttendance()) setActiveTab(tab); };
   const sectionEnabled = (...tabs: string[]) => !!account.data && allowedTab(account.data.role, activeTab) && tabs.includes(activeTab);
@@ -1041,7 +1043,7 @@ function Dashboard({
             <Invoices />
           </AdminSection>
           <AdminSection activeTab={activeTab} value="expenses" className="mt-0"><Expenses /></AdminSection>
-          <AdminSection activeTab={activeTab} value="profit-loss" className="mt-0"><ProfitLoss /></AdminSection>
+          <AdminSection activeTab={activeTab} value="profit-loss" className="mt-0"><ProfitLoss canManageCapital={account.data?.role === "owner"} onPendingChange={state => { capitalPending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="payroll" className="mt-0"><Payroll /></AdminSection>
           <AdminSection activeTab={activeTab} value="attendance" className="mt-0">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-sky-200 bg-sky-50 p-4 sm:p-5">

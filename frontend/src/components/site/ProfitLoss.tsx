@@ -1,3 +1,4 @@
+import OwnerCapital from "./OwnerCapital";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,8 @@ import { apiGet } from "@/lib/api";
 import { formatIndianDate } from "@/lib/calendarDate";
 import { indiaToday, monthLabel, rupees, type ProfitLoss as ProfitLossData } from "@/lib/finance";
 
-export default function ProfitLoss() {
+export default function ProfitLoss({ canManageCapital = false, onPendingChange }: { canManageCapital?: boolean; onPendingChange?: (state: { dirty: boolean; busy: boolean }) => void } = {}) {
+  const [capitalPending, setCapitalPending] = useState({ dirty: false, busy: false });
   const [month, setMonth] = useState(indiaToday().slice(0, 7));
   const report = useQuery({ queryKey: ["admin-profit-loss", month], queryFn: () => apiGet<ProfitLossData>(`/admin/profit-loss?month=${month}`) });
   const data = report.data;
@@ -15,7 +17,7 @@ export default function ProfitLoss() {
     <section data-testid="profit-loss-panel" className="space-y-6 text-[#0F2444]">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div><h1 className="text-2xl font-bold">Profit &amp; Loss</h1><p className="mt-1 text-sm text-slate-600">Accrued revenue less agency payroll and operating costs, using the same calculation as Company Profitability.</p></div>
-        <div><Label htmlFor="profit-loss-month" className="mb-2 block">Month</Label><DateInput id="profit-loss-month" type="month" value={month} onValueChange={(value) => { if (!value) return false; setMonth(value); }} data-testid="profit-loss-month" /></div>
+        <div><Label htmlFor="profit-loss-month" className="mb-2 block">Month</Label><DateInput id="profit-loss-month" type="month" value={month} disabled={capitalPending.busy} onValueChange={(value) => { if (!value || capitalPending.busy || capitalPending.dirty && !window.confirm("Discard the unsaved capital entry before changing month?")) return false; setMonth(value); }} data-testid="profit-loss-month" /></div>
       </div>
       {report.isPending ? <p role="status">Loading monthly figures…</p> : report.isError ? (
         <div role="alert" className="rounded-xl border border-red-200 bg-white p-6"><p>Monthly figures could not be loaded.</p><Button className="mt-3" variant="outline" onClick={() => report.refetch()}>Try again</Button></div>
@@ -39,6 +41,7 @@ export default function ProfitLoss() {
         <div className="rounded-xl border bg-white p-6">
           <h2 className="font-semibold">Unpaid invoices for this service month</h2><p className="mt-2 text-xl font-bold" data-testid="profit-loss-unpaid">{rupees(data.unpaid_invoice_amount)}</p><p className="mt-1 text-sm text-slate-600">{data.unpaid_invoice_count} unpaid invoice{data.unpaid_invoice_count === 1 ? "" : "s"} · remaining balances, including any tax.</p>
         </div>
+        {canManageCapital && <OwnerCapital key={month} month={month} onPendingChange={state => { setCapitalPending(state); onPendingChange?.(state); }} />}
         <div className="space-y-2 text-sm leading-relaxed text-slate-600"><p>Service charges are automatically included from the latest saved invoice, excluding GST. October services invoiced in November count as October revenue. Revenue includes both paid and pending invoices, before GST. Expenses follow the month of the expense date you enter.</p><p>Saving agency-paid payroll automatically updates Expenses and this report for its payroll month. Agency payroll includes gross wages and employer ESI/PF contributions. Payroll-tagged cash expenses are excluded to avoid double-counting. Record rent, travel and other operating costs in Expenses. Review older salary expenses before trusting profit.</p></div>
       </>}
     </section>
