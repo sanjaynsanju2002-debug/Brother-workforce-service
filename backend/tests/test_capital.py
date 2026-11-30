@@ -13,13 +13,14 @@ async def test_capital_deposit_retry_void_profit_and_backup(store):
     async with session() as client:
         assert (await client.get('/api/admin/capital', params={'month': today()[:7]})).status_code == 401
         await login(client)
-        body = {'request_id': str(uuid4()), 'deposit_date': today(), 'amount': '1234.56', 'bank_name': 'Business bank', 'reference': 'Example reference', 'notes': 'Owner contribution'}
+        body = {'request_id': str(uuid4()), 'deposit_date': today(), 'amount': '1234.56', 'bank_name': 'Business bank', 'reference': 'Example reference', 'notes': 'Owner contribution', 'source_name': 'Example contributor'}
         before = (await client.get('/api/admin/profit-loss', params={'month': today()[:7]})).json()
         created = await client.post('/api/admin/capital', json=body)
         assert created.status_code == 200, created.text
         entry = created.json()
         assert entry['amount'] == '1234.56' and entry['status'] == 'Active'
         assert entry['created_by'] == 'Owner' and entry['revision'] == 1
+        assert entry['source_name'] == 'Example contributor' and entry['bank_name'] == 'Business bank'
         assert (await client.post('/api/admin/capital', json=body)).json()['id'] == entry['id']
         assert len(store.capital_contributions.records) == 1
         assert (await client.post('/api/admin/capital', json={**body, 'amount': '1500'})).status_code == 409
@@ -66,4 +67,5 @@ async def test_capital_validation_and_owner_only_access(store):
         assert account.status_code == 200, account.text
         assert (await finance.post('/api/admin/login', json={'username': 'example.finance', 'pin': '12345678'})).status_code == 200
         assert (await finance.get('/api/admin/capital', params={'month': today()[:7]})).status_code == 403
+        assert (await finance.get('/api/admin/balance-sheet?month=2026-10')).status_code == 403
         assert (await finance.post('/api/admin/capital', json=body)).status_code == 403

@@ -1,0 +1,145 @@
+"""Owner-reviewed closing balances; missing bank balances are never invented."""
+import calendar
+import hashlib
+import json
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from lib.auth import require_owner
+from lib.db import db
+from lib.ledger import LedgerAmount, amount, money, today
+from lib.months import MONTH_PATTERN, service_month
+from lib.profitability import profit_report
+from routers.operations import write_record
+
+router = APIRouter(prefix="/admin/balance-sheet", dependencies=[Depends(require_owner)])
+
+
+class ClosingBalances(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bank: LedgerAmount | None = None
+    cash: LedgerAmount | None = None
+    receivables: LedgerAmount | None = None
+    fixed_assets: LedgerAmount | None = None
+    other_assets: LedgerAmount | None = None
+    loans: LedgerAmount | None = None
+    payables: LedgerAmount | None = None
+    tax_payable: LedgerAmount | None = None
+    other_liabilities: LedgerAmount | None = None
+    opening_capital: LedgerAmount | None = None
+    opening_retained_earnings: Decimal | None = Field(default=None, ge=-100_000_000_000_000, le=100_000_000_000_000, decimal_places=2, allow_inf_nan=False)
+    drawings: LedgerAmount | None = None
+
+
+class BalanceSheetInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    month: str = Field(pattern=MONTH_PATTERN)
+    revision: int | None = Field(default=None, ge=1)
+    source_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    balances: ClosingBalances
+    reviewed: bool = False
+    notes: str = Field(default="", max_length=1000)
+
+
+class BalanceSheetRecord(BaseModel):
+    id: str
+    month: str = Field(pattern=MONTH_PATTERN)
+    revision: int = Field(ge=1)
+    source_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    balances: ClosingBalances
+    reviewed: bool
+    notes: str = ""
+    reviewed_by: str | None = None
+    reviewed_at: str | None = None
+    created_at: str
+    updated_at: str
+
+
+def closing_date(month):
+    year, number = map(int, month.split("-"))
+    day = f"{month}-{calendar.monthrange(year, number)[1]:02d}"
+    if day > today():
+        raise HTTPException(422, "Choose a completed month for the balance sheet")
+    return day
+
+
+def calculate(balances, capital, profit):
+    values = balances.model_dump()
+    total = lambda fields: sum((amount(values[field]) for field in fields), Decimal("0"))
+    assets = total(("bank", "cash", "receivables", "fixed_assets", "other_assets"))
+    liabilities = total(("loans", "payables", "tax_payable", "other_liabilities"))
+    equity = amount(capital) + amount(profit) + total(("opening_capital", "opening_retained_earnings")) - amount(values["drawings"])
+    return {"assets": money(assets), "liabilities": money(liabilities), "equity": money(equity),
+            "liabilities_and_equity": money(liabilities + equity), "difference": money(assets - liabilities - equity),
+            "missing_balances": [key for key, value in values.items() if value is None]}
+
+
+async def sources(month):
+    day = closing_date(month)
+    capital = await db.capital_contributions.find({"status": "Active", "deposit_date": {"$lte": day}}, {"_id": 0}).to_list(None)
+    capital_total = sum((amount(row["amount"]) for row in capital), Decimal("0"))
+    source_data = {"capital": capital}
+    invoice_rows = await db.invoices.find({}, {"_id": 0}).to_list(None)
+    source_data["invoices"] = [row for row in invoice_rows if service_month(row) is None or service_month(row) <= month]
+    for collection in ("payroll", "expenses"):
+        source_data[collection] = await db[collection].find({"month": {"$lte": month}}, {"_id": 0, "bill_data": 0}).to_list(None)
+    class Cursor:
+        def __init__(self, rows): self.rows = rows
+        async def to_list(self, count): return self.rows if count is None else self.rows[:count]
+        def __aiter__(self):
+            async def iterate():
+                for row in self.rows: yield row
+            return iterate()
+    def collection(rows):
+        return SimpleNamespace(find=lambda *args, **kwargs: Cursor(rows))
+    clients = await db.clients.find({}, {"id": 1, "name": 1, "archived": 1}).to_list(None)
+    snapshot = SimpleNamespace(clients=collection(clients), **{name: collection(source_data[name]) for name in ("invoices", "payroll", "expenses")})
+    report = await profit_report(snapshot, month, through_month=True)
+    profit = sum((amount(row["profit"]) for row in report["items"]), Decimal("0"))
+    # Include revisions, receipts and details, so review becomes stale even when a
+    # source edit happens to leave the aggregate profit unchanged.
+    canonical = {key: sorted(rows, key=lambda row: str(row.get("id", ""))) for key, rows in source_data.items()}
+    fingerprint = hashlib.sha256(json.dumps(canonical, sort_keys=True, default=str).encode()).hexdigest()
+    warnings = []
+    if report["unassigned_invoice_count"]:
+        warnings.append("Some invoices have no service month and are excluded from accumulated profit. Assign their months before reconciling.")
+    invoice_months = {(row.get("company_id"), service_month(row)) for row in source_data["invoices"] if service_month(row)}
+    payroll_months = {(row.get("company_id"), row.get("month")) for row in source_data["payroll"]}
+    missing_payroll = invoice_months - payroll_months
+    if missing_payroll:
+        warnings.append("Some invoiced companies have no saved payroll. Confirm whether salary costs are missing or client-paid.")
+    return {"as_of": day, "recorded_capital": money(capital_total), "accumulated_profit": money(profit),
+            "source_fingerprint": fingerprint, "warnings": warnings, "unassigned_invoice_count": report["unassigned_invoice_count"]}
+
+
+@router.get("")
+async def get_balance_sheet(month: str = Query(pattern=MONTH_PATTERN)):
+    source = await sources(month)
+    saved = await db.balance_sheets.find_one({"id": f"balance-sheet-{month}"}, {"_id": 0})
+    balances = ClosingBalances(**(saved or {}).get("balances", {}))
+    totals = calculate(balances, source["recorded_capital"], source["accumulated_profit"])
+    stale = bool(saved and saved["source_fingerprint"] != source["source_fingerprint"])
+    reconciled = bool(saved and saved.get("reviewed") and not stale and not totals["missing_balances"] and totals["difference"] == "0.00")
+    return {"month": month, **source, "saved": BalanceSheetRecord(**saved) if saved else None, "totals": totals,
+            "sources_changed": stale, "status": "Reconciled" if reconciled else "Review needed" if stale else "Draft"}
+
+
+@router.put("", response_model=BalanceSheetRecord)
+async def save_balance_sheet(payload: BalanceSheetInput, request: Request):
+    source = await sources(payload.month)
+    if payload.source_fingerprint != source["source_fingerprint"]:
+        raise HTTPException(409, "Invoices, payroll, expenses or capital changed. Reload the source figures and review closing balances before saving.")
+    totals = calculate(payload.balances, source["recorded_capital"], source["accumulated_profit"])
+    if payload.reviewed and (totals["missing_balances"] or totals["difference"] != "0.00" or source["unassigned_invoice_count"]):
+        raise HTTPException(422, "Enter every closing balance (zero if none), assign invoice months and reconcile the difference before marking reviewed.")
+    request.state.audit_subject = f"Balance sheet · {payload.month}"
+    return await write_record("balance_sheets", f"balance-sheet-{payload.month}", {
+        "month": payload.month, "source_fingerprint": payload.source_fingerprint,
+        "balances": payload.balances.model_dump(mode="json"), "reviewed": payload.reviewed, "notes": payload.notes,
+        "reviewed_by": request.state.admin["name"] if payload.reviewed else None,
+        "reviewed_at": datetime.now(timezone.utc).isoformat() if payload.reviewed else None,
+    }, payload.revision)

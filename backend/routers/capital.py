@@ -24,6 +24,7 @@ class CapitalInput(BaseModel):
     deposit_date: date
     amount: LedgerAmount = Field(gt=0)
     bank_name: str = Field(min_length=1, max_length=80)
+    source_name: str = Field(default="", max_length=150)
     reference: str = Field(default="", max_length=100)
     notes: str = Field(default="", max_length=300)
 
@@ -34,7 +35,7 @@ class CapitalInput(BaseModel):
             raise ValueError("Choose today or an earlier deposit date")
         return value
 
-    @field_validator("bank_name", "reference", "notes")
+    @field_validator("bank_name", "source_name", "reference", "notes")
     @classmethod
     def plain_text(cls, value):
         if any(ord(character) < 32 for character in value):
@@ -49,6 +50,7 @@ class CapitalRecord(BaseModel):
     amount: LedgerAmount = Field(gt=0)
     amount_paise: int = Field(gt=0)
     bank_name: str
+    source_name: str = ""
     reference: str = ""
     notes: str = ""
     status: Literal["Active", "Voided"]
@@ -98,10 +100,10 @@ async def create_capital(payload: CapitalInput, request: Request):
     record_id = str(payload.request_id)
     values = {"deposit_date": payload.deposit_date.isoformat(), "month": payload.deposit_date.isoformat()[:7],
               "amount": money(payload.amount), "amount_paise": int(payload.amount * 100),
-              "bank_name": payload.bank_name, "reference": payload.reference, "notes": payload.notes}
+              "bank_name": payload.bank_name, "source_name": payload.source_name, "reference": payload.reference, "notes": payload.notes}
     existing = await db.capital_contributions.find_one({"_id": record_id})
     if existing:
-        if any(existing.get(key) != value for key, value in values.items()):
+        if any(existing.get(key, "" if key == "source_name" else None) != value for key, value in values.items()):
             raise HTTPException(409, "This deposit request was saved with different details. Reload the register before recording another entry.")
         return CapitalRecord(**existing)
     record = {"_id": record_id, "id": record_id, **values, "status": "Active", "revision": 1,
@@ -110,7 +112,7 @@ async def create_capital(payload: CapitalInput, request: Request):
         await db.capital_contributions.insert_one(record)
     except DuplicateKeyError:
         existing = await db.capital_contributions.find_one({"_id": record_id})
-        if not existing or any(existing.get(key) != value for key, value in values.items()):
+        if not existing or any(existing.get(key, "" if key == "source_name" else None) != value for key, value in values.items()):
             raise HTTPException(409, "This deposit was already recorded. Reload the register.")
         return CapitalRecord(**existing)
     request.state.audit_subject = f"Owner capital deposit · {record_id}"

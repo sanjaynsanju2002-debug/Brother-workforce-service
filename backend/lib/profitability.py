@@ -13,7 +13,7 @@ def payroll_cost(payroll):
     )), Decimal("0"))
 
 
-async def profit_report(db, month):
+async def profit_report(db, month, *, through_month=False):
     companies = await db.clients.find({}, {"id": 1, "name": 1, "archived": 1}).to_list(None)
     rows = {c["id"]: {"company_id": c["id"], "company_name": c["name"], "archived": c.get("archived", False),
             "revenue": Decimal("0"), "service_charge_income": Decimal("0"), "payroll_cost": Decimal("0"), "unpaid": Decimal("0"), "unpaid_count": 0, "expense_count": 0, "operating_expenses": Decimal("0"), "salary_cash_expenses": Decimal("0"), "payroll_registers": 0, "invoice_count": 0} for c in companies}
@@ -28,7 +28,7 @@ async def profit_report(db, month):
         if attributed is None:
             unassigned_month += amount(inv["totals"]["subtotal"])
             unassigned_count += 1
-        elif attributed == month:
+        elif (attributed <= month if through_month else attributed == month):
             r = row_for(inv.get("company_id"), inv.get("client_name", "Company"))
             r["revenue"] += amount(inv["totals"]["subtotal"])
             # The saved service charge is already part of subtotal. Expose its
@@ -46,11 +46,11 @@ async def profit_report(db, month):
             balance = max(Decimal("0"), amount(inv["totals"]["total"]) - received(inv))
             r["unpaid"] += balance
             r["unpaid_count"] += int(balance > 0)
-    async for p in db.payroll.find({"month": month}, {"company_id": 1, "company_name": 1, "totals": 1, "cost_responsibility": 1}):
+    async for p in db.payroll.find({"month": {"$lte": month} if through_month else month}, {"company_id": 1, "company_name": 1, "totals": 1, "cost_responsibility": 1}):
         r = row_for(p["company_id"], p["company_name"])
         r["payroll_registers"] += 1
         r["payroll_cost"] += payroll_cost(p)
-    async for e in db.expenses.find({"month": month}, {"company_id": 1, "company_name": 1, "amount_paise": 1, "cost_type": 1}):
+    async for e in db.expenses.find({"month": {"$lte": month} if through_month else month}, {"company_id": 1, "company_name": 1, "amount_paise": 1, "cost_type": 1}):
         r = row_for(e.get("company_id"), e.get("company_name", "Company"))
         r["salary_cash_expenses" if e.get("cost_type") == "Payroll" else "operating_expenses"] += Decimal(e["amount_paise"]) / 100
         r["expense_count"] += 1
