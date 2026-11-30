@@ -29,13 +29,14 @@ it("edits five-column invoice items, switches between automatic and manual amoun
     else if (url.endsWith("/companies")) value = [company];
     else if (url.includes("/invoices?")) value = { items: [], total: 0, page: 1, page_size: 50 };
     else if (url.endsWith("/preview")) value = totals(body);
-    else if (url === "/api/admin/invoices" && init?.method === "POST") {
+    else if ((url === "/api/admin/invoices" && init?.method === "POST") || (url === "/api/admin/invoices/saved" && init?.method === "PUT")) {
       saves.push(body);
-      value = { ...body, id: "saved", revision: 1, totals: totals(body), payment_status: "Pending", created_at: "2026-11-02T00:00:00Z", updated_at: "2026-11-02T00:00:00Z" };
+      value = { ...body, id: "saved", revision: saves.length, totals: totals(body), payment_status: "Pending", created_at: "2026-11-02T00:00:00Z", updated_at: "2026-11-02T00:00:00Z" };
     } else throw new Error(`Unexpected request ${url}`);
     return new Response(JSON.stringify(value));
   }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const invalidations = vi.spyOn(client, "invalidateQueries");
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   const change = (selector: string, value: string) => act(() => {
@@ -70,9 +71,22 @@ it("edits five-column invoice items, switches between automatic and manual amoun
     await vi.waitFor(async () => { await act(async () => {}); expect(saves).toHaveLength(1); });
     expect(saves[0].lines[0]).toMatchObject({ category: "Packing", description: "Packing and dispatch support", quantity: "3", rate: "33.33", amount: "100.00" });
     expect(saves[0]).toMatchObject({ company_id: company.id, client_name: company.name, supplier: profile, service_percentage: "0", cgst_percentage: "0", sgst_percentage: "0" });
+    await vi.waitFor(() => {
+      expect(invalidations).toHaveBeenCalledWith({ queryKey: ["admin-profit-loss"] });
+      expect(invalidations).toHaveBeenCalledWith({ queryKey: ["ops", "profitability"] });
+    });
+    invalidations.mockClear();
     change(field("Rate"), "0");
     expect(host.textContent).not.toContain("Manual total");
     await vi.waitFor(async () => { await act(async () => {}); expect((host.querySelector(field("Amount")) as HTMLInputElement).value).toBe("0.00"); });
+    act(() => host.querySelector<HTMLFormElement>('form:has([data-testid="invoice-lines"])')!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(saves).toHaveLength(2);
+      expect(saves[1].revision).toBe(1);
+      expect(invalidations).toHaveBeenCalledWith({ queryKey: ["admin-profit-loss"] });
+      expect(invalidations).toHaveBeenCalledWith({ queryKey: ["ops", "profitability"] });
+    });
   } finally {
     await act(async () => root.unmount()); client.clear(); validity.mockRestore(); vi.unstubAllGlobals(); host.remove();
   }

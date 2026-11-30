@@ -138,6 +138,7 @@ export default function Invoices() {
       setDirty(false);
       qc.invalidateQueries({ queryKey: ["invoices"] });
       qc.invalidateQueries({ queryKey: ["admin-profit-loss"] });
+      qc.invalidateQueries({ queryKey: ["ops", "profitability"] });
       if (format) await download(invoice, format);
       return { invoice, format };
     },
@@ -175,6 +176,7 @@ export default function Invoices() {
       if (page > 1 && history.data?.items.length === 1 && history.data.items[0].id === invoice.id) setPage(page - 1);
       qc.invalidateQueries({ queryKey: ["invoices"] });
       qc.invalidateQueries({ queryKey: ["admin-profit-loss"] });
+      qc.invalidateQueries({ queryKey: ["ops", "profitability"] });
       toast.success(`${invoice.invoice_number} deleted`);
     },
     onError: (error) => { qc.invalidateQueries({ queryKey: ["invoices"] }); toast.error(errorMessage(error)); },
@@ -320,10 +322,11 @@ export default function Invoices() {
                 {([
                   [servicesOnly ? "Wage subtotal (reference only)" : "Charges before ESI, PF and service fee", "base_amount"],
                   ...(!servicesOnly ? [[`ESI (${form.esi_percentage || "0"}%)`, "esi_amount"] as const, [`PF (${form.pf_percentage || "0"}%)`, "pf_amount"] as const] : []),
-                  ["Service charge", "service_charge"], ...(!servicesOnly ? [["Subtotal before GST", "subtotal"] as const] : []),
+                  ["Service charge → Profit & Loss", "service_charge"], ...(!servicesOnly ? [["Subtotal before GST", "subtotal"] as const] : []),
                   ...(legacyGst ? [["GST (recorded amount)", "gst_amount"] as const] : [[`CGST (${form.cgst_percentage || "0"}%)`, "cgst_amount"] as const, [`SGST (${form.sgst_percentage || "0"}%)`, "sgst_amount"] as const]),
                   ["Total", "total"],
                 ] as const).map(([label, key]) => <div key={key} className={`grid grid-cols-[minmax(0,1fr)_minmax(7rem,auto)] items-center gap-3 ${key === "total" ? "border-t border-slate-200 pt-3 text-lg font-bold text-[#0F2444]" : ""}`}><span>{label}</span><span className="text-center tabular-nums" data-testid={`invoice-${key}`}>{totals ? money(totals[key]) : "—"}</span></div>)}
+                <p className="border-t pt-3 text-xs text-slate-600">Saving this invoice includes its service charge in Profit &amp; Loss for the selected Service month. Later changes update the saved amount automatically.</p>
               </div>
             </div>
           </div>
