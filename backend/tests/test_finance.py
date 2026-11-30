@@ -14,7 +14,7 @@ os.environ.setdefault("DB_NAME", "bws_finance_test")
 
 from lib import auth
 from lib.months import parse_billing_period
-from routers import expenses, finance, invoices, payments
+from routers import expenses, finance, invoices, operations, payments
 from server import app
 from tests.test_admin_session_and_application import FakeDB
 from tests.test_invoices import InvoiceCollection, payload
@@ -97,7 +97,7 @@ def db(monkeypatch):
     fake.invoice_counters = Collection()
     fake.invoice_companies = Collection()
     fake.clients = Collection()
-    for module in (auth, expenses, finance, invoices, payments):
+    for module in (auth, expenses, finance, invoices, operations, payments):
         monkeypatch.setattr(module, "db", fake)
     return fake
 
@@ -265,3 +265,94 @@ async def test_service_month_controls_revenue_and_payment_status_only_controls_r
 @pytest.mark.parametrize("period,expected", [("October 2026", "2026-10"), ("Oct-2026", "2026-10"), ("10/2026", "2026-10"), ("2026-10", "2026-10"), ("December 2026", "2026-12"), ("October", None), ("Service period", None), ("13/2026", None)])
 def test_only_unambiguous_legacy_periods_are_assigned(period, expected):
     assert parse_billing_period(period) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("billing_mode", ["managed_services", "services_only"])
+async def test_service_charge_income_follows_saved_invoice_lifecycle(db, billing_mode):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://brothersworkforcesolutions.in") as client:
+        await client.post("/api/admin/login", json={"pin": "123456"})
+        company = (await client.post("/api/admin/invoices/companies", json={"name": "Service income client"})).json()
+        data = payload()
+        data.update(company_id=company["id"], billing_mode=billing_mode, invoice_date="2026-11-05", due_date=None,
+                    service_month="2026-10", billing_period="", service_percentage="10", cgst_percentage="9", sgst_percentage="9",
+                    lines=[{"key": "item_service", "category": "Staffing", "description": "Monthly staffing", "quantity": "1", "rate": "100.01"}])
+
+        async def reports(month="2026-10"):
+            overall = await client.get(f"/api/admin/profit-loss?month={month}")
+            companies = await client.get(f"/api/admin/operations/profitability?month={month}")
+            assert overall.status_code == companies.status_code == 200
+            return overall.json(), companies.json()
+
+        # A form preview must never post income.
+        preview = await client.post("/api/admin/invoices/preview", json={key: value for key, value in data.items() if key != "request_id"})
+        assert preview.status_code == 200, preview.text
+        assert (await reports())[0]["service_charge_income"] == "0.00"
+        response = await client.post("/api/admin/invoices", json=data)
+        assert response.status_code == 200, response.text
+        invoice = response.json()
+        report, company_report = await reports()
+        assert report["service_charge_income"] == "10.00"
+        # The fee is already in subtotal. Never add it twice or include GST as income.
+        assert report["revenue"] == report["profit_loss"] == invoice["totals"]["subtotal"]
+        assert company_report["items"][0]["service_charge_income"] == "10.00"
+        assert report["service_charge_entries"] == company_report["service_charge_entries"]
+        assert report["service_charge_entries"] == [{"invoice_id": invoice["id"], "invoice_number": invoice["invoice_number"],
+            "company_id": company["id"], "company_name": company["name"], "invoice_date": "2026-11-05", "service_month": "2026-10", "revision": 1, "amount": "10.00"}]
+        assert (await reports("2026-11"))[0]["service_charge_income"] == "0.00"
+        # Retrying a successful create cannot duplicate its contribution.
+        assert (await client.post("/api/admin/invoices", json=data)).status_code == 200
+        assert (await reports())[0]["service_charge_income"] == "10.00"
+        update = {key: value for key, value in data.items() if key != "request_id"}
+        update.update(revision=1, service_percentage="12.5", lines=[{**data["lines"][0], "amount": "200.05"}])
+        changed = await client.put(f"/api/admin/invoices/{invoice['id']}", json=update)
+        assert changed.status_code == 200, changed.text
+        report, company_report = await reports()
+        assert report["service_charge_income"] == company_report["items"][0]["service_charge_income"] == "25.01"
+        assert report["service_charge_entries"][0]["revision"] == 2 and len(report["service_charge_entries"]) == 1
+        assert report["profit_loss"] == changed.json()["totals"]["subtotal"]
+        # Stale edits leave both reports unchanged.
+        assert (await client.put(f"/api/admin/invoices/{invoice['id']}", json=update)).status_code == 409
+        assert (await reports())[0]["service_charge_income"] == "25.01"
+        update.update(revision=2, service_month="2026-09", billing_period="September 2026")
+        assert (await client.put(f"/api/admin/invoices/{invoice['id']}", json=update)).status_code == 200
+        assert (await reports())[0]["service_charge_income"] == "0.00"
+        assert (await reports())[0]["service_charge_entries"] == []
+        assert (await reports("2026-09"))[0]["service_charge_income"] == "25.01"
+        # Saving zero clears the old amount instead of leaving stale profit.
+        update.update(revision=3, service_percentage="0")
+        assert (await client.put(f"/api/admin/invoices/{invoice['id']}", json=update)).status_code == 200
+        assert (await reports("2026-09"))[0]["service_charge_income"] == "0.00"
+        assert (await reports("2026-09"))[0]["service_charge_entries"] == []
+        update.update(revision=4, service_percentage="12.5")
+        assert (await client.put(f"/api/admin/invoices/{invoice['id']}", json=update)).status_code == 200
+        assert (await reports("2026-09"))[0]["service_charge_income"] == "25.01"
+        assert (await client.delete(f"/api/admin/invoices/{invoice['id']}?revision=5")).status_code in (200, 204)
+        assert (await reports("2026-09"))[0]["service_charge_income"] == "0.00"
+        assert (await reports("2026-09"))[1]["items"] == []
+        assert db.expenses.records == []  # No duplicate manual ledger entries.
+
+
+@pytest.mark.asyncio
+async def test_service_charge_totals_preserve_payroll_expenses_and_legacy_month_attribution(db):
+    from lib.profitability import profit_report
+    db.clients.records = [{"id": "agency", "name": "Agency payroll client"}, {"id": "client", "name": "Client pays wages"}]
+    db.invoices.records = [
+        {"id": "managed", "invoice_number": "M-1", "invoice_date": "2026-11-01", "company_id": "agency", "client_name": "Agency payroll client", "service_month": "2026-10", "totals": {"service_charge": "100.00", "subtotal": "1100.00", "total": "1298.00"}},
+        {"id": "services", "invoice_number": "S-1", "invoice_date": "2026-11-01", "company_id": "client", "client_name": "Client pays wages", "billing_period": "Oct 2026", "totals": {"service_charge": "50.00", "subtotal": "50.00", "total": "59.00"}},
+        {"id": "unassigned", "billing_period": "Ad hoc", "totals": {"service_charge": "999.00", "subtotal": "999.00", "total": "999.00"}},
+    ]
+    db.payroll.records = [
+        {"month": "2026-10", "company_id": "agency", "company_name": "Agency payroll client", "totals": {"gross_wages": "1000.00"}},
+        {"month": "2026-10", "company_id": "client", "company_name": "Client pays wages", "cost_responsibility": "Client", "totals": {"gross_wages": "1000.00"}},
+    ]
+    db.expenses.records = [
+        {"month": "2026-10", "company_id": "agency", "cost_type": "Operating", "amount_paise": 2000},
+        {"month": "2026-10", "company_id": "agency", "cost_type": "Payroll", "amount_paise": 100000},
+    ]
+    report = await profit_report(db, "2026-10")
+    rows = {row["company_id"]: row for row in report["items"]}
+    assert rows["agency"]["service_charge_income"] == "100.00" and rows["agency"]["profit"] == "80.00"
+    assert rows["client"]["service_charge_income"] == rows["client"]["profit"] == "50.00"
+    assert {entry["invoice_id"] for entry in report["service_charge_entries"]} == {"managed", "services"}
+    assert report["unassigned_invoice_count"] == 1

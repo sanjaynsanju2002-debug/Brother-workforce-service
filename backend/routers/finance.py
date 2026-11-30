@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from lib.auth import require_admin
 from lib.db import db
@@ -13,9 +13,22 @@ from lib.months import MONTH_PATTERN, service_month
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
 
 
+class ServiceChargeEntry(BaseModel):
+    invoice_id: str
+    invoice_number: str
+    company_id: str | None
+    company_name: str
+    invoice_date: str
+    service_month: str
+    revision: int
+    amount: str
+
+
 class ProfitLoss(BaseModel):
     month: str
     revenue: str
+    service_charge_income: str = "0.00"
+    service_charge_entries: list[ServiceChargeEntry] = Field(default_factory=list)
     expenses: str
     profit_loss: str
     invoice_count: int
@@ -38,7 +51,8 @@ async def monthly_profit_loss(month: str = Query(pattern=MONTH_PATTERN)):
     def total(field):
         return sum((Decimal(str(r[field])) for r in rows), Decimal("0"))
     costs = total("payroll_cost") + total("operating_expenses")
-    return ProfitLoss(month=month, revenue=f"{total('revenue'):.2f}", expenses=f"{costs:.2f}",
+    return ProfitLoss(month=month, revenue=f"{total('revenue'):.2f}",
+        service_charge_income=f"{total('service_charge_income'):.2f}", service_charge_entries=report["service_charge_entries"], expenses=f"{costs:.2f}",
         profit_loss=f"{total('profit'):.2f}", invoice_count=sum(r["invoice_count"] for r in rows),
         expense_count=sum(r["expense_count"] for r in rows), unpaid_invoice_amount=f"{total('unpaid'):.2f}",
         unpaid_invoice_count=sum(r["unpaid_count"] for r in rows),

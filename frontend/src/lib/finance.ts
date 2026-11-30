@@ -37,10 +37,14 @@ export interface ExpensePage {
   page_size: number;
 }
 
+export interface ServiceChargeEntry { invoice_id: string; invoice_number: string; company_id: string | null; company_name: string; invoice_date: string; service_month: string; revision: number; amount: string }
+
 export interface ProfitLoss {
   payroll_cost: string; operating_expenses: string; salary_cash_expenses: string; missing_payroll_companies: number;
   month: string;
   revenue: string;
+  service_charge_income: string;
+  service_charge_entries: ServiceChargeEntry[];
   expenses: string;
   profit_loss: string;
   invoice_count: number;

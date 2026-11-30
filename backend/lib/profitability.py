@@ -16,13 +16,14 @@ def payroll_cost(payroll):
 async def profit_report(db, month):
     companies = await db.clients.find({}, {"id": 1, "name": 1, "archived": 1}).to_list(None)
     rows = {c["id"]: {"company_id": c["id"], "company_name": c["name"], "archived": c.get("archived", False),
-            "revenue": Decimal("0"), "payroll_cost": Decimal("0"), "unpaid": Decimal("0"), "unpaid_count": 0, "expense_count": 0, "operating_expenses": Decimal("0"), "salary_cash_expenses": Decimal("0"), "payroll_registers": 0, "invoice_count": 0} for c in companies}
+            "revenue": Decimal("0"), "service_charge_income": Decimal("0"), "payroll_cost": Decimal("0"), "unpaid": Decimal("0"), "unpaid_count": 0, "expense_count": 0, "operating_expenses": Decimal("0"), "salary_cash_expenses": Decimal("0"), "payroll_registers": 0, "invoice_count": 0} for c in companies}
     def row_for(cid, name):
         return rows.setdefault(cid or "unassigned", {"company_id": cid, "company_name": name if cid else "Unassigned company", "archived": False,
-            "revenue": Decimal("0"), "payroll_cost": Decimal("0"), "unpaid": Decimal("0"), "unpaid_count": 0, "expense_count": 0, "operating_expenses": Decimal("0"), "salary_cash_expenses": Decimal("0"), "payroll_registers": 0, "invoice_count": 0})
+            "revenue": Decimal("0"), "service_charge_income": Decimal("0"), "payroll_cost": Decimal("0"), "unpaid": Decimal("0"), "unpaid_count": 0, "expense_count": 0, "operating_expenses": Decimal("0"), "salary_cash_expenses": Decimal("0"), "payroll_registers": 0, "invoice_count": 0})
+    service_charge_entries = []
     unassigned_month = Decimal("0")
     unassigned_count = 0
-    async for inv in db.invoices.find({}, {"company_id": 1, "client_name": 1, "totals": 1, "service_month": 1, "billing_period": 1, "payments": 1, "opening_paid_amount": 1, "payment_status": 1}):
+    async for inv in db.invoices.find({}, {"id": 1, "invoice_number": 1, "invoice_date": 1, "revision": 1, "company_id": 1, "client_name": 1, "totals": 1, "service_month": 1, "billing_period": 1, "payments": 1, "opening_paid_amount": 1, "payment_status": 1}):
         attributed = service_month(inv)
         if attributed is None:
             unassigned_month += amount(inv["totals"]["subtotal"])
@@ -30,6 +31,17 @@ async def profit_report(db, month):
         elif attributed == month:
             r = row_for(inv.get("company_id"), inv.get("client_name", "Company"))
             r["revenue"] += amount(inv["totals"]["subtotal"])
+            # The saved service charge is already part of subtotal. Expose its
+            # contribution without posting a second income entry or counting GST.
+            service_charge = amount(inv["totals"].get("service_charge"))
+            r["service_charge_income"] += service_charge
+            if service_charge and inv.get("id"):
+                service_charge_entries.append({
+                    "invoice_id": inv["id"], "invoice_number": inv.get("invoice_number", ""),
+                    "company_id": inv.get("company_id"), "company_name": r["company_name"],
+                    "invoice_date": inv.get("invoice_date", ""), "service_month": attributed,
+                    "revision": inv.get("revision", 1), "amount": money(service_charge),
+                })
             r["invoice_count"] += 1
             balance = max(Decimal("0"), amount(inv["totals"]["total"]) - received(inv))
             r["unpaid"] += balance
@@ -47,4 +59,4 @@ async def profit_report(db, month):
         r["profit"] = r["revenue"] - r["payroll_cost"] - r["operating_expenses"]
         if r["invoice_count"] or r["payroll_registers"] or r["operating_expenses"] or r["salary_cash_expenses"]:
             data.append({k: money(v) if isinstance(v, Decimal) else v for k, v in r.items()})
-    return {"month": month, "items": sorted(data, key=lambda r: r["company_name"].casefold()), "unassigned_month_revenue": money(unassigned_month), "unassigned_invoice_count": unassigned_count}
+    return {"month": month, "items": sorted(data, key=lambda r: r["company_name"].casefold()), "service_charge_entries": sorted(service_charge_entries, key=lambda entry: (entry["invoice_date"], entry["invoice_number"], entry["invoice_id"])), "unassigned_month_revenue": money(unassigned_month), "unassigned_invoice_count": unassigned_count}
