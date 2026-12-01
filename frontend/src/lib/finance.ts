@@ -19,7 +19,15 @@ export interface Expense {
   company_id?: string | null;
   company_name?: string | null;
   cost_type?: "Operating" | "Payroll";
-  source?: "Manual" | "Payroll";
+  source?: "Manual" | "Payroll" | "Bank";
+  month?: string;
+  vendor_name?: string;
+  due_date?: string | null;
+  payments_tracked?: boolean;
+  payments?: { id: string; amount: string; payment_date: string; method: string; reference: string; voided_at?: string | null; void_reason?: string }[];
+  paid_amount?: string;
+  balance_due?: string;
+  payment_status?: string;
   payroll_id?: string | null;
   revision: number;
   created_at: string;
@@ -29,6 +37,7 @@ export interface ExpensePage {
   items: Expense[];
   month: string;
   total_amount: string;
+  unpaid_amount?: string; unpaid_count?: number; overdue_count?: number; legacy_count?: number;
   payroll_amount?: string;
   operating_amount?: string;
   salary_cash_amount?: string;
@@ -43,6 +52,7 @@ export interface ProfitLoss {
   payroll_cost: string; operating_expenses: string; salary_cash_expenses: string; missing_payroll_companies: number;
   month: string;
   revenue: string;
+  invoice_revenue?: string; other_income?: string;
   service_charge_income: string;
   service_charge_entries: ServiceChargeEntry[];
   expenses: string;

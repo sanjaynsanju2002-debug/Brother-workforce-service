@@ -18,6 +18,7 @@ async def test_saved_payroll_expenses_follow_edits_retries_responsibility_and_de
         replacement.records = original.records
         setattr(store, name, replacement)
     store.expenses, store.invoices = Collection(), Collection()
+    store.bank_entries = Collection()
     monkeypatch.setattr(expenses, 'db', store)
     monkeypatch.setattr(finance, 'db', store)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='https://brothersworkforcesolutions.in') as client:
@@ -81,6 +82,7 @@ async def test_expense_pagination_merges_payroll_with_manual_entries(monkeypatch
         replacement.records = original.records
         setattr(store, name, replacement)
     store.expenses, store.invoices = Collection(), Collection()
+    store.bank_entries = Collection()
     monkeypatch.setattr(expenses, 'db', store)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='https://brothersworkforcesolutions.in') as client:
         await client.post('/api/admin/login', json={'pin': '123456'})

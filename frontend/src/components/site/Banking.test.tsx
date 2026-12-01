@@ -1,0 +1,47 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { expect, it, vi } from "vitest";
+import Banking from "./Banking";
+import { allowedTab } from "@/lib/adminNavigation";
+import { bankMoney, decimalPaise } from "@/lib/banking";
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const account = { id: "test-bank", name: "Example bank", opening_date: "2026-10-01", opening_balance_paise: "0" };
+const source = { source_ref: "expenses:test:payment", transaction_date: "2026-10-02", amount_paise: "-1001", description: "Example expense", reference: "R1", signature: "a".repeat(64) };
+const row = { id: "b".repeat(64), transaction_date: "2026-10-03", amount_paise: "-1001", description: "Bank debit", reference: "R1", revision: 1, suggestions: [source] };
+const snapshot = { account, status: "Draft", eligible: false, saved: null, source_fingerprint: "c".repeat(64), sources_changed: false, totals: { book_closing_paise: "0" }, statement_rows: [row], book_items: [], unassigned_items: [source], invalid_links: [], voided_rows: [], adjustments: [] };
+const button = (text: string) => Array.from(document.querySelectorAll("button")).find(b => b.textContent === text)!;
+const enter = (element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) => act(() => {
+  const proto = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(element, value);
+  element.dispatchEvent(new Event("input", { bubbles: true })); element.dispatchEvent(new Event("change", { bubbles: true }));
+});
+it("previews CSV without importing, and sends source signatures only after a confirmed match", async () => {
+  const writes: { url: string; body: Record<string, unknown> }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") { writes.push({ url, body: JSON.parse(String(init.body)) }); return new Response(JSON.stringify(url.endsWith("preview") ? { items: [{ ...row, already_imported: false }] } : { ok: true })); }
+    return new Response(JSON.stringify(url.endsWith("accounts") ? [account] : { ...snapshot, month: new URL(url, "https://test.invalid").searchParams.get("month") }));
+  }));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  try {
+    act(() => root.render(<QueryClientProvider client={qc}><Banking /></QueryClientProvider>));
+    await vi.waitFor(async () => { await act(async () => {}); expect(button("Confirm match")).toBeTruthy(); });
+    expect(writes).toHaveLength(0);
+    enter(document.querySelector('[aria-label="Book match for Bank debit"]')!, source.source_ref);
+    act(() => button("Confirm match").click());
+    await vi.waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]).toMatchObject({ url: "/api/admin/banking/links", body: { source_ref: source.source_ref, source_signature: source.signature, statement_id: row.id } });
+    await vi.waitFor(async () => { await act(async () => {}); expect(button("Preview CSV")).toBeTruthy(); });
+    enter(document.querySelector('[aria-label="Bank statement CSV"]')!, "Date,Description,Amount\n03/10/2026,Debit,-10.01");
+    act(() => button("Preview CSV").click());
+    await vi.waitFor(async () => { await act(async () => {}); expect(button("Import 1 selected rows")).toBeTruthy(); });
+    expect(writes.map(w => w.url)).toEqual(["/api/admin/banking/links", "/api/admin/banking/statement/preview"]);
+    expect(button("Mark reconciled").disabled).toBe(true);
+    expect(allowedTab("owner", "banking")).toBe(true); expect(allowedTab("finance", "banking")).toBe(false);
+  } finally { act(() => root.unmount()); qc.clear(); host.remove(); vi.unstubAllGlobals(); }
+});
+it("formats large bank values without losing paise", () => {
+  expect(decimalPaise("9999999999999999")).toBe("99999999999999.99");
+  expect(bankMoney("-1001")).toBe("-₹10.01");
+});

@@ -28,6 +28,7 @@ import TalentBank from "@/components/site/TalentBank";
 import Invoices from "@/components/site/Invoices";
 import Expenses from "@/components/site/Expenses";
 import ProfitLoss from "@/components/site/ProfitLoss";
+import Banking from "@/components/site/Banking";
 import BalanceSheet from "@/components/site/BalanceSheet";
 import Payroll from "@/components/site/Payroll";
 import Staffing from "@/components/operations/Staffing";
@@ -212,10 +213,12 @@ function Dashboard({
   }, [account.data, activeTab]);
   const attendancePending = useRef({ dirty: false, busy: false });
   const capitalPending = useRef({ dirty: false, busy: false });
+  const bankPending = useRef({ dirty: false, busy: false });
+  const expensePending = useRef({ dirty: false, busy: false });
   const balancePending = useRef({ dirty: false, busy: false });
   const leaveAttendance = () => {
-    if (!["attendance", "profit-loss", "balance-sheet"].includes(activeTab)) return true;
-    const pending = activeTab === "attendance" ? attendancePending.current : activeTab === "balance-sheet" ? balancePending.current : capitalPending.current;
+    if (!["attendance", "profit-loss", "balance-sheet", "banking", "expenses"].includes(activeTab)) return true;
+    const pending = activeTab === "banking" ? bankPending.current : activeTab === "expenses" ? expensePending.current : activeTab === "attendance" ? attendancePending.current : activeTab === "balance-sheet" ? balancePending.current : capitalPending.current;
     if (pending.busy) { toast.info("Wait for the current save to finish before leaving."); return false; }
     return !pending.dirty || window.confirm("Discard unsaved changes before leaving this section?");
   };
@@ -1044,7 +1047,8 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="invoices" className="mt-0">
             <Invoices />
           </AdminSection>
-          <AdminSection activeTab={activeTab} value="expenses" className="mt-0"><Expenses /></AdminSection>
+          <AdminSection activeTab={activeTab} value="expenses" className="mt-0"><Expenses onPendingChange={state => { expensePending.current = state; }} /></AdminSection>
+          <AdminSection activeTab={activeTab} value="banking" className="mt-0"><Banking onPendingChange={state => { bankPending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="balance-sheet" className="mt-0"><BalanceSheet onPendingChange={state => { balancePending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="profit-loss" className="mt-0"><ProfitLoss canManageCapital={account.data?.role === "owner"} onPendingChange={state => { capitalPending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="payroll" className="mt-0"><Payroll /></AdminSection>

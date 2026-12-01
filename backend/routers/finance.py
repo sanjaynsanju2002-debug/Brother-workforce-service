@@ -26,6 +26,8 @@ class ServiceChargeEntry(BaseModel):
 
 class ProfitLoss(BaseModel):
     month: str
+    invoice_revenue: str = "0.00"
+    other_income: str = "0.00"
     revenue: str
     service_charge_income: str = "0.00"
     service_charge_entries: list[ServiceChargeEntry] = Field(default_factory=list)
@@ -51,7 +53,7 @@ async def monthly_profit_loss(month: str = Query(pattern=MONTH_PATTERN)):
     def total(field):
         return sum((Decimal(str(r[field])) for r in rows), Decimal("0"))
     costs = total("payroll_cost") + total("operating_expenses")
-    return ProfitLoss(month=month, revenue=f"{total('revenue'):.2f}",
+    return ProfitLoss(month=month, invoice_revenue=f"{total('revenue') - total('other_income'):.2f}", other_income=f"{total('other_income'):.2f}", revenue=f"{total('revenue'):.2f}",
         service_charge_income=f"{total('service_charge_income'):.2f}", service_charge_entries=report["service_charge_entries"], expenses=f"{costs:.2f}",
         profit_loss=f"{total('profit'):.2f}", invoice_count=sum(r["invoice_count"] for r in rows),
         expense_count=sum(r["expense_count"] for r in rows), unpaid_invoice_amount=f"{total('unpaid'):.2f}",
