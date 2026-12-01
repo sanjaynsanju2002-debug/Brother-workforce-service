@@ -92,3 +92,35 @@ it("shows linked payroll as a managed expense and keeps manual salary cash separ
     act(() => root.unmount()); qc.clear(); host.remove(); vi.unstubAllGlobals();
   }
 });
+
+it("keeps the service month separate from bill date and records a partial payment without adding another cost", async () => {
+  let saved: Expense | null = null; let submitted: FormData | null = null; let payment: Record<string, unknown> | null = null;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/admin/operations/attendance-companies") return new Response("[]");
+    if (init?.method === "POST" && url.endsWith("/payments")) {
+      payment = JSON.parse(String(init.body)); saved = { ...saved!, revision: 2, balance_due: "15.00", paid_amount: "10.00", payment_status: "Partially paid" }; return new Response(JSON.stringify(saved));
+    }
+    if (init?.method === "POST") {
+      submitted = init.body as FormData;
+      saved = { id: "test-expense", expense_date: String(submitted.get("expense_date")), month: String(submitted.get("service_month")), description: String(submitted.get("description")), amount: "25.00", source: "Manual", bill_filename: null, revision: 1, created_at: "2026-10-01T00:00:00Z", payments_tracked: true, payment_status: "Unpaid", paid_amount: "0.00", balance_due: "25.00", payments: [] };
+      return new Response(JSON.stringify(saved));
+    }
+    return new Response(JSON.stringify({ items: saved ? [saved] : [], total_amount: saved ? "25.00" : "0.00", total: saved ? 1 : 0, month: saved?.month || indiaToday().slice(0, 7), page: 1, page_size: 50 }));
+  }));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); const host = document.createElement("div"); document.body.appendChild(host); const root = createRoot(host);
+  const enter = (selector: string, value: string) => act(() => { const field = host.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!; const proto = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(field, value); field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true })); });
+  const click = (text: string) => act(() => Array.from(host.querySelectorAll("button")).find(b => b.textContent === text)!.click());
+  try {
+    act(() => root.render(<QueryClientProvider client={qc}><Expenses /></QueryClientProvider>));
+    enter("#expense-date", "05/10/2026"); enter("#expense-service-month", "09/2026"); enter("#expense-description", "Example supplier cost"); enter("#expense-amount", "25.00"); enter("#expense-settlement", "unpaid");
+    act(() => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await vi.waitFor(async () => { await act(async () => {}); expect(submitted, host.textContent || "").not.toBeNull(); expect(host.querySelector('[data-testid="expenses-table"]')?.textContent).toContain("Example supplier cost"); });
+    expect(submitted!.get("service_month")).toBe("2026-09"); expect(submitted!.get("expense_date")).toBe("2026-10-05"); expect(submitted!.get("settlement")).toBe("unpaid");
+    expect((host.querySelector("#expenses-month") as HTMLInputElement).value).toBe("09/2026");
+    click("Payments"); enter('[aria-label="Expense payment amount"]', "10.00"); act(() => host.querySelector('[aria-label="Expense payment amount"]')!.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await vi.waitFor(async () => { await act(async () => {}); expect(host.textContent).toContain("Partially paid"); });
+    expect(payment).toMatchObject({ amount: "10.00", revision: 1, method: "Bank" });
+    expect(host.querySelector('[data-testid="expenses-total"]')?.textContent).toBe("₹25.00");
+    expect(host.textContent).toContain("₹15.00");
+  } finally { act(() => root.unmount()); qc.clear(); host.remove(); vi.unstubAllGlobals(); }
+});

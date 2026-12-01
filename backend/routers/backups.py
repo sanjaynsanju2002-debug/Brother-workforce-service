@@ -24,17 +24,18 @@ from lib.workforce import reconcile_workforce
 from models.bws import CompanyRequest, Job, Worker
 from models.clients import Client
 from routers.assignments import Assignment
-from routers.expenses import Expense
+from routers.expenses import Expense, money as expense_money
 from routers.capital import CapitalRecord
 from routers.balance_sheet import BalanceSheetRecord
+from models.banking import BankAccount, StatementRow, BankEntry, BankLink, BankPeriod
 from routers.talent import Shortlist
 from routers.service_info import ServiceInfo
 from models.operations import AttendanceRecord, RequirementRecord, RecruitmentRecord, DocumentRecord, AuditRecord
 
 router = APIRouter(prefix="/admin/backups", dependencies=[Depends(require_owner)])
 BASE_COLLECTIONS = ("clients", "invoice_companies", "workers", "jobs", "assignments", "company_requests", "shortlists", "invoices", "payroll", "expenses", "resume_files", "client_logos", "settings")
-COLLECTIONS = (*BASE_COLLECTIONS, "attendance", "staffing_requirements", "recruitment", "documents", "audit_events", "capital_contributions", "balance_sheets")
-MODELS = {"balance_sheets": BalanceSheetRecord, "capital_contributions": CapitalRecord, "attendance": AttendanceRecord, "staffing_requirements": RequirementRecord, "recruitment": RecruitmentRecord, "documents": DocumentRecord, "audit_events": AuditRecord,"clients": Client, "invoice_companies": InvoiceCompany, "workers": Worker, "jobs": Job,
+COLLECTIONS = (*BASE_COLLECTIONS, "attendance", "staffing_requirements", "recruitment", "documents", "audit_events", "capital_contributions", "balance_sheets", "bank_accounts", "bank_statement_rows", "bank_entries", "bank_links", "bank_periods")
+MODELS = {"bank_accounts": BankAccount, "bank_statement_rows": StatementRow, "bank_entries": BankEntry, "bank_links": BankLink, "bank_periods": BankPeriod, "balance_sheets": BalanceSheetRecord, "capital_contributions": CapitalRecord, "attendance": AttendanceRecord, "staffing_requirements": RequirementRecord, "recruitment": RecruitmentRecord, "documents": DocumentRecord, "audit_events": AuditRecord,"clients": Client, "invoice_companies": InvoiceCompany, "workers": Worker, "jobs": Job,
           "assignments": Assignment, "company_requests": CompanyRequest, "shortlists": Shortlist,
           "invoices": Invoice, "payroll": Payroll, "expenses": Expense}
 MAX_BYTES = 64 * 1024 * 1024
@@ -76,6 +77,10 @@ def read_archive(raw):
                 if key in seen:
                     raise ValueError("Duplicate record in backup")
                 seen.add(key)
+                if name == "expenses":
+                    if type(row.get("amount_paise")) is not int or not 0 < row["amount_paise"] <= 999999999999:
+                        raise ValueError("Invalid expense amount")
+                    row["amount"] = expense_money(row["amount_paise"])
                 if name in MODELS:
                     MODELS[name].model_validate({k: v for k, v in row.items() if (name != "documents" or k != "file_data") and (name != "payroll" or k != "input_hash")})
                 if name in {"resume_files", "client_logos"} and (not isinstance(row.get("data"), bytes) or len(row["data"]) > 2 * 1024 * 1024):

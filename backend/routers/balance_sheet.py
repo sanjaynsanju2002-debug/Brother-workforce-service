@@ -13,6 +13,8 @@ from lib.auth import require_owner
 from lib.db import db
 from lib.ledger import LedgerAmount, amount, money, today
 from lib.months import MONTH_PATTERN, service_month
+from lib.bank_reconciliation import reconciled_bank_balances
+from lib.bank_ledger import supplier_dues
 from lib.profitability import profit_report
 from routers.operations import write_record
 
@@ -85,7 +87,7 @@ async def sources(month):
     source_data = {"capital": capital}
     invoice_rows = await db.invoices.find({}, {"_id": 0}).to_list(None)
     source_data["invoices"] = [row for row in invoice_rows if service_month(row) is None or service_month(row) <= month]
-    for collection in ("payroll", "expenses"):
+    for collection in ("payroll", "expenses", "bank_entries"):
         source_data[collection] = await db[collection].find({"month": {"$lte": month}}, {"_id": 0, "bill_data": 0}).to_list(None)
     class Cursor:
         def __init__(self, rows): self.rows = rows
@@ -97,12 +99,15 @@ async def sources(month):
     def collection(rows):
         return SimpleNamespace(find=lambda *args, **kwargs: Cursor(rows))
     clients = await db.clients.find({}, {"id": 1, "name": 1, "archived": 1}).to_list(None)
-    snapshot = SimpleNamespace(clients=collection(clients), **{name: collection(source_data[name]) for name in ("invoices", "payroll", "expenses")})
+    snapshot = SimpleNamespace(clients=collection(clients), **{name: collection(source_data[name]) for name in ("invoices", "payroll", "expenses", "bank_entries")})
     report = await profit_report(snapshot, month, through_month=True)
     profit = sum((amount(row["profit"]) for row in report["items"]), Decimal("0"))
     # Include revisions, receipts and details, so review becomes stale even when a
     # source edit happens to leave the aggregate profit unchanged.
     canonical = {key: sorted(rows, key=lambda row: str(row.get("id", ""))) for key, rows in source_data.items()}
+    banks = await reconciled_bank_balances(db, month)
+    dues = await supplier_dues(db, month, day)
+    canonical["bank_review"] = banks
     fingerprint = hashlib.sha256(json.dumps(canonical, sort_keys=True, default=str).encode()).hexdigest()
     warnings = []
     if report["unassigned_invoice_count"]:
@@ -113,7 +118,7 @@ async def sources(month):
     if missing_payroll:
         warnings.append("Some invoiced companies have no saved payroll. Confirm whether salary costs are missing or client-paid.")
     return {"as_of": day, "recorded_capital": money(capital_total), "accumulated_profit": money(profit),
-            "source_fingerprint": fingerprint, "warnings": warnings, "unassigned_invoice_count": report["unassigned_invoice_count"]}
+            "source_fingerprint": fingerprint, "bank_balances": banks, "supplier_dues": dues, "warnings": warnings, "unassigned_invoice_count": report["unassigned_invoice_count"]}
 
 
 @router.get("")

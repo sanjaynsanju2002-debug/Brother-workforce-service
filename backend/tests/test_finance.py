@@ -92,6 +92,7 @@ class Collection(InvoiceCollection):
 def db(monkeypatch):
     fake = FakeDB()
     fake.expenses = Collection()
+    fake.bank_entries = Collection()
     fake.payroll = Collection()
     fake.invoices = Collection()
     fake.invoice_counters = Collection()

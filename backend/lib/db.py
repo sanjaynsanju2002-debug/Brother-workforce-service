@@ -18,6 +18,11 @@ logger = logging.getLogger(__name__)
 
 # One entry per collection: every field a route filters, sorts, or dedupes on. Applied by ensure_indexes() at startup.
 INDEXES: dict[str, list[IndexModel]] = {
+    "bank_accounts": [IndexModel([("id", 1)], unique=True), IndexModel([("name_key", 1)], unique=True)],
+    "bank_statement_rows": [IndexModel([("id", 1)], unique=True), IndexModel([("account_id", 1), ("month", 1), ("status", 1)])],
+    "bank_entries": [IndexModel([("id", 1)], unique=True), IndexModel([("statement_id", 1)], unique=True), IndexModel([("month", 1), ("status", 1)])],
+    "bank_links": [IndexModel([("id", 1)], unique=True), IndexModel([("source_ref", 1)], unique=True), IndexModel([("statement_id", 1)], unique=True, partialFilterExpression={"statement_id": {"$type": "string"}})],
+    "bank_periods": [IndexModel([("id", 1)], unique=True), IndexModel([("account_id", 1), ("month", 1)], unique=True)],
     "balance_sheets": [IndexModel([("id", 1)], unique=True), IndexModel([("month", 1)], unique=True)],
     "capital_contributions": [IndexModel([("id", 1)], unique=True), IndexModel([("month", 1), ("deposit_date", -1)])],
     "public_rate_limits": [IndexModel([("expires_at", 1)], expireAfterSeconds=0)],
