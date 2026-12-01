@@ -68,7 +68,7 @@ it("saves selected dates with leave, preserves overtime/holidays and roster boun
     enter("Batch employee on leave", "b"); enter("Batch leave type", "Paid leave"); click("Apply to selected dates");
     click("Prepare remaining staff as present");
     expect(writes).toEqual([]);
-    expect(labelled("Employee a, 2026-02-01: Present").textContent).toContain("+2h");
+    expect(labelled("Employee a, 2026-02-01: Present").closest("td")?.textContent).toContain("+2h");
     expect(labelled("Employee c, 2026-02-01: Holiday")).toBeTruthy();
     expect(labelled("Employee historic, 2026-02-03: Weekly off, approved")).toBeTruthy();
     expect(labelled("Employee a, 2026-02-04: Unmarked")).toBeTruthy();
@@ -117,7 +117,7 @@ it("selects a date range, keeps half-day overtime, and leaves unselected dates u
     expect(labelled<HTMLInputElement>("Select 2026-02-02").checked).toBe(true);
     expect(labelled<HTMLInputElement>("Select 2026-02-03").checked).toBe(false);
     enter("Batch employee on leave", "a"); enter("Batch leave type", "Half-day"); click("Apply to selected dates");
-    expect(labelled("Employee a, 2026-02-01: Half-day").textContent).toContain("+2h");
+    expect(labelled("Employee a, 2026-02-01: Half-day").closest("td")?.textContent).toContain("+2h");
     expect(labelled("Employee a, 2026-02-04: Unmarked")).toBeTruthy();
     expect(writes).toEqual([]);
   } finally { cleanup(); }
@@ -173,4 +173,42 @@ it("warns about unsaved work and keeps company/month navigation blocked througho
     await waitFor(() => expect(document.body.textContent).toContain("2 of 2 changed days saved"));
     expect(state.mock.lastCall?.[0]).toEqual({ dirty: false, busy: false });
   } finally { release(); cleanup(); }
+});
+
+
+it("changes a single cell through its own dropdown without opening details or saving automatically", async () => {
+  const { writes } = fixture(); const { cleanup } = await mount();
+  try {
+    const cell = labelled<HTMLSelectElement>("Employee a, 2026-02-01: Present");
+    expect(cell.tagName).toBe("SELECT");
+    expect([...cell.options].map(option => option.value)).toContain("Unpaid leave");
+    expect(labelled("Attendance day details")).toBeNull();
+    enter("Employee a, 2026-02-01: Present", "Half-day");
+    expect(labelled<HTMLSelectElement>("Employee a, 2026-02-01: Half-day").value).toBe("Half-day");
+    expect(labelled("Employee a, 2026-02-01: Half-day").closest("td")?.textContent).toContain("+2h");
+    expect(labelled("Employee b, 2026-02-01: Unmarked")).toBeTruthy();
+    enter("Employee a, 2026-02-01: Half-day", "Unpaid leave");
+    expect(labelled("Employee a, 2026-02-01: Unpaid leave").closest("td")?.textContent).not.toContain("+2h");
+    expect(labelled("Attendance day details")).toBeNull();
+    expect(writes).toEqual([]);
+    click("Save changed days");
+    await waitFor(() => expect(document.body.textContent).toContain("1 of 1 changed days saved"));
+    expect(writes).toHaveLength(1);
+    expect(writes[0].body).toMatchObject({ attendance_date: "2026-02-01", revision: 4, rows: [{ assignment_id: "a", status: "Unpaid leave", overtime_hours: "0" }, { assignment_id: "b", status: "Unmarked" }, { assignment_id: "c", status: "Holiday" }] });
+  } finally { cleanup(); }
+});
+
+it("keeps advanced details available beside the dropdown and approved cells read-only", async () => {
+  const { writes } = fixture(); const { cleanup } = await mount();
+  try {
+    act(() => labelled("Overtime, shift and notes for Employee a, 2026-02-01").click());
+    expect(labelled("Edit overtime hours")).toBeTruthy();
+    expect(labelled("Edit attendance status").closest("fieldset")?.disabled).toBe(false);
+    click("Close details");
+    const approved = labelled<HTMLButtonElement>("Employee historic, 2026-02-03: Weekly off, approved");
+    expect(approved.tagName).toBe("BUTTON");
+    act(() => approved.click());
+    expect(labelled("Edit attendance status").closest("fieldset")?.disabled).toBe(true);
+    expect(writes).toEqual([]);
+  } finally { cleanup(); }
 });
