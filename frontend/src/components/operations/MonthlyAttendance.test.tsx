@@ -212,3 +212,38 @@ it("keeps advanced details available beside the dropdown and approved cells read
     expect(writes).toEqual([]);
   } finally { cleanup(); }
 });
+
+
+it("saves and approves changed days only after confirmation so they are ready for payroll", async () => {
+  const { writes } = fixture(); const { cleanup } = await mount();
+  try {
+    toggle("Select 2026-02-01"); click("Prepare remaining staff as present");
+    expect(button("Save & approve for payroll").disabled).toBe(false);
+    vi.mocked(window.confirm).mockReturnValue(false); click("Save & approve for payroll");
+    expect(writes).toEqual([]);
+    vi.mocked(window.confirm).mockReturnValue(true); click("Save & approve for payroll");
+    await waitFor(() => expect(document.body.textContent).toContain("1 days approved for payroll"));
+    expect(writes.map(write => write.method)).toEqual(["PUT", "POST"]);
+    expect(writes[1]).toMatchObject({ url: "/api/admin/operations/attendance/one/approve", body: { revision: 5 } });
+    expect(labelled("Employee b, 2026-02-01: Present, approved")).toBeTruthy();
+  } finally { cleanup(); }
+});
+
+it("does not approve another session's edits discovered after saving a changed day", async () => {
+  const { writes } = fixture(); const originalFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const response = await originalFetch(url, init);
+    if ((!init?.method || init.method === "GET") && url.includes("attendance_date=2026-02-01") && writes.some(write => write.method === "PUT")) {
+      const data = await response.json(); data.sheet.revision += 1;
+      return new Response(JSON.stringify(data));
+    }
+    return response;
+  }));
+  const { cleanup } = await mount();
+  try {
+    toggle("Select 2026-02-01"); click("Prepare remaining staff as present"); click("Save & approve for payroll");
+    await waitFor(() => expect(document.body.textContent).toContain("Some drafts could not be approved"));
+    expect(writes.map(write => write.method)).toEqual(["PUT"]);
+    expect(labelled("Employee b, 2026-02-01: Present")).toBeTruthy();
+  } finally { cleanup(); }
+});

@@ -131,14 +131,18 @@ async def save_payroll(payload: PayrollSave):
         for line in payload.lines:
             imported = by_id.get(line.assignment_id)
             paid_days = line.calculation_method == "Monthly" and line.monthly_pay_basis == "PaidDays"
-            worked_field = "monthly_worked_days" if paid_days else "worked_days"
+            legacy_monthly = line.calculation_method == "Monthly" and line.monthly_pay_basis == "SalaryLessLOP"
+            worked_field = "monthly_worked_days" if paid_days or legacy_monthly else "worked_days"
             if imported and (
                 line.worked_days != amount(imported[worked_field])
                 or line.overtime_hours != amount(imported["overtime_hours"])
                 or (paid_days and (line.credit_leave != amount(imported["paid_leave_days"])
                                    or line.government_holidays != amount(imported["paid_holiday_days"])))
+                or (legacy_monthly and (line.days_absent != amount(imported["unpaid_leave_days"]) + amount(imported["paid_leave_days"])
+                                       or line.credit_leave != amount(imported["paid_leave_days"])
+                                       or line.government_holidays != amount(imported["paid_holiday_days"])))
             ):
-                raise HTTPException(422, "Attendance-linked payroll must match payroll-ready days and overtime. Re-import attendance or choose manual attendance.")
+                raise HTTPException(422, "Attendance-linked payroll must match approved days, leave and overtime. Re-import attendance or choose manual attendance.")
     run_id = register_id(payload.company_id, payload.month)
     existing = await db.payroll.find_one({"_id": run_id})
     data = payload.model_dump(mode="json", exclude={"revision", "created_at"})

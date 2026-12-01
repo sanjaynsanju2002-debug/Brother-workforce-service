@@ -107,9 +107,14 @@ function MonthEditor({ company, dates, initial, onBusy, onDirty, reload }: { com
     }
     commit(next); setProblem(""); setMessage(cells ? `${cells} attendance entries changed. Save drafts when ready.` : "No eligible entries to change. Approved days and employees outside their deployment dates stay unchanged.");
   };
-  const save = async () => {
+  const readyToSaveAndApprove = changed.length > 0 && changed.every(date => {
+    const day = days[date];
+    return !day.reloadRequired && date <= today && day.rows.length > 0 && day.rows.every(row => row.status !== "Unmarked") && (!day.review_warnings?.length || day.notes.trim().length >= 10);
+  });
+  const save = async (approveForPayroll = false) => {
     if (busy || !changed.length) return;
-    setBusy(true); setMessage(""); setProblem(""); const next = { ...days }; let saved = 0;
+    if (approveForPayroll && (!readyToSaveAndApprove || !window.confirm(`Save and approve ${changed.length} changed days for payroll? Every employee must be marked. Approved days will be locked until reopened.`))) return;
+    setBusy(true); setMessage(""); setProblem(""); const next = { ...days }; let saved = 0; let newlyApproved = 0;
     for (const date of changed) {
       const day = next[date];
       try {
@@ -119,11 +124,23 @@ function MonthEditor({ company, dates, initial, onBusy, onDirty, reload }: { com
           const latest = await apiGet<AttendanceDraft>(`${OPS}/attendance?company_id=${encodeURIComponent(company)}&attendance_date=${date}`);
           next[date] = workspaceDay(latest);
         } catch { next[date] = { ...next[date], error: "Draft saved, but review checks could not refresh. Reload this day before approving." }; }
+        if (approveForPayroll) {
+          if (next[date].sheet?.revision !== sheet.revision || !canApproveDay(next[date], date, today)) {
+            next[date] = { ...next[date], error: next[date].error || "Draft saved, but attendance or review checks changed. Reload this day and review it before approving." };
+          } else {
+            try {
+              const approved = await apiPost<AttendanceSheet>(`${OPS}/attendance/${encodeURIComponent(sheet.id)}/approve`, { revision: sheet.revision });
+              next[date] = { ...next[date], sheet: approved, rows: approved.rows, notes: approved.notes }; newlyApproved++;
+            } catch (error) { next[date] = { ...next[date], error: operationError(error) }; }
+          }
+        }
       } catch (error) { next[date] = { ...day, error: operationError(error) }; }
       commit({ ...next });
     }
-    setBusy(false); refresh(); setMessage(`${saved} of ${changed.length} changed days saved. Attendance remains draft until you approve it.`);
+    setSelected(current => [...new Set([...current, ...changed.filter(date => next[date].sheet && !next[date].dirty)])]);
+    setBusy(false); refresh(); setMessage(approveForPayroll ? `${saved} of ${changed.length} changed days saved; ${newlyApproved} days approved for payroll. Import attendance again in Payroll, review the values and save payroll.` : `${saved} of ${changed.length} changed days saved as drafts. Saved dates are selected below: click Approve selected days before importing into Payroll.`);
     if (saved !== changed.length) setProblem("Some days could not be saved. Your unsaved edits are kept. Open the flagged date to review the error; reload that day if records changed elsewhere.");
+    else if (approveForPayroll && newlyApproved !== changed.length) setProblem("Some drafts could not be approved. They are saved, but will not enter payroll until approved. Open the flagged dates to review and reload them.");
   };
   const approve = async () => {
     if (busy || blocked || !approvals.length || !window.confirm(`Approve these ${approvals.length} saved days for payroll? They will be locked until reopened for correction.`)) return;
@@ -210,7 +227,7 @@ function MonthEditor({ company, dates, initial, onBusy, onDirty, reload }: { com
     </div>}
     <div className="sticky bottom-0 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-lg">
       <div><p className="text-sm font-semibold">{changed.length} days to save · {approvals.length} selected days ready for approval</p><p className="mt-1 max-w-xl text-xs text-slate-500">{busy ? "Working through dates. Keep this page open." : blocked ? "Save and fully mark all selected days before approval. Review flagged days and add required notes." : "Saving keeps attendance in draft. Payroll uses approved attendance only."}</p></div>
-      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !changed.length} onClick={() => void save()}><Save className="size-4" />Save changed days</Button><Button disabled={busy || !approvals.length || blocked} onClick={() => void approve()}><LockKeyhole className="size-4" />Approve selected days</Button></div>
+      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !changed.length} onClick={() => void save()}><Save className="size-4" />Save changed days</Button><Button disabled={busy || !readyToSaveAndApprove} title="Fully mark changed days and resolve required review notes first" onClick={() => void save(true)}>Save &amp; approve for payroll</Button><Button variant="outline" disabled={busy || !approvals.length || blocked} onClick={() => void approve()}><LockKeyhole className="size-4" />Approve selected days</Button></div>
     </div>
   </div>;
 }

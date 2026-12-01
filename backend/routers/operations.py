@@ -223,8 +223,12 @@ async def attendance_totals(company_id, month):
             if not attendance_row_payroll_ready(sheet, row):
                 continue
             contributes = True
-            summary = people.setdefault(row["assignment_id"], {"assignment_id": row["assignment_id"], "full_name": row["full_name"], "worked_days": Decimal("0"), "monthly_worked_days": Decimal("0"), "paid_leave_days": Decimal("0"), "paid_holiday_days": Decimal("0"), "overtime_hours": Decimal("0"), "status_counts": {}})
+            summary = people.setdefault(row["assignment_id"], {"assignment_id": row["assignment_id"], "full_name": row["full_name"], "worked_days": Decimal("0"), "monthly_worked_days": Decimal("0"), "paid_leave_days": Decimal("0"), "paid_holiday_days": Decimal("0"), "unpaid_leave_days": Decimal("0"), "overtime_hours": Decimal("0"), "status_counts": {}})
             summary["worked_days"] += paid_values.get(row["status"], Decimal("0"))
+            if row["status"] in ("Absent", "Leave", "Unpaid leave"):
+                summary["unpaid_leave_days"] += Decimal("1")
+            elif row["status"] == "Half-day":
+                summary["unpaid_leave_days"] += Decimal("0.5")
             # Monthly payroll already pays Sundays. Split other paid statuses
             # so import does not add the same date again as a worked day.
             if date.fromisoformat(sheet["attendance_date"]).weekday() != 6:
@@ -239,7 +243,11 @@ async def attendance_totals(company_id, month):
             status_counts[row["status"]] = status_counts.get(row["status"], 0) + 1
         if contributes:
             contributing_sheets.append(sheet)
-    return {"lines": [{**r, **{field: money(r[field]) for field in ("worked_days", "monthly_worked_days", "paid_leave_days", "paid_holiday_days", "overtime_hours")}} for r in people.values()],
+    drafts = [{"id": s["id"], "date": s["attendance_date"], "revision": s["revision"],
+               "unmarked_count": sum(row["status"] == "Unmarked" for row in s["rows"]),
+               "review_required": bool(attendance_review_issues(s["rows"]) and len((s.get("notes") or "").strip()) < 10),
+               "future": s["attendance_date"] > today()} for s in sheets if s["status"] == "Draft"]
+    return {"draft_days": len(drafts), "draft_sheets": drafts, "lines": [{**r, **{field: money(r[field]) for field in ("worked_days", "monthly_worked_days", "paid_leave_days", "paid_holiday_days", "unpaid_leave_days", "overtime_hours")}} for r in people.values()],
             "sheets": [{"id": s["id"], "date": s["attendance_date"], "revision": s["revision"]} for s in contributing_sheets],
             "approved_days": len(contributing_sheets), "status_counts": status_counts}
 
