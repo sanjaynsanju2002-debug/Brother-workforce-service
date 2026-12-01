@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editPayrollRow, firstPayrollIssue, isDhatuOrganicsCompany, payrollDeductionTotal, payrollEmployerContributionTotal, payrollRows, sundayDates, type PayrollDraft, type PayrollRow, type PayrollTotals } from "./payroll";
+import { editPayrollRow, importPayrollAttendance, firstPayrollIssue, isDhatuOrganicsCompany, payrollDeductionTotal, payrollEmployerContributionTotal, payrollRows, sundayDates, type PayrollDraft, type PayrollRow, type PayrollTotals } from "./payroll";
 
 function employee(id: string, updates: Partial<PayrollRow> = {}): PayrollRow {
   return {
@@ -127,4 +127,15 @@ it("accepts a manual paid-days total and balances worked and unpaid days", () =>
   for (const total of ["", "5", "32", "25.555"]) {
     expect(firstPayrollIssue([editPayrollRow(row, "total_paid_days", total, 31, 4)], 31, 4)?.field).toBe("total_paid_days");
   }
+});
+
+
+it("imports leave deductions for legacy monthly payroll and replaces old values on re-import", () => {
+  const legacy = employee("a", { calculation_method: "Monthly", monthly_pay_basis: "SalaryLessLOP", base_salary: "31000", days_absent: "7", credit_leave: "2" });
+  const attendance = { assignment_id: "a", full_name: "Employee a", worked_days: "3.50", monthly_worked_days: "1.50", paid_leave_days: "1.00", paid_holiday_days: "1.00", unpaid_leave_days: "1.50", overtime_hours: "2.00" };
+  const imported = importPayrollAttendance(legacy, attendance, 31, 4);
+  expect(imported).toMatchObject({ worked_days: "1.50", days_absent: "2.50", credit_leave: "1.00", government_holidays: "1.00", overtime_hours: "2.00", monthly_pay_basis: "SalaryLessLOP" });
+  expect(Number(imported.days_absent) - Number(imported.credit_leave)).toBe(1.5);
+  expect(importPayrollAttendance(imported, { ...attendance, unpaid_leave_days: "0.50", monthly_worked_days: "2.50" }, 31, 4)).toMatchObject({ worked_days: "2.50", days_absent: "1.50", credit_leave: "1.00" });
+  expect(importPayrollAttendance(legacy, undefined, 31, 4)).toMatchObject({ selected: false, worked_days: "0", days_absent: "0.00", credit_leave: "0" });
 });

@@ -1,4 +1,5 @@
 import { ApiError } from "@/lib/api";
+import type { AttendanceSummary } from "@/lib/operations";
 
 export type PayrollMethod = "Daily" | "Monthly";
 export type PayrollEmployee = {
@@ -219,4 +220,17 @@ export async function downloadPayroll(record: Pick<PayrollRecord, "id" | "month"
   link.download = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] ?? `BWS-Payroll-${record.month}.${format}`;
   document.body.appendChild(link); link.click(); link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+
+export function importPayrollAttendance(row: PayrollRow, attendance: AttendanceSummary["lines"][number] | undefined, monthDays: number, sundays: number): PayrollRow {
+  const monthly = row.calculation_method === "Monthly";
+  const paidDays = monthly && row.monthly_pay_basis === "PaidDays";
+  const legacy = monthly && row.monthly_pay_basis === "SalaryLessLOP";
+  const leave = attendance?.paid_leave_days ?? "0";
+  const holidays = attendance?.paid_holiday_days ?? "0";
+  const values = paidDays || legacy ? { ...row, credit_leave: leave, government_holidays: holidays } : row;
+  const next = editPayrollRow(values, "worked_days", ((paidDays || legacy) ? attendance?.monthly_worked_days : attendance?.worked_days) ?? "0", monthDays, sundays);
+  return { ...next, ...(legacy ? { days_absent: (Number(attendance?.unpaid_leave_days ?? "0") + Number(leave)).toFixed(2) } : {}),
+    selected: !!attendance, overtime_hours: attendance?.overtime_hours ?? "0" };
 }
