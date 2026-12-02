@@ -30,12 +30,13 @@ from routers.balance_sheet import BalanceSheetRecord
 from models.banking import BankAccount, StatementRow, BankEntry, BankLink, BankPeriod
 from routers.talent import Shortlist
 from routers.service_info import ServiceInfo
+from models.workflows import WorkTask, MonthReview, Quote
 from models.operations import AttendanceRecord, RequirementRecord, RecruitmentRecord, DocumentRecord, AuditRecord
 
 router = APIRouter(prefix="/admin/backups", dependencies=[Depends(require_owner)])
 BASE_COLLECTIONS = ("clients", "invoice_companies", "workers", "jobs", "assignments", "company_requests", "shortlists", "invoices", "payroll", "expenses", "resume_files", "client_logos", "settings")
-COLLECTIONS = (*BASE_COLLECTIONS, "attendance", "staffing_requirements", "recruitment", "documents", "audit_events", "capital_contributions", "balance_sheets", "bank_accounts", "bank_statement_rows", "bank_entries", "bank_links", "bank_periods")
-MODELS = {"bank_accounts": BankAccount, "bank_statement_rows": StatementRow, "bank_entries": BankEntry, "bank_links": BankLink, "bank_periods": BankPeriod, "balance_sheets": BalanceSheetRecord, "capital_contributions": CapitalRecord, "attendance": AttendanceRecord, "staffing_requirements": RequirementRecord, "recruitment": RecruitmentRecord, "documents": DocumentRecord, "audit_events": AuditRecord,"clients": Client, "invoice_companies": InvoiceCompany, "workers": Worker, "jobs": Job,
+COLLECTIONS = (*BASE_COLLECTIONS, "work_tasks", "month_reviews", "quotations", "attendance", "staffing_requirements", "recruitment", "documents", "audit_events", "capital_contributions", "balance_sheets", "bank_accounts", "bank_statement_rows", "bank_entries", "bank_links", "bank_periods")
+MODELS = {"work_tasks": WorkTask, "month_reviews": MonthReview, "quotations": Quote, "bank_accounts": BankAccount, "bank_statement_rows": StatementRow, "bank_entries": BankEntry, "bank_links": BankLink, "bank_periods": BankPeriod, "balance_sheets": BalanceSheetRecord, "capital_contributions": CapitalRecord, "attendance": AttendanceRecord, "staffing_requirements": RequirementRecord, "recruitment": RecruitmentRecord, "documents": DocumentRecord, "audit_events": AuditRecord,"clients": Client, "invoice_companies": InvoiceCompany, "workers": Worker, "jobs": Job,
           "assignments": Assignment, "company_requests": CompanyRequest, "shortlists": Shortlist,
           "invoices": Invoice, "payroll": Payroll, "expenses": Expense}
 MAX_BYTES = 64 * 1024 * 1024

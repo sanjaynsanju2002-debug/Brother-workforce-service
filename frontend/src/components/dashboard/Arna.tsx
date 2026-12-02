@@ -21,7 +21,7 @@ const tasks = [
 type Task = typeof tasks[number]["id"];
 
 /** Guided workflows use the same authenticated routes and calculations as the main editors. */
-export default function Arna({ onPendingChange, chat = false, onWorkspaceChange }: { onPendingChange?: (state: Pending) => void; chat?: boolean; onWorkspaceChange?: (started: boolean) => void }) {
+export default function Arna({ onPendingChange, chat = false, onWorkspaceChange, onNavigate }: { onPendingChange?: (state: Pending) => void; chat?: boolean; onWorkspaceChange?: (started: boolean) => void; onNavigate?: (tab: string) => void }) {
   const [task, setTask] = useState<Task | null>(null);
   const [company, setCompany] = useState("");
   const [month, setMonth] = useState(indiaToday().slice(0, 7));
@@ -49,6 +49,9 @@ export default function Arna({ onPendingChange, chat = false, onWorkspaceChange 
       <div className="flex items-center gap-4"><span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-orange-600 shadow-lg"><Bot className="size-8" aria-hidden="true" /></span><div><p className="text-xs font-semibold uppercase tracking-widest text-orange-200">Your admin assistant</p><h1 className="mt-1 text-3xl font-bold">Arna</h1></div></div>
       <p className="mt-5 max-w-2xl text-sm leading-relaxed text-slate-200">Hello! Choose a task and I’ll guide you through it, one step at a time. You review attendance and calculated payroll before confirming changes.</p>
       <p className="mt-4 inline-flex rounded-full border border-slate-500 bg-white/10 px-3 py-1 text-xs">Guided mode · No AI API required</p>
+    </div>}
+    {!task && onNavigate && <div className="flex flex-wrap gap-2" aria-label="Arna business workflows">
+      {[["daily-work", "Today’s work"], ["monthly-review", "Review a month"], ["quotations", "Quotations & terms"]].map(([tab, label]) => <Button key={tab} variant="outline" onClick={() => onNavigate(tab)}>{label}</Button>)}
     </div>}
     {!task ? <div className={chat ? "grid gap-3" : "grid gap-4 md:grid-cols-3"} aria-label="Arna tasks">
       {tasks.map(({ id, title, text, icon: Icon }) => <button key={id} type="button" onClick={() => changeTask(id)} className="group rounded-xl border border-slate-200 bg-white p-4 text-left text-[#0F2444] shadow-sm transition hover:border-orange-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600">

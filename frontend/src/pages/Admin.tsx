@@ -2,6 +2,8 @@ import JourneyCounts from "@/components/site/JourneyCounts";
 import { allowedTab } from "@/lib/adminNavigation";
 import { DashboardTheme, DashboardThemeToggle } from "@/components/dashboard/DashboardTheme";
 import AdminNotificationCenter from "@/components/dashboard/AdminNotificationCenter";
+import { DailyWork, MonthlyReview, Quotations } from "@/components/workflows/BusinessWorkflows";
+import type { InvoiceDraftSeed } from "@/components/site/Invoices";
 import ArnaChat from "@/components/dashboard/ArnaChat";
 import { jobSaveError, jobValidationError } from "@/lib/jobValidation";
 import { CandidateDetailsStatus, JobSearchVerification } from "@/components/site/JobReadiness";
@@ -219,10 +221,13 @@ function Dashboard({
   const bankPending = useRef({ dirty: false, busy: false });
   const expensePending = useRef({ dirty: false, busy: false });
   const balancePending = useRef({ dirty: false, busy: false });
+  const workflowPending = useRef({ dirty: false, busy: false });
+  const invoicePending = useRef({ dirty: false, busy: false });
+  const [invoiceSeed, setInvoiceSeed] = useState<InvoiceDraftSeed>();
   const arnaPending = useRef({ dirty: false, busy: false });
   const leaveAttendance = () => {
-    if (!["attendance", "profit-loss", "balance-sheet", "banking", "expenses"].includes(activeTab)) return true;
-    const pending = activeTab === "banking" ? bankPending.current : activeTab === "expenses" ? expensePending.current : activeTab === "attendance" ? attendancePending.current : activeTab === "balance-sheet" ? balancePending.current : capitalPending.current;
+    if (!["attendance", "profit-loss", "balance-sheet", "banking", "expenses", "daily-work", "monthly-review", "quotations", "invoices"].includes(activeTab)) return true;
+    const pending = ["daily-work", "monthly-review", "quotations"].includes(activeTab) ? workflowPending.current : activeTab === "invoices" ? invoicePending.current : activeTab === "banking" ? bankPending.current : activeTab === "expenses" ? expensePending.current : activeTab === "attendance" ? attendancePending.current : activeTab === "balance-sheet" ? balancePending.current : capitalPending.current;
     if (pending.busy) { toast.info("Wait for the current save to finish before leaving."); return false; }
     return !pending.dirty || window.confirm("Discard unsaved changes before leaving this section?");
   };
@@ -426,11 +431,14 @@ function Dashboard({
         </div>
       </header>
 
-      {account.data?.role === "owner" && <ArnaChat open={arnaOpen} onOpenChange={setArnaOpen} onPendingChange={state => { arnaPending.current = state; }} />}
+      {account.data?.role === "owner" && <ArnaChat onNavigate={tab => { setArnaOpen(false); navigateSection(tab); }} open={arnaOpen} onOpenChange={setArnaOpen} onPendingChange={state => { arnaPending.current = state; }} />}
       <main className="w-full px-3 py-5 sm:px-6 sm:py-6" data-testid="admin-workspace">
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[224px_minmax(0,1fr)]">
           <AdminNavigation role={account.data?.role} activeTab={activeTab} onNavigate={navigateSection} />
           <div className="min-w-0">
+            <AdminSection activeTab={activeTab} value="daily-work" className="mt-0">{account.data?.role === "owner" && <DailyWork onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
+            <AdminSection activeTab={activeTab} value="monthly-review" className="mt-0">{account.data?.role === "owner" && <MonthlyReview onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
+            <AdminSection activeTab={activeTab} value="quotations" className="mt-0">{account.data?.role === "owner" && <Quotations onInvoiceDraft={seed => { workflowPending.current = { dirty: false, busy: false }; setInvoiceSeed(seed); setActiveTab("invoices"); }} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="overview" className="mt-0">
             {account.data?.role === "owner" && <JourneyCounts />}
               <div className="mb-5">
@@ -1058,7 +1066,7 @@ function Dashboard({
           </AdminSection>
 
           <AdminSection activeTab={activeTab} value="invoices" className="mt-0">
-            <Invoices />
+            <Invoices initialDraft={invoiceSeed} onInitialDraftUsed={() => setInvoiceSeed(undefined)} onPendingChange={state => { invoicePending.current = state; }} />
           </AdminSection>
           <AdminSection activeTab={activeTab} value="expenses" className="mt-0"><Expenses onPendingChange={state => { expensePending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="banking" className="mt-0"><Banking onPendingChange={state => { bankPending.current = state; }} /></AdminSection>

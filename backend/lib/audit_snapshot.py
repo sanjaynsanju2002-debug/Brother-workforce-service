@@ -6,7 +6,7 @@ from datetime import date, datetime
 
 FIELDS = {"status", "active", "archived", "visible", "role", "disabled", "company_ids", "revision", "service_month", "month", "payment_status", "opening_paid_amount", "follow_up_date", "cost_responsibility", "expense_date", "amount_paise", "cost_type", "attendance_date", "approved_by", "approved_at", "worker_count", "openings", "closing_date"}
 TOTALS = {"subtotal", "total", "gross_wages", "payable", "esi_employer_contribution", "pf_employer_contribution"}
-ROUTES = {"workers": "workers", "jobs": "jobs", "clients": "clients", "assignments": "assignments", "team": "admin_users", "invoices": "invoices", "payroll": "payroll", "expenses": "expenses", "attendance": "attendance", "company-requests": "company_requests"}
+ROUTES = {"tasks": "work_tasks", "quotations": "quotations", "workers": "workers", "jobs": "jobs", "clients": "clients", "assignments": "assignments", "team": "admin_users", "invoices": "invoices", "payroll": "payroll", "expenses": "expenses", "attendance": "attendance", "company-requests": "company_requests"}
 
 
 def summary(doc):
@@ -27,7 +27,7 @@ async def capture(request, db):
     if request.method not in {"POST", "PUT", "PATCH", "DELETE"} or getattr(request.state, "audit_captured", False):
         return
     request.state.audit_captured = True
-    match = re.match(r"^/api/admin/(?:operations/)?([^/]+)/([^/]+)(?:/|$)", request.url.path)
+    match = re.match(r"^/api/admin/(?:(?:operations|workflows)/)?([^/]+)/([^/]+)(?:/|$)", request.url.path)
     if not match or match[1] not in ROUTES or match[2] in {"companies", "preview", "access"}:
         return
     collection = ROUTES[match[1]]
