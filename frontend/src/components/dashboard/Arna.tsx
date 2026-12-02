@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Bot, CalendarDays, ClipboardCheck, WalletCards } from "lucide-react";
+import { ArrowLeft, Bot, CalendarDays, ClipboardCheck, WalletCards } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DateInput } from "@/components/ui/date-input";
 import { Field, QueryStatus } from "@/components/operations/Common";
@@ -21,7 +21,7 @@ const tasks = [
 type Task = typeof tasks[number]["id"];
 
 /** Guided workflows use the same authenticated routes and calculations as the main editors. */
-export default function Arna({ onPendingChange }: { onPendingChange?: (state: Pending) => void }) {
+export default function Arna({ onPendingChange, chat = false, onWorkspaceChange }: { onPendingChange?: (state: Pending) => void; chat?: boolean; onWorkspaceChange?: (started: boolean) => void }) {
   const [task, setTask] = useState<Task | null>(null);
   const [company, setCompany] = useState("");
   const [month, setMonth] = useState(indiaToday().slice(0, 7));
@@ -33,6 +33,7 @@ export default function Arna({ onPendingChange }: { onPendingChange?: (state: Pe
   const companies = useQuery({ queryKey: ["ops", "companies"], queryFn: getCompanies });
   useEffect(() => () => listener.current?.({ dirty: false, busy: false }), []);
   useEffect(() => { if (task) workspace.current?.focus({ preventScroll: true }); }, [task, started]);
+  useEffect(() => { onWorkspaceChange?.(started); }, [started, onWorkspaceChange]);
   const reportPending = useCallback((value: Pending) => { setPending(value); listener.current?.(value); }, []);
   const canLeave = () => !pending.busy && (!pending.dirty || window.confirm("Discard unsaved changes before changing Arna's task?"));
   const changeTask = (next: Task | null) => {
@@ -41,14 +42,17 @@ export default function Arna({ onPendingChange }: { onPendingChange?: (state: Pe
   };
   const currentTask = tasks.find(item => item.id === task);
   return <section className="space-y-5" aria-label="Arna admin assistant" data-testid="arna-panel">
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-[#0F2444] p-6 text-white sm:p-8">
+    {chat ? <div className="max-w-[95%] rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-4 py-3 text-sm leading-relaxed text-slate-700 shadow-sm">
+      <p>Hi! I’m Arna, your admin assistant. What would you like to do today?</p>
+      <p className="mt-2 text-slate-500">Choose a task below. I’ll guide you through it, and you review before saving.</p>
+    </div> : <div className="overflow-hidden rounded-2xl border border-slate-200 bg-[#0F2444] p-6 text-white sm:p-8">
       <div className="flex items-center gap-4"><span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-orange-600 shadow-lg"><Bot className="size-8" aria-hidden="true" /></span><div><p className="text-xs font-semibold uppercase tracking-widest text-orange-200">Your admin assistant</p><h1 className="mt-1 text-3xl font-bold">Arna</h1></div></div>
       <p className="mt-5 max-w-2xl text-sm leading-relaxed text-slate-200">Hello! Choose a task and I’ll guide you through it, one step at a time. You review attendance and calculated payroll before confirming changes.</p>
       <p className="mt-4 inline-flex rounded-full border border-slate-500 bg-white/10 px-3 py-1 text-xs">Guided mode · No AI API required</p>
-    </div>
-    {!task ? <div className="grid gap-4 md:grid-cols-3" aria-label="Arna tasks">
-      {tasks.map(({ id, title, text, icon: Icon }) => <button key={id} type="button" onClick={() => changeTask(id)} className="group rounded-xl border border-slate-200 bg-white p-5 text-left text-[#0F2444] shadow-sm transition motion-safe:hover:-translate-y-1 hover:border-orange-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600">
-        <Icon className="size-6 text-orange-700" aria-hidden="true" /><h2 className="mt-4 text-base font-semibold">{title}</h2><p className="mt-2 text-sm leading-relaxed text-slate-600">{text}</p><span className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-orange-700">Get started <ArrowRight className="size-4" aria-hidden="true" /></span>
+    </div>}
+    {!task ? <div className={chat ? "grid gap-3" : "grid gap-4 md:grid-cols-3"} aria-label="Arna tasks">
+      {tasks.map(({ id, title, text, icon: Icon }) => <button key={id} type="button" onClick={() => changeTask(id)} className="group rounded-xl border border-slate-200 bg-white p-4 text-left text-[#0F2444] shadow-sm transition hover:border-orange-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600">
+        <Icon className="size-6 text-orange-700" aria-hidden="true" /><h2 className="mt-2 text-base font-semibold">{title}</h2><p className="mt-2 text-sm leading-relaxed text-slate-600">{text}</p><span className="mt-3 inline-flex text-sm font-semibold text-orange-700">Get started</span>
       </button>)}
     </div> : <div ref={workspace} tabIndex={-1} className="space-y-5 outline-none">
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold text-[#0F2444]">{currentTask?.title}</h2><Button type="button" variant="outline" disabled={pending.busy} onClick={() => changeTask(null)}><ArrowLeft className="size-4" />Change task</Button></div>
@@ -57,7 +61,7 @@ export default function Arna({ onPendingChange }: { onPendingChange?: (state: Pe
         <div className="grid gap-4 sm:grid-cols-2"><Field label="Company"><select required aria-label="Arna company" value={company} className={selectClass} onChange={event => setCompany(event.target.value)}><option value="">Select company</option>{companies.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field><Field label="Month"><DateInput required type="month" aria-label="Arna month" value={month} onValueChange={setMonth} /></Field></div>
         <QueryStatus pending={companies.isPending} error={companies.error} retry={() => companies.refetch()} />
         {companies.data?.length === 0 && <p className="text-sm text-slate-600">Add a company in Company Workforce to get started.</p>}
-        <Button type="submit" disabled={!company || !monthDates(month).length || companies.isError || companies.isPending}>Open task <ArrowRight className="size-4" /></Button>
+        <Button type="submit" disabled={!company || !monthDates(month).length || companies.isError || companies.isPending}>Open task</Button>
       </form> : <>
         <div className="rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-950">
           <p className="font-semibold">{companies.data?.find(item => item.id === company)?.name} · {monthLabel(month)}</p>
@@ -67,7 +71,7 @@ export default function Arna({ onPendingChange }: { onPendingChange?: (state: Pe
         {task === "attendance" && <Attendance initialCompanyId={company} initialMonth={month} guided onPendingChange={reportPending} />}
         {task === "payroll" && <Payroll initialCompanyId={company} initialMonth={month} guided onPendingChange={reportPending} />}
         {task === "summary" && <MonthSummary company={company} month={month} />}
-        <div className="flex flex-wrap gap-3">{task !== "attendance" && <Button variant="outline" disabled={pending.busy} onClick={() => { if (canLeave()) { reportPending({ dirty: false, busy: false }); setTask("attendance"); } }}>Review attendance</Button>}{task === "attendance" && <Button variant="outline" disabled={pending.busy} onClick={() => { if (canLeave()) { reportPending({ dirty: false, busy: false }); setTask("payroll"); } }}>Continue to payroll <ArrowRight className="size-4" /></Button>}</div>
+        <div className="flex flex-wrap gap-3">{task !== "attendance" && <Button variant="outline" disabled={pending.busy} onClick={() => { if (canLeave()) { reportPending({ dirty: false, busy: false }); setTask("attendance"); } }}>Review attendance</Button>}{task === "attendance" && <Button variant="outline" disabled={pending.busy} onClick={() => { if (canLeave()) { reportPending({ dirty: false, busy: false }); setTask("payroll"); } }}>Continue to payroll</Button>}</div>
       </>}
     </div>}
     <p className="text-xs leading-relaxed text-slate-500">Arna follows guided steps rather than free-form AI conversations. Your records stay within your website’s existing services. Available to the owner account.</p>

@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import Arna from "./Arna";
+import ArnaChat from "./ArnaChat";
 import { allowedTab } from "@/lib/adminNavigation";
 import type { PayrollInput } from "@/lib/payroll";
 
@@ -127,4 +128,40 @@ it("offers Arna only to the owner while preserving existing staff tabs", () => {
   for (const role of [undefined, "attendance", "finance", "operator", "viewer", "recruiter"]) expect(allowedTab(role, "arna")).toBe(false);
   expect(allowedTab("attendance", "attendance")).toBe(true);
   expect(allowedTab("finance", "payroll")).toBe(true);
+});
+
+it("minimises and reopens Arna without discarding attendance edits or saving records", async () => {
+  const { requests } = fixture();
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const host = document.createElement("div"); document.body.appendChild(host); const root = createRoot(host);
+  const pending = vi.fn();
+  function Widget() {
+    const [open, setOpen] = useState(false);
+    return <ArnaChat open={open} onOpenChange={setOpen} onPendingChange={pending} />;
+  }
+  act(() => root.render(<QueryClientProvider client={qc}><Widget /></QueryClientProvider>));
+  try {
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    click("Ask Arna");
+    expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Arna admin assistant");
+    expect(document.body.textContent).toContain("Hi! I’m Arna");
+    await openTask("Record leave & attendance");
+    await wait(() => expect(document.querySelector('[aria-label="Select 2026-02-01"]')).toBeTruthy());
+    expect(document.querySelector('[aria-label="Compact Arna"]')).toBeTruthy();
+    act(() => document.querySelector<HTMLInputElement>('[aria-label="Select 2026-02-01"]')!.click());
+    click("Prepare remaining staff as present");
+    expect(pending).toHaveBeenLastCalledWith({ dirty: true, busy: false });
+    act(() => document.querySelector<HTMLButtonElement>('[aria-label="Minimise Arna"]')!.click());
+    expect(document.querySelector<HTMLElement>('[role="dialog"]')!.hidden).toBe(true);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Ask Arna");
+    click("Ask Arna");
+    expect(document.querySelector<HTMLElement>('[role="dialog"]')!.hidden).toBe(false);
+    expect(document.querySelector('[data-testid="attendance-panel"]')).toBeTruthy();
+    expect(document.body.textContent).toContain("1 days to save");
+    expect(requests.every(request => request.method === "GET")).toBe(true);
+    expect(window.confirm).not.toHaveBeenCalled();
+    act(() => document.querySelector('[role="dialog"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(document.querySelector<HTMLElement>('[role="dialog"]')!.hidden).toBe(true);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Ask Arna");
+  } finally { act(() => root.unmount()); qc.clear(); host.remove(); }
 });
