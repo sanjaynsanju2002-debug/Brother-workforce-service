@@ -19,12 +19,13 @@ type Props = {
   draft: PayrollDraft;
   month: string;
   deleting: boolean;
+  confirmSave?: boolean;
   onDirty: (value: boolean) => void;
   onBusy: (value: boolean) => void;
   onReload: () => Promise<void>;
 };
 
-export default function PayrollEditor({ draft, month, deleting, onDirty, onBusy, onReload }: Props) {
+export default function PayrollEditor({ draft, month, deleting, confirmSave = false, onDirty, onBusy, onReload }: Props) {
   const qc = useQueryClient();
   const register = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -157,6 +158,10 @@ export default function PayrollEditor({ draft, month, deleting, onDirty, onBusy,
       if (!selected) { setProblem("Select at least one employee to include in payroll."); return; }
       const next = firstPayrollIssue(rows, monthDays, sundays.length);
       if (next) { focusIssue(next); return; }
+      if (confirmSave) {
+        if (!current || preview.isFetching || preview.isError || !totals) { setProblem("Wait for the payroll calculation to finish and review the totals before saving."); return; }
+        if (!window.confirm(`Save payroll for ${draft.company.name} · ${monthLabel(month)}? ${selected} employees · Gross ${rupees(totals.gross_wages)} · Payable ${rupees(totals.payable)}. Expenses and Profit & Loss will update. This records payroll; it does not send salary payments.`)) return;
+      }
     }
     onBusy(true); save.mutate(format);
   };

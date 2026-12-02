@@ -1,5 +1,5 @@
 export const adminGroups = [
-  { label: "Your day", tabs: [["overview", "Overview"]] },
+  { label: "Your day", tabs: [["overview", "Overview"], ["arna", "Arna · Admin assistant"]] },
   { label: "Recruitment", tabs: [["workers", "Worker Applications"], ["talents", "Talent Bank"], ["requests", "Company Enquiries"], ["requirements", "Staffing Requirements"], ["jobs", "Job Postings"], ["shortlists", "Shortlists"], ["recruitment", "Recruitment Progress"]] },
   { label: "Workforce", tabs: [["workforce", "Company Workforce"], ["attendance", "Attendance Tracker"], ["documents", "Documents & Reminders"], ["clients", "Clients"]] },
   { label: "Finance", tabs: [["payroll", "Payroll"], ["salary-payments", "Salary Payments"], ["invoices", "Invoices"], ["expenses", "Expenses"], ["profit-loss", "Profit & Loss"], ["banking", "Bank Reconciliation"], ["balance-sheet", "Balance Sheet"], ["company-profitability", "Company Profitability"]] },
@@ -8,7 +8,7 @@ export const adminGroups = [
 export function allowedTab(role: string | undefined, tab: string) {
   if (role === "owner") return true;
   if (!role) return false;
-  if (["balance-sheet", "banking"].includes(tab)) return false;
+  if (["balance-sheet", "banking", "arna"].includes(tab)) return false;
   if (tab === "security") return true;
   if (role === "attendance") return tab === "attendance";
   if (role === "finance") return adminGroups[3].tabs.some(([key]) => key === tab) || tab === "attendance";

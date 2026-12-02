@@ -15,9 +15,9 @@ const shortDate = (day: string) => `${day.slice(8)}/${day.slice(5, 7)}`;
 const weekday = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", timeZone: "Asia/Kolkata" });
 const cellStyle = (status: Status) => status === "Present" ? "bg-emerald-50 text-emerald-800 border-emerald-200" : status === "Unmarked" ? "bg-white text-slate-400 border-dashed border-slate-300" : status === "Unpaid leave" || status === "Leave" || status === "Absent" ? "bg-red-50 text-red-800 border-red-200" : "bg-amber-50 text-amber-900 border-amber-200";
 
-export default function MonthlyAttendance({ onPendingChange }: { onPendingChange?: (state: { dirty: boolean; busy: boolean }) => void } = {}) {
-  const [company, setCompany] = useState("");
-  const [month, setMonth] = useState(indiaToday().slice(0, 7));
+export default function MonthlyAttendance({ onPendingChange, initialCompanyId = "", initialMonth, guided = false }: { onPendingChange?: (state: { dirty: boolean; busy: boolean }) => void; initialCompanyId?: string; initialMonth?: string; guided?: boolean } = {}) {
+  const [company, setCompany] = useState(initialCompanyId);
+  const [month, setMonth] = useState(initialMonth ?? indiaToday().slice(0, 7));
   const dirty = useRef(false);
   const pendingListener = useRef(onPendingChange);
   useEffect(() => { pendingListener.current = onPendingChange; }, [onPendingChange]);
@@ -43,17 +43,17 @@ export default function MonthlyAttendance({ onPendingChange }: { onPendingChange
   return <section className="space-y-5" data-testid="attendance-panel">
     <Heading title="Attendance workspace" text="Catch up on several days in one sheet. Select dates, enter leave, then prepare the remaining unmarked staff as present. Save drafts before approving for payroll." />
     <div className={`${box} grid gap-4 sm:grid-cols-2`}>
-      <Field label="Company"><select aria-label="Attendance company" className={selectClass} disabled={working} value={company} onChange={event => switchValue(setCompany, event.target.value)}><option value="">Select company</option>{companies.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-      <Field label="Month"><DateInput type="month" aria-label="Attendance month" value={month} disabled={working} required onValueChange={value => value ? switchValue(setMonth, value) : false} /></Field>
+      <Field label="Company"><select aria-label="Attendance company" className={selectClass} disabled={working || guided} value={company} onChange={event => switchValue(setCompany, event.target.value)}><option value="">Select company</option>{companies.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+      <Field label="Month"><DateInput type="month" aria-label="Attendance month" value={month} disabled={working || guided} required onValueChange={value => value ? switchValue(setMonth, value) : false} /></Field>
     </div>
     <QueryStatus pending={companies.isPending || (!!company && query.isPending)} error={companies.error || query.error} retry={() => { if (workingRef.current) return; void companies.refetch(); if (company && (!dirty.current || window.confirm("Discard unsaved attendance edits and reload?"))) { updateDirty(false); void query.refetch(); } }} />
     {!company && <div className={`${box} flex items-center gap-4 text-slate-600`}><CalendarDays className="size-8 text-orange-600" /><p>Select a company to open its monthly attendance sheet.</p></div>}
-    {query.data && !query.isFetching && <MonthEditor key={`${company}:${month}:${query.dataUpdatedAt}`} company={company} dates={dates} initial={query.data} onBusy={updateBusy} onDirty={updateDirty} reload={() => { updateDirty(false); void query.refetch(); }} />}
+    {query.data && !query.isFetching && <MonthEditor key={`${company}:${month}:${query.dataUpdatedAt}`} company={company} dates={dates} initial={query.data} guided={guided} onBusy={updateBusy} onDirty={updateDirty} reload={() => { updateDirty(false); void query.refetch(); }} />}
     {query.isFetching && query.data && <p role="status">Refreshing attendance…</p>}
   </section>;
 }
 
-function MonthEditor({ company, dates, initial, onBusy, onDirty, reload }: { company: string; dates: string[]; initial: Record<string, WorkspaceDay>; onBusy: (value: boolean) => void; onDirty: (value: boolean) => void; reload: () => void }) {
+function MonthEditor({ company, dates, initial, guided, onBusy, onDirty, reload }: { company: string; dates: string[]; initial: Record<string, WorkspaceDay>; guided: boolean; onBusy: (value: boolean) => void; onDirty: (value: boolean) => void; reload: () => void }) {
   const today = indiaToday();
   const [days, setDays] = useState(initial);
   const [selected, setSelected] = useState<string[]>([]);
@@ -113,6 +113,7 @@ function MonthEditor({ company, dates, initial, onBusy, onDirty, reload }: { com
   });
   const save = async (approveForPayroll = false) => {
     if (busy || !changed.length) return;
+    if (guided && !approveForPayroll && !window.confirm(`Save ${changed.length} changed attendance days for ${initial[dates[0]].company_name} as drafts? Review the employee attendance sheet first. Drafts will not enter payroll until approved.`)) return;
     if (approveForPayroll && (!readyToSaveAndApprove || !window.confirm(`Save and approve ${changed.length} changed days for payroll? Every employee must be marked. Approved days will be locked until reopened.`))) return;
     setBusy(true); setMessage(""); setProblem(""); const next = { ...days }; let saved = 0; let newlyApproved = 0;
     for (const date of changed) {

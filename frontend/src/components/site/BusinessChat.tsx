@@ -21,7 +21,7 @@ export default function BusinessChat({ jobs, clients }: { jobs: Job[] | null; cl
     {
       id: 0,
       from: "assistant",
-      text: `Hi! I'm the ${BRAND.name} website assistant. Ask me about staffing, job applications, compliance or how to reach our team.`,
+      text: `Hi! I'm Cheri, the ${BRAND.name} website assistant. Ask me about staffing, job applications, compliance or how to reach our team.`,
     },
   ]);
   const nextId = useRef(1);
@@ -66,7 +66,7 @@ export default function BusinessChat({ jobs, clients }: { jobs: Job[] | null; cl
         <section
           id="business-chat-panel"
           role="dialog"
-          aria-label="Brothers Workforce Solutions chat"
+          aria-label="Cheri website assistant"
           onKeyDown={(event) => {
             if (event.key === "Escape") close();
           }}
@@ -77,7 +77,7 @@ export default function BusinessChat({ jobs, clients }: { jobs: Job[] | null; cl
               <MessageCircle className="h-5 w-5" aria-hidden="true" />
             </span>
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-semibold">Ask Brothers Workforce</h2><button type="button" aria-pressed={kannada} className="mt-1 underline" onClick={() => setKannada(!kannada)}>{kannada ? "English" : "ಕನ್ನಡ"}</button>
+              <h2 className="text-sm font-semibold">Cheri</h2><button type="button" aria-pressed={kannada} className="mt-1 underline" onClick={() => setKannada(!kannada)}>{kannada ? "English" : "ಕನ್ನಡ"}</button>
               <p className="text-xs text-slate-300">Website information and helpful links</p>
             </div>
             <button type="button" onClick={close} aria-label="Close chat" className="rounded-lg p-2 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
@@ -146,14 +146,14 @@ export default function BusinessChat({ jobs, clients }: { jobs: Job[] | null; cl
         <button
           ref={launcherRef}
           type="button"
-          aria-label="Open business chat"
+          aria-label="Ask Cheri"
           aria-expanded={false}
           aria-controls="business-chat-panel"
           onClick={() => setOpen(true)}
           className="flex items-center gap-2 rounded-full bg-[#C2410C] px-4 py-3 text-sm font-semibold text-white shadow-[0_12px_32px_rgba(15,36,68,0.28)] transition-transform hover:-translate-y-0.5 hover:bg-[#9A3412] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EA580C]"
         >
           <MessageCircle className="h-5 w-5" aria-hidden="true" />
-          Ask us
+          Ask Cheri
         </button>
       )}
     </div>
