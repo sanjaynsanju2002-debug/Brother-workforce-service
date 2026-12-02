@@ -54,7 +54,7 @@ async function mount(onPendingChange?: (state: { dirty: boolean; busy: boolean }
   const root = createRoot(document.getElementById("root")!);
   act(() => root.render(<QueryClientProvider client={client}><Attendance onPendingChange={onPendingChange} /></QueryClientProvider>));
   await waitFor(() => expect(labelled("Attendance company").textContent).toContain("Example Factory"));
-  enter("Attendance month", "02/2026"); enter("Attendance company", "company");
+  enter("Attendance month", "2026-02"); enter("Attendance company", "company");
   await waitFor(() => expect(labelled("Select 2026-02-01")).toBeTruthy());
   return { client, cleanup: () => { act(() => root.unmount()); client.clear(); } };
 }
@@ -100,8 +100,8 @@ it("retains unsaved edits after a partial save and retries only failed days desp
     act(() => labelled("Review day 2026-02-02").click());
     expect(labelled("Attendance day details").textContent).toContain("Changed in another session");
     vi.mocked(window.confirm).mockReturnValue(false);
-    enter("Attendance month", "03/2026");
-    expect(labelled<HTMLInputElement>("Attendance month").value).toBe("02/2026");
+    enter("Attendance month", "2026-03");
+    expect(labelled<HTMLInputElement>("Attendance month").value).toBe("2026-02");
     click("Save changed days");
     await waitFor(() => expect(writes).toHaveLength(3));
     expect(writes[2].body.attendance_date).toBe("2026-02-02");
@@ -112,7 +112,7 @@ it("retains unsaved edits after a partial save and retries only failed days desp
 it("selects a date range, keeps half-day overtime, and leaves unselected dates unmarked", async () => {
   const { writes } = fixture(); const { cleanup } = await mount();
   try {
-    enter("Select attendance from", "01/02/2026"); enter("Select attendance to", "02/02/2026"); click("Select dates");
+    enter("Select attendance from", "2026-02-01"); enter("Select attendance to", "2026-02-02"); click("Select dates");
     expect(labelled<HTMLInputElement>("Select 2026-02-01").checked).toBe(true);
     expect(labelled<HTMLInputElement>("Select 2026-02-02").checked).toBe(true);
     expect(labelled<HTMLInputElement>("Select 2026-02-03").checked).toBe(false);
