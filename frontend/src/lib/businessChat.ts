@@ -27,6 +27,10 @@ export function getBusinessAnswer(rawQuestion: string, jobs: Job[] | null, clien
   }
   const q = rawQuestion.toLowerCase().replace(/[^a-z0-9₹]+/g, " ").trim();
 
+  if (mentions(q, "your name", "who are you") || q === "cheri") {
+    return { text: "I'm Cheri, the Brothers Workforce Solutions website assistant. I can help with services, job applications and contact details.", actions: [services, jobsLink, contact] };
+  }
+
   if (mentions(q, "pin", "password", "admin", "login", "log in")) {
     return {
       text: "This public chat cannot help with admin access or security PINs. Please contact the Brothers Workforce Solutions team directly.",

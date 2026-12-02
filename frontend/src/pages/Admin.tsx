@@ -2,6 +2,7 @@ import JourneyCounts from "@/components/site/JourneyCounts";
 import { allowedTab } from "@/lib/adminNavigation";
 import { DashboardTheme, DashboardThemeToggle } from "@/components/dashboard/DashboardTheme";
 import AdminNotificationCenter from "@/components/dashboard/AdminNotificationCenter";
+import Arna from "@/components/dashboard/Arna";
 import { jobSaveError, jobValidationError } from "@/lib/jobValidation";
 import { CandidateDetailsStatus, JobSearchVerification } from "@/components/site/JobReadiness";
 import { useEffect, useRef, useState } from "react";
@@ -216,9 +217,10 @@ function Dashboard({
   const bankPending = useRef({ dirty: false, busy: false });
   const expensePending = useRef({ dirty: false, busy: false });
   const balancePending = useRef({ dirty: false, busy: false });
+  const arnaPending = useRef({ dirty: false, busy: false });
   const leaveAttendance = () => {
-    if (!["attendance", "profit-loss", "balance-sheet", "banking", "expenses"].includes(activeTab)) return true;
-    const pending = activeTab === "banking" ? bankPending.current : activeTab === "expenses" ? expensePending.current : activeTab === "attendance" ? attendancePending.current : activeTab === "balance-sheet" ? balancePending.current : capitalPending.current;
+    if (!["attendance", "profit-loss", "balance-sheet", "banking", "expenses", "arna"].includes(activeTab)) return true;
+    const pending = activeTab === "arna" ? arnaPending.current : activeTab === "banking" ? bankPending.current : activeTab === "expenses" ? expensePending.current : activeTab === "attendance" ? attendancePending.current : activeTab === "balance-sheet" ? balancePending.current : capitalPending.current;
     if (pending.busy) { toast.info("Wait for the current save to finish before leaving."); return false; }
     return !pending.dirty || window.confirm("Discard unsaved changes before leaving this section?");
   };
@@ -402,6 +404,7 @@ function Dashboard({
             <p className="text-xs text-slate-500">{account.data ? `${account.data.name} · ${account.data.role === "viewer" ? "View only" : account.data.role}` : "Brothers Workforce Solutions"}</p>
           </div>
           <div className="ml-auto flex w-full gap-2 sm:w-auto">
+            {account.data?.role === "owner" && <Button variant="outline" onClick={() => navigateSection("arna")}>Ask Arna</Button>}
             {account.data?.role === "owner" && <AdminNotificationCenter onNavigate={navigateSection} accountKey={account.data.name} />}
             <DashboardThemeToggle />
             <Link to="/" onClick={event => { if (!leaveAttendance()) event.preventDefault(); }} className="flex-1 rounded-md border border-slate-200 px-3 py-2 text-center text-sm text-slate-600 hover:text-[#0F2444] sm:flex-none sm:px-4">
@@ -418,6 +421,7 @@ function Dashboard({
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[224px_minmax(0,1fr)]">
           <AdminNavigation role={account.data?.role} activeTab={activeTab} onNavigate={navigateSection} />
           <div className="min-w-0">
+            <AdminSection activeTab={activeTab} value="arna" className="mt-0">{account.data?.role === "owner" && <Arna onPendingChange={state => { arnaPending.current = state; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="overview" className="mt-0">
             {account.data?.role === "owner" && <JourneyCounts />}
               <div className="mb-5">
