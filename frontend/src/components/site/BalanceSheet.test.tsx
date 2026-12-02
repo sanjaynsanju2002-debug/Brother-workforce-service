@@ -64,7 +64,7 @@ it("retains unsaved closing balances after a source conflict and warns before sw
     act(() => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain("Source figures changed"));
     const month = (document.querySelector('[aria-label="Balance sheet month"]') as HTMLInputElement).value;
-    enter("Balance sheet month", "01/2026");
+    enter("Balance sheet month", "2026-01");
     expect((document.querySelector('[aria-label="Balance sheet month"]') as HTMLInputElement).value).toBe(month);
     expect((document.querySelector('[aria-label="Bank balances"]') as HTMLInputElement).value).toBe("25.50");
   } finally { act(() => root.unmount()); client.clear(); }

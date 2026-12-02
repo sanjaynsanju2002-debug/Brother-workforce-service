@@ -40,8 +40,8 @@ it("saves and edits historical dates, then displays the expense in its new month
   const click = (selector: string) => act(() => document.querySelector<HTMLButtonElement>(selector)!.click());
   try {
     act(() => root.render(<QueryClientProvider client={qc}><Expenses /></QueryClientProvider>));
-    enter("expense-date", "29/02/2024"); enter("expense-amount", "0.01"); enter("expense-description", "Historical office bill");
-    expect((document.getElementById("expense-date") as HTMLInputElement).value).toBe("29/02/2024");
+    enter("expense-date", "2024-02-29"); enter("expense-amount", "0.01"); enter("expense-description", "Historical office bill");
+    expect((document.getElementById("expense-date") as HTMLInputElement).value).toBe("2024-02-29");
     expect((document.getElementById("expense-amount") as HTMLInputElement).value).toBe("0.01");
     expect((document.getElementById("expense-description") as HTMLInputElement).value).toBe("Historical office bill");
     expect(Array.from(document.querySelectorAll("form input")).filter((field) => !(field as HTMLInputElement).validity.valid).map((field) => [field.id, (field as HTMLInputElement).validationMessage])).toEqual([]);
@@ -52,14 +52,14 @@ it("saves and edits historical dates, then displays the expense in its new month
       expect(document.querySelector("[data-testid='expenses-table']")?.textContent).toContain("Historical office bill");
     });
     expect(requests).toEqual([{ method: "POST", date: "2024-02-29" }]);
-    expect((document.getElementById("expenses-month") as HTMLInputElement).value).toBe("02/2024");
+    expect((document.getElementById("expenses-month") as HTMLInputElement).value).toBe("2024-02");
     expect(document.querySelector("[data-testid='expenses-total']")?.textContent).toContain("0.01");
     click("button[aria-label='Edit Historical office bill']");
-    expect((document.getElementById("expense-date") as HTMLInputElement).value).toBe("29/02/2024");
-    enter("expense-date", "31/12/2023"); click("[data-testid='expense-save']");
+    expect((document.getElementById("expense-date") as HTMLInputElement).value).toBe("2024-02-29");
+    enter("expense-date", "2023-12-31"); click("[data-testid='expense-save']");
     await vi.waitFor(async () => {
       await act(async () => {});
-      expect((document.getElementById("expenses-month") as HTMLInputElement).value).toBe("12/2023");
+      expect((document.getElementById("expenses-month") as HTMLInputElement).value).toBe("2023-12");
       expect(document.querySelector("[data-testid='expenses-table']")?.textContent).toContain("31/12/2023");
     });
     expect(requests[1]).toEqual({ method: "PUT", date: "2023-12-31" });
@@ -112,11 +112,11 @@ it("keeps the service month separate from bill date and records a partial paymen
   const click = (text: string) => act(() => Array.from(host.querySelectorAll("button")).find(b => b.textContent === text)!.click());
   try {
     act(() => root.render(<QueryClientProvider client={qc}><Expenses /></QueryClientProvider>));
-    enter("#expense-date", "05/10/2026"); enter("#expense-service-month", "09/2026"); enter("#expense-description", "Example supplier cost"); enter("#expense-amount", "25.00"); enter("#expense-settlement", "unpaid");
+    enter("#expense-date", "2026-10-05"); enter("#expense-service-month", "2026-09"); enter("#expense-description", "Example supplier cost"); enter("#expense-amount", "25.00"); enter("#expense-settlement", "unpaid");
     act(() => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     await vi.waitFor(async () => { await act(async () => {}); expect(submitted, host.textContent || "").not.toBeNull(); expect(host.querySelector('[data-testid="expenses-table"]')?.textContent).toContain("Example supplier cost"); });
     expect(submitted!.get("service_month")).toBe("2026-09"); expect(submitted!.get("expense_date")).toBe("2026-10-05"); expect(submitted!.get("settlement")).toBe("unpaid");
-    expect((host.querySelector("#expenses-month") as HTMLInputElement).value).toBe("09/2026");
+    expect((host.querySelector("#expenses-month") as HTMLInputElement).value).toBe("2026-09");
     click("Payments"); enter('[aria-label="Expense payment amount"]', "10.00"); act(() => host.querySelector('[aria-label="Expense payment amount"]')!.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     await vi.waitFor(async () => { await act(async () => {}); expect(host.textContent).toContain("Partially paid"); });
     expect(payment).toMatchObject({ amount: "10.00", revision: 1, method: "Bank" });
