@@ -3,7 +3,8 @@ import { Maximize2, MessageCircle, Minimize2, X } from "lucide-react";
 import Arna from "./Arna";
 
 /** Keep the guided workspace mounted when minimised so edits and requests survive. */
-export default function ArnaChat({ open, onOpenChange, onPendingChange }: {
+export default function ArnaChat({ open, onOpenChange, onPendingChange, onNavigate }: {
+  onNavigate?: (tab: string) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onPendingChange: (state: { dirty: boolean; busy: boolean }) => void;
@@ -34,7 +35,7 @@ export default function ArnaChat({ open, onOpenChange, onPendingChange }: {
           className="rounded-lg p-2 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"><X className="size-5" aria-hidden="true" /></button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#F8FAFC] p-4">
-        <Arna chat onPendingChange={onPendingChange} onWorkspaceChange={setExpanded} />
+        <Arna chat onNavigate={onNavigate} onPendingChange={onPendingChange} onWorkspaceChange={setExpanded} />
       </div>
       <p className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 text-center text-sm text-slate-500">Guided tasks · Review before saving</p>
     </section>}

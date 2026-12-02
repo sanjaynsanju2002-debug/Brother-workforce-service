@@ -1,0 +1,117 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, expect, it, vi } from "vitest";
+import { DailyWork, MonthlyReview, Quotations } from "./BusinessWorkflows";
+import Invoices from "@/components/site/Invoices";
+import { allowedTab } from "@/lib/adminNavigation";
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ""; });
+const wait = async (check: () => void) => vi.waitFor(async () => { await act(async () => {}); check(); });
+const click = (name: string) => act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes(name))!.click());
+const enter = (label: string, value: string) => act(() => {
+  const field = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[aria-label="${label}"]`)!;
+  Object.getOwnPropertyDescriptor(field.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value")!.set!.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true }));
+});
+function mount(node: React.ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const host = document.createElement("div"); document.body.appendChild(host); const root = createRoot(host);
+  act(() => root.render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>));
+  return () => { act(() => root.unmount()); qc.clear(); host.remove(); };
+}
+const profile = { name: "Example Supplier", address: "", phone: "", email: "", website: "", gstin: "", payment_details: "" };
+const seed = { company_id: "example", billing_mode: "managed_services" as const, client_name: "Example Factory", client_address: "Mysuru", client_gstin: "", invoice_date: "2026-12-02", due_date: "2026-12-17", service_month: "2026-11", billing_period: "November 2026", invoice_number: "", supplier: profile, lines: [{ key: "item_quote_0", category: "Workforce services", description: "Packing staff (Person / month)", quantity: "2", rate: "16000", amount: null }], service_percentage: "10", esi_percentage: "0", pf_percentage: "0", cgst_percentage: "9", sgst_percentage: "9", gst_amount: "0", notes: "Quotation QA revision 2. Review actual quantities." };
+
+it("opens live actions without writing records and saves follow-ups only on submit", async () => {
+  const requests: { url: string; method: string; body: any }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET"; const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    requests.push({ url, method, body });
+    if (method === "PUT") return Response.json({ ...body, id: "task", revision: 1 });
+    return Response.json({ date: "2026-12-02", generated: [{ id: "attendance", title: "Review today’s attendance", detail: "2 items need attention", date: "2026-12-02", tab: "attendance" }], tasks: [{ id: "existing", title: "Existing follow-up", due_date: "2026-12-03", responsible: "Owner", notes: "Check documents", status: "Open", revision: 1, created_at: "2026-12-01", completed_by: null }] });
+  }));
+  const navigate = vi.fn(); const pending = vi.fn(); const cleanup = mount(<DailyWork onNavigate={navigate} onPendingChange={pending} />);
+  try {
+    await wait(() => expect(document.body.textContent).toContain("2 items need attention"));
+    click("Open related records"); expect(navigate).toHaveBeenCalledWith("attendance");
+    expect(requests.every(r => r.method === "GET")).toBe(true);
+    enter("Task title", "Follow up joining documents"); expect(pending).toHaveBeenLastCalledWith({ dirty: true, busy: false });
+    act(() => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await wait(() => expect(requests.filter(r => r.method === "PUT")).toHaveLength(1));
+    expect(requests.find(r => r.method === "PUT")!.body).toMatchObject({ title: "Follow up joining documents", status: "Open" });
+    expect(requests.every(r => r.url.includes("/workflows/"))).toBe(true);
+    await wait(() => expect(pending).toHaveBeenLastCalledWith({ dirty: false, busy: false }));
+    click("Review / update"); enter("Task title", "Updated existing follow-up");
+    act(() => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await wait(() => expect(requests.filter(r => r.method === "PUT")).toHaveLength(2));
+    const update = requests.filter(r => r.method === "PUT")[1];
+    expect(update.body).toMatchObject({ title: "Updated existing follow-up", revision: 1 });
+    expect(update.body).not.toHaveProperty("created_at"); expect(update.body).not.toHaveProperty("completed_by");
+  } finally { cleanup(); }
+});
+
+it("shows stale monthly evidence and requires findings before a review confirmation", async () => {
+  const writes: any[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "PUT") { writes.push({ url, body: JSON.parse(String(init.body)) }); return Response.json({}); }
+    return Response.json({ month: "2026-11", fingerprint: "a".repeat(64), period_ended: true, completed: false, steps: [{ id: "billing", title: "Review invoices", tab: "invoices", detail: "1 invoice for this service month", reviewed: false, record: { revision: 2, notes: "Previous check", reviewed_by: "Owner" } }] });
+  }));
+  const cleanup = mount(<MonthlyReview onNavigate={() => {}} />);
+  try {
+    await wait(() => expect(document.body.textContent).toContain("Records changed · review again"));
+    expect([...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Confirm reviewed")!.disabled).toBe(true);
+    enter("Review invoices notes", "Reviewed actual quantities and billing terms"); click("Confirm reviewed");
+    await wait(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body).toMatchObject({ fingerprint: "a".repeat(64), revision: 2, notes: "Reviewed actual quantities and billing terms" });
+    expect(writes[0].url).toContain("/month-review/");
+  } finally { cleanup(); }
+});
+
+it("hands an approved quotation to an unsaved invoice and returns edited approved terms to draft", async () => {
+  const writes: string[] = []; const draft = vi.fn();
+  const quote = { id: "quote", number: "BWS-Q-QA", company_name: "Example Factory", company_id: "example", title: "Packing support", status: "Approved", quote_date: "2026-12-01", valid_until: "2099-12-31", contract_start: null, contract_end: null, payment_days: 15, billing_mode: "managed_services", lines: [{ description: "Packing", unit: "Person / month", quantity: "2", rate: "16000" }], service_percentage: "10", esi_percentage: "0", pf_percentage: "0", cgst_percentage: "9", sgst_percentage: "9", terms: "Approved reference", revision: 2, created_at: "2026-12-01", updated_at: "2026-12-01" };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method && init.method !== "GET") writes.push(url);
+    if (url.includes("invoice-draft")) return Response.json(seed);
+    if (url.includes("attendance-companies")) return Response.json([{ id: "example", name: "Example Factory" }]);
+    return Response.json([quote]);
+  }));
+  const cleanup = mount(<Quotations onInvoiceDraft={draft} />);
+  try {
+    await wait(() => expect(document.body.textContent).toContain("BWS-Q-QA"));
+    click("Prepare invoice draft"); await wait(() => expect(draft).toHaveBeenCalledWith(seed)); expect(writes).toEqual([]);
+    click("Review / edit");
+    expect(document.querySelector<HTMLSelectElement>('[aria-label="Quotation status"]')!.value).toBe("Approved");
+    enter("Quotation item 1 rate", "17000");
+    expect(document.querySelector<HTMLSelectElement>('[aria-label="Quotation status"]')!.value).toBe("Draft");
+  } finally { cleanup(); }
+});
+
+it("loads the quotation seed into the invoice editor without saving an invoice", async () => {
+  const writes: string[] = []; const consumed = vi.fn(); const pending = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") { writes.push(url); return Response.json({ line_amounts: {}, subtotal: "35200", total: "41536" }); }
+    if (url.includes("/admin/clients")) return Response.json([]);
+    if (url.endsWith("/profile")) return Response.json(profile);
+    if (url.endsWith("/companies")) return Response.json([{ id: "example", name: "Example Factory", address: "Mysuru", gstin: "" }]);
+    return Response.json({ items: [], total: 0, page: 1, page_size: 20 });
+  }));
+  const cleanup = mount(<Invoices initialDraft={seed} onInitialDraftUsed={consumed} onPendingChange={pending} />);
+  try {
+    await wait(() => expect(document.querySelector('[data-testid="invoice-lines"]')).toBeTruthy());
+    expect(document.body.textContent).toContain("Example Factory");
+    expect(document.querySelector<HTMLInputElement>('input[value="16000"]')).toBeTruthy();
+    expect(document.querySelector<HTMLTextAreaElement>("#invoice-notes")?.value ?? document.body.textContent).toContain("Quotation QA");
+    expect(consumed).toHaveBeenCalledOnce(); expect(pending).toHaveBeenLastCalledWith({ dirty: true, busy: false });
+    expect(writes.every(url => url.endsWith("/preview"))).toBe(true);
+  } finally { cleanup(); }
+});
+
+it("keeps new financial workflows owner-only", () => {
+  for (const tab of ["daily-work", "monthly-review", "quotations"]) {
+    expect(allowedTab("owner", tab)).toBe(true);
+    for (const role of [undefined, "finance", "attendance", "operator", "recruiter", "viewer"]) expect(allowedTab(role, tab)).toBe(false);
+  }
+});

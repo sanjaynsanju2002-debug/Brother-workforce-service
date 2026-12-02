@@ -94,6 +94,7 @@ from routers.team import router as team_router
 from routers.backups import router as backups_router
 from routers.payroll import router as payroll_router  # noqa: E402
 from routers.operations import router as operations_router
+from routers.workflows import router as workflows_router
 from routers.employee_attendance import router as employee_attendance_router, admin_router as employee_attendance_admin_router
 from routers.payments import router as payments_router
 
@@ -110,6 +111,7 @@ api_router.include_router(banking_router)
 api_router.include_router(finance_router)
 api_router.include_router(payroll_router)
 api_router.include_router(operations_router)
+api_router.include_router(workflows_router)
 api_router.include_router(employee_attendance_router)
 api_router.include_router(employee_attendance_admin_router)
 api_router.include_router(payments_router)

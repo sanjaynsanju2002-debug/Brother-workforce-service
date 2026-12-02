@@ -23,6 +23,7 @@ type Company = CompanyInput & { id: string; created_at: string };
 type PaymentStatus = "Pending" | "Partially Paid" | "Paid";
 type Line = InvoiceItem;
 type Form = { billing_mode: InvoiceBillingMode; company_id: string | null; invoice_number: string; client_name: string; client_address: string; client_gstin: string; invoice_date: string; due_date: string; service_month: string; billing_period: string; supplier: Profile; lines: Line[]; service_percentage: string; esi_percentage: string; pf_percentage: string; cgst_percentage: string | null; sgst_percentage: string | null; gst_amount: string; notes: string };
+export type InvoiceDraftSeed = Partial<Form>;
 type Totals = { line_amounts: Record<string, string>; base_amount: string; service_charge: string; esi_amount: string; pf_amount: string; subtotal: string; cgst_amount: string; sgst_amount: string; gst_amount: string; total: string };
 type Invoice = Omit<Form, "due_date" | "service_month"> & { due_date: string | null; service_month: string | null; id: string; invoice_number: string; revision: number; totals: Totals; payment_status: PaymentStatus; opening_paid_amount?: string | null; payments?: PaymentEntry[]; follow_up_date?: string | null; created_at: string; updated_at: string };
 type InvoicePage = { items: Invoice[]; total: number; page: number; page_size: number };
@@ -71,15 +72,15 @@ async function download(invoice: Invoice, format: "pdf" | "xlsx") {
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-export default function Invoices() {
+export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingChange }: { initialDraft?: InvoiceDraftSeed; onInitialDraftUsed?: () => void; onPendingChange?: (state: { dirty: boolean; busy: boolean }) => void } = {}) {
   const qc = useQueryClient();
-  const [form, setForm] = useState<Form>(() => emptyForm(DEFAULT_PROFILE));
+  const [form, setForm] = useState<Form>(() => ({ ...emptyForm(DEFAULT_PROFILE), ...initialDraft }));
   const [saved, setSaved] = useState<Invoice | null>(null);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(!!initialDraft);
   const [search, setSearch] = useState("");
-  const [companyId, setCompanyId] = useState("");
-  const [billingMode, setBillingMode] = useState<InvoiceBillingMode | "">("");
+  const [companyId, setCompanyId] = useState(initialDraft?.company_id ?? "");
+  const [billingMode, setBillingMode] = useState<InvoiceBillingMode | "">(initialDraft?.billing_mode ?? "");
   const [showCompanyForm, setShowCompanyForm] = useState(false);
   const [companyForm, setCompanyForm] = useState<CompanyInput>({ name: "", address: "", gstin: "" });
   const [companyProblem, setCompanyProblem] = useState("");
@@ -145,6 +146,10 @@ export default function Invoices() {
     onSuccess: ({ invoice, format }) => { setProblem(""); toast.success(format ? `${invoice.invoice_number} saved. Download started.` : `${invoice.invoice_number} saved`); },
     onError: (error) => { const message = errorMessage(error); setProblem(message); toast.error(message); },
   });
+  const pendingListener = useRef(onPendingChange); pendingListener.current = onPendingChange;
+  useEffect(() => { pendingListener.current?.({ dirty, busy: save.isPending }); }, [dirty, save.isPending]);
+  const initialDraftUsed = useRef(onInitialDraftUsed);
+  useEffect(() => { if (initialDraft) initialDraftUsed.current?.(); return () => pendingListener.current?.({ dirty: false, busy: false }); }, []);
   const saveDefaults = useMutation({
     mutationFn: () => apiPut<Profile>("/admin/invoices/profile", form.supplier),
     onSuccess: (data) => { qc.setQueryData(["invoice-profile"], data); toast.success("Business and payment details saved for new invoices"); },

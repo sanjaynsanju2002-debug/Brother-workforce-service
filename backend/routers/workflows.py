@@ -1,0 +1,200 @@
+"""Owner-only work queue, review evidence and commercial quotations.
+
+Reviews are attestations against a source snapshot, not ledger locks. Generating
+an invoice draft never creates an invoice or records a payment.
+"""
+import calendar
+import hashlib
+import json
+from datetime import date, timedelta
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from starlette.concurrency import run_in_threadpool
+from lib.auth import require_owner
+from lib.db import db
+from lib.invoices import InvoiceInput, InvoiceLine, InvoiceProfile, calculate_invoice
+from lib.ledger import amount, money, received, salary_paid, today
+from lib.months import MONTH_PATTERN, month_label
+from models.workflows import WorkTaskInput, WorkTask, ReviewInput, MonthReview, QuoteInput, Quote
+from routers import operations
+
+router = APIRouter(prefix="/admin/workflows", dependencies=[Depends(require_owner)])
+STEPS = {"attendance": ("Review attendance", "attendance"), "payroll": ("Review payroll", "payroll"),
+         "billing": ("Review invoices", "invoices"), "payments": ("Review receipts and salary payments", "salary-payments"),
+         "banking": ("Review bank reconciliation", "banking"), "reports": ("Review financial reports", "profit-loss")}
+
+
+async def write(collection, record_id, values, revision):
+    # Reuse the existing optimistic-write implementation with this module's DB.
+    # In production both handles are identical; tests patch both explicitly.
+    return await operations.write_record(collection, record_id, values, revision)
+
+
+@router.get("/tasks")
+async def tasks():
+    return await db.work_tasks.find({}, {"_id": 0}).sort([("status", 1), ("due_date", 1)]).to_list(2000)
+
+
+@router.put("/tasks/{task_id}", response_model=WorkTask)
+async def save_task(task_id: UUID, payload: WorkTaskInput, request: Request):
+    existing = await db.work_tasks.find_one({"id": str(task_id)})
+    from datetime import datetime, timezone
+    finished = payload.status == "Done"
+    values = {**payload.model_dump(mode="json", exclude={"revision"}),
+              "completed_at": ((existing or {}).get("completed_at") or datetime.now(timezone.utc).isoformat()) if finished else None,
+              "completed_by": ((existing or {}).get("completed_by") or request.state.admin["name"]) if finished else None}
+    return await write("work_tasks", str(task_id), values, payload.revision)
+
+
+@router.get("/daily")
+async def daily():
+    o = await operations.overview()
+    generated = []
+    for name, count, title, tab in (("attendance", o["unmarked"] + o["draft_sheets"], "Review today’s attendance", "attendance"),
+        ("staffing", o["shortages"], "Fill open workforce requirements", "requirements"),
+        ("documents", o["missing_documents"], "Follow up missing documents", "documents")):
+        if count:
+            generated.append({"id": name, "title": title, "detail": f"{count} items need attention", "date": o["date"], "tab": tab})
+    if amount(o["salary_balance"]) > 0:
+        generated.append({"id": "salary", "title": "Review salary balances", "detail": f'{o["salary_balance"]} INR unpaid in this month’s saved registers', "date": o["date"], "tab": "salary-payments"})
+    generated.extend({**item, "id": item["kind"] + ":" + item["id"], "detail": item["kind"]} for item in o["reminders"])
+    return {"date": o["date"], "generated": generated, "tasks": await tasks()}
+
+
+async def review_evidence(month):
+    first = month + "-01"
+    last = f"{month}-{calendar.monthrange(int(month[:4]), int(month[5:]))[1]:02d}"
+    period = {"$gte": first, "$lte": last}
+    source = {}
+    source["assignments"] = await db.assignments.find({}, {"_id": 0, "attendance_pin_hash": 0, "attendance_pin_salt": 0}).to_list(None)
+    source["clients"] = await db.clients.find({}, {"_id": 0}).to_list(None)
+    source["attendance"] = await db.attendance.find({"attendance_date": period}, {"_id": 0}).to_list(None)
+    source["payroll"] = await db.payroll.find({"month": month}, {"_id": 0}).to_list(None)
+    all_invoices = await db.invoices.find({}, {"_id": 0}).to_list(None)
+    source["invoices"] = [i for i in all_invoices if i.get("service_month") == month or any(p.get("payment_date", "").startswith(month) for p in i.get("payments", [])) or (not i.get("service_month") and i.get("invoice_date", "").startswith(month))]
+    for collection, query in (("expenses", {"month": month}), ("bank_accounts", {}), ("bank_periods", {"month": month}),
+        ("bank_statement_rows", {"month": month}), ("bank_entries", {"month": month}), ("bank_links", {}),
+        ("balance_sheets", {"month": month}), ("capital_contributions", {"month": month})):
+        source[collection] = await db[collection].find(query, {"_id": 0, "bill_data": 0}).to_list(None)
+    # Stable sorted rows mean merely reordering database results never invalidates review.
+    fingerprint = hashlib.sha256(json.dumps({"as_of": min(last, today()), "sources": {k: sorted(v, key=lambda row: str(row.get("id", ""))) for k, v in source.items()}}, sort_keys=True, default=str).encode()).hexdigest()
+    active_companies = {c["id"] for c in source["clients"] if not c.get("archived")}
+    roster = [a for a in source["assignments"] if a.get("client_id") in active_companies and not a.get("company_archived")]
+    sheets = {(s["company_id"], s["attendance_date"]): s for s in source["attendance"]}
+    missing = 0
+    day = date.fromisoformat(first)
+    cutoff = min(last, today())
+    while day.isoformat() <= cutoff:
+        d = day.isoformat()
+        for a in roster:
+            if not operations.active_on(a, d):
+                continue
+            sheet = sheets.get((a["client_id"], d))
+            rows = {r["assignment_id"]: r for r in sheet.get("rows", [])} if sheet else {}
+            if not sheet or sheet.get("status") != "Approved" or rows.get(a["id"], {}).get("status", "Unmarked") == "Unmarked":
+                missing += 1
+        day += timedelta(days=1)
+    approved = [s for s in source["attendance"] if s.get("status") == "Approved"]
+    linked = {c: {s["id"]: s["revision"] for s in approved if s["company_id"] == c} for c in {s["company_id"] for s in approved}}
+    payrolls = source["payroll"]
+    manual = sum(not p.get("attendance_refs") for p in payrolls)
+    stale = sum(bool(p.get("attendance_refs")) and p["attendance_refs"] != linked.get(p["company_id"], {}) for p in payrolls)
+    payroll_companies = {p["company_id"] for p in payrolls}
+    needing_payroll = len(set(linked) - payroll_companies)
+    period_invoices = [i for i in source["invoices"] if i.get("service_month") == month]
+    legacy = sum(not i.get("service_month") for i in source["invoices"])
+    receipts = sum((amount(p["amount"]) for i in all_invoices for p in i.get("payments", []) if not p.get("voided_at") and p.get("payment_date", "").startswith(month)), amount(0))
+    balances = sum((max(amount(0), amount(p["totals"]["payable"]) - salary_paid(p)) for p in payrolls if p.get("cost_responsibility") != "Client"), amount(0))
+    bank_periods = {p["account_id"]: p for p in source["bank_periods"]}
+    accounts = [a for a in source["bank_accounts"] if a["opening_date"] <= last]
+    unreviewed = sum(not bank_periods.get(a["id"], {}).get("reviewed") for a in accounts)
+    # Bank source fingerprints are verified by the existing reconciliation editor.
+    details = {
+        "attendance": f"{len(source['attendance'])} saved days; {missing} employee-days without complete approved attendance through {cutoff}. Holidays and weekly offs also require an explicit status.",
+        "payroll": f"{len(payrolls)} registers; {needing_payroll} companies with approved attendance but no register; {manual} manual registers; {stale} outdated attendance links. Review included employees and deductions.",
+        "billing": f"{len(period_invoices)} invoices for this service month; {legacy} invoices dated this month have no service month. Check each client’s billing terms and quantities; a count alone cannot establish complete billing.",
+        "payments": f"Client receipts dated this month: {money(receipts)} INR. Unpaid net wages in this month’s agency registers: {money(balances)} INR. Review receipt dates, advances and remaining balances.",
+        "banking": f"{len(accounts)} bank accounts; {unreviewed} without a saved reviewed reconciliation. Open each bank reconciliation to check differences and transactions changed since its last review.",
+        "reports": f"{len(source['expenses'])} expense records; {len(source['balance_sheets'])} saved balance sheets. Review profit, balances, opening amounts and supporting documents before completing the month review.",
+    }
+    saved = await db.month_reviews.find({"month": month}, {"_id": 0}).to_list(None)
+    by_step = {r["step"]: r for r in saved}
+    steps = [{"id": k, "title": title, "tab": tab, "detail": details[k], "record": by_step.get(k),
+              "reviewed": by_step.get(k, {}).get("fingerprint") == fingerprint} for k, (title, tab) in STEPS.items()]
+    return {"month": month, "fingerprint": fingerprint, "period_ended": last < today(), "steps": steps,
+            "completed": last < today() and all(s["reviewed"] for s in steps)}
+
+
+@router.get("/month-review")
+async def month_review(month: str = Query(pattern=MONTH_PATTERN)):
+    return await review_evidence(month)
+
+
+@router.put("/month-review/{month}/{step}", response_model=MonthReview)
+async def save_month_review(month: str, step: str, payload: ReviewInput, request: Request):
+    import re
+    if not re.fullmatch(MONTH_PATTERN, month) or step not in STEPS:
+        raise HTTPException(422, "Choose a valid month and review step")
+    evidence = await review_evidence(month)
+    if evidence["fingerprint"] != payload.fingerprint:
+        raise HTTPException(409, "Business records changed. Refresh the checklist and review the new figures before confirming.")
+    return await write("month_reviews", operations.key("review", month, step), {
+        "month": month, "step": step, "fingerprint": payload.fingerprint, "notes": payload.notes, "reviewed_by": request.state.admin["name"]}, payload.revision)
+
+
+def quote_invoice(q: QuoteInput, c: dict, month: str, supplier=None):
+    day = date.fromisoformat(today())
+    return InvoiceInput(company_id=q.company_id, billing_mode=q.billing_mode, client_name=c["name"],
+        client_address=c.get("billing_address") or c.get("address") or "", client_gstin=c.get("gstin") or "", invoice_date=day,
+        due_date=day + timedelta(days=q.payment_days), service_month=month, billing_period=month_label(month), supplier=supplier or InvoiceProfile(),
+        lines=[InvoiceLine(key=f"item_quote_{i}", category="Workforce services", description=f"{r.description} ({r.unit})", quantity=r.quantity, rate=r.rate) for i, r in enumerate(q.lines)],
+        **q.model_dump(include={"service_percentage", "esi_percentage", "pf_percentage", "cgst_percentage", "sgst_percentage"}), notes=q.terms)
+
+
+@router.get("/quotations")
+async def quotations():
+    return await db.quotations.find({}, {"_id": 0}).sort("updated_at", -1).to_list(2000)
+
+
+@router.put("/quotations/{quote_id}", response_model=Quote)
+async def save_quotation(quote_id: UUID, payload: QuoteInput):
+    c = await operations.company(payload.company_id)
+    # Validate every saved pricing combination with the existing invoice engine.
+    calculate_invoice(quote_invoice(payload, c, payload.quote_date.isoformat()[:7]))
+    return await write("quotations", str(quote_id), {**payload.model_dump(mode="json", exclude={"revision"}),
+        "company_name": c["name"], "number": "BWS-Q-" + str(quote_id).replace("-", "").upper()}, payload.revision)
+
+
+@router.get("/quotations/{quote_id}/invoice-draft")
+async def quotation_invoice(quote_id: UUID, month: str = Query(pattern=MONTH_PATTERN)):
+    q = await db.quotations.find_one({"id": str(quote_id)})
+    if not q:
+        raise HTTPException(404, "Quotation not found")
+    if q["status"] != "Approved" or q["valid_until"] < today():
+        raise HTTPException(422, "Use an approved quotation within its validity period. Review expired terms before renewal.")
+    first = month + "-01"
+    last = f"{month}-{calendar.monthrange(int(month[:4]), int(month[5:]))[1]:02d}"
+    if (q.get("contract_start") and q["contract_start"] > last) or (q.get("contract_end") and q["contract_end"] < first):
+        raise HTTPException(422, "The service month is outside the recorded contract dates")
+    c = await operations.company(q["company_id"])
+    profile = await db.settings.find_one({"id": "invoice_profile"})
+    pricing = QuoteInput.model_validate({k: v for k, v in q.items() if k in QuoteInput.model_fields})
+    draft = quote_invoice(pricing, c, month, InvoiceProfile(**profile["profile"]) if profile else None)
+    draft.notes = f"Quotation {q['number']} revision {q['revision']}. Review actual quantities and partial periods before saving.\n{q['terms']}"[:1000]
+    return draft.model_dump(mode="json")
+
+
+@router.get("/quotations/{quote_id}/download/pdf")
+async def quotation_pdf(quote_id: UUID):
+    from routers.payments import pdf_document
+    q = await db.quotations.find_one({"id": str(quote_id)})
+    if not q:
+        raise HTTPException(404, "Quotation not found")
+    pricing = QuoteInput.model_validate({k: v for k, v in q.items() if k in QuoteInput.model_fields})
+    totals = calculate_invoice(quote_invoice(pricing, {"name": q["company_name"]}, q["quote_date"][:7]))
+    lines = [q["number"], q["title"], f"Client: {q['company_name']}", f"Issued: {q['quote_date']} | Valid until: {q['valid_until']}",
+        f"Recorded status: {q['status']} (internal record; not proof of client acceptance)", f"Billing: {q['billing_mode']}"]
+    lines += [f"{r.description}: {r.quantity} {r.unit} x INR {money(r.rate)}" for r in pricing.lines]
+    lines += [f"Service charge: {pricing.service_percentage}% | ESI: {pricing.esi_percentage}% | PF: {pricing.pf_percentage}%", f"CGST: {pricing.cgst_percentage}% | SGST: {pricing.sgst_percentage}%", f"Estimated total: INR {money(totals.total)}", f"Payment terms: {q['payment_days']} days", f"Service dates: {q.get('contract_start') or 'Not recorded'} to {q.get('contract_end') or 'Not recorded'}", q["terms"], "Estimate only. Final invoicing depends on actual agreed service quantities."]
+    content = await run_in_threadpool(pdf_document, "Workforce quotation", [("Details", line) for line in lines])
+    return Response(content, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{q["number"]}.pdf"', "Cache-Control": "private, no-store"})
