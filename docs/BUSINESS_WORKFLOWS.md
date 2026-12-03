@@ -11,14 +11,25 @@ The first release connects existing records. It introduces no AI provider, outbo
 - **Arna:** welcome actions open Today’s work, Monthly review and Quotations. The floating assistant retains its guided attendance/payroll workflows.
 - **Persistence:** the three new collections have indexes, are included in owner business backups and use revision checks. Staff roles retain their existing permissions. New task and quote changes are recorded in the existing activity history. Existing records have not been migrated.
 
+## Release 2 — employee self-service and cash planning
+
+- **Workforce → Employee services:** owner-only access switches for existing active attendance accounts. All self-service access is off until the owner enables selected accounts. Existing attendance identity, server-side sessions, assignment/company checks and revocation remain required. No PIN is created or invitation sent by this release.
+- **Employee requests:** enabled employees can submit leave, salary-month queries and document questions, see their own replies and cancel pending requests. Leave is limited to a future period of up to 31 days within the next year and deployment dates. Owner decisions use revision checks. Approving a leave request does not write attendance or calculate leave entitlement. The attendance manager must record the reviewed paid/unpaid status separately. Document uploads are not part of this release.
+- **Payslip publication:** the owner reviews a company/month register and explicitly releases it. An enabled employee can download only their own line using the existing payslip renderer. A snapshot fingerprint binds the release to that register's exact data, including payments. Any change hides the release until reviewed and released again. Rendering uses the authorised in-memory snapshot rather than re-fetching newer data. Portal access switches and payslip publications are excluded from business backups to avoid accidentally restoring access or releasing data; request records are included.
+- **Device sessions:** employee bearer tokens remain memory-only. Expiry, sign-out and a fresh sign-in clear employee-specific query caches. Attendance responses from a previous session are ignored after a session change.
+- **Finance → Cash planning:** the owner records today's opening available cash, its basis and a horizon of up to 181 days. An earlier opening date hides the forecast until rebased. No opening cash is inferred from profit, unpaid invoices or bank book figures.
+- **Planned entries:** manually dated assumptions or linked unpaid invoice, agency payroll and tracked operating-expense balances. Linked amounts update from the current recorded balance, one entry per source is enforced, and payroll/bank-generated expense rows are excluded. Cancelled and overdue entries are excluded from scheduled movements; overdue and unscheduled items stay visible. Manual assumptions can still overlap other plans, so review the list before relying on totals. New plans never write receipts, payroll, expenses or bank entries.
+- **Collection drafts:** the owner may prepare and copy a reminder using the current invoice balance. This sends nothing and changes no payment status.
+- **Navigation and backup:** Arna links to both screens and Today's work flags pending employee requests. Planning and request collections are indexed, revision checked and included in business backups. No new paid infrastructure was added. Deploy both the main service and attendance app for the employee UI.
+
 ## Next releases
 
 | Area | Next deliverable | Before enabling |
 | --- | --- | --- |
 | Recruitment to joining | Required onboarding templates, readiness checks and explicit deployment handoff | Define required items per client/role; keep hiring decisions with authorised staff |
-| Cash planning and collections | Dated expected receipts, planned salaries/expenses, shortfall forecast and reviewable reminder drafts | Agree timing assumptions; label forecasts separately from actual balances |
+| Cash planning follow-ups | Scenario history, reviewed forecast exports and optional statement-assisted opening balances | Keep each scenario tied to explicit timing assumptions; reconcile opening cash |
 | Client portal | Company-scoped login, attendance acknowledgement, invoice downloads and queries | Implement identity, isolation tests and invitation/revocation; owner selects actual recipients |
-| Employee self-service | Own payslips, leave requests, document submissions and discrepancy tickets | Reuse employee identity; verify assignment boundaries and approval routing |
+| Employee self-service follow-ups | Private document submissions and policy-based leave balances | Define document requirements, retention and actual client leave policies |
 | Background reliability | Durable scheduled tasks, delivery/retry history, automated backup retention and recovery drills | Select retention and hosting/storage destination; prove restore in an isolated environment |
 | Stronger sign-in | MFA enrollment and recovery | Select supported identity method and complete private owner enrollment |
 

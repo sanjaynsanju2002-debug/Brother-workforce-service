@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BadgeCheck,
@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { EmployeeServicesPanel } from "@/components/workflows/EmployeeServices";
 import { BRAND } from "@/lib/brand";
 
 const SHIFTS = ["General", "Morning", "Afternoon", "Night"] as const;
@@ -132,13 +133,18 @@ export function InstallAppButton({ className = "" }: { className?: string }) {
 
 export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void }) {
   const queryClient = useQueryClient();
+  const sessionEpoch = useRef(0);
+  const clearEmployeeQueries = () => {
+    void queryClient.cancelQueries({ predicate: q => String(q.queryKey[0]).startsWith("employee-") });
+    queryClient.removeQueries({ predicate: q => String(q.queryKey[0]).startsWith("employee-") });
+  };
   const [signedIn, setSignedIn] = useState(hasEmployeeAttendanceToken);
   const [employeeId, setEmployeeId] = useState("");
   const [pin, setPin] = useState("");
   const [shift, setShift] = useState<ShiftName>("General");
 
   useEffect(() => {
-    const expired = () => setSignedIn(false);
+    const expired = () => { sessionEpoch.current++; clearEmployeeQueries(); setSignedIn(false); };
     window.addEventListener("employee-attendance-session-expired", expired);
     return () => window.removeEventListener("employee-attendance-session-expired", expired);
   }, []);
@@ -159,6 +165,7 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
   const login = useMutation({
     mutationFn: () => employeePost<EmployeeLogin>("/employee-attendance/login", { employee_id: employeeId, pin }),
     onSuccess: async (data) => {
+      sessionEpoch.current++; clearEmployeeQueries();
       setEmployeeAttendanceToken(data.token);
       setPin("");
       setSignedIn(true);
@@ -169,13 +176,15 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
   });
 
   const action = useMutation({
-    mutationFn: (name: "check-in" | "check-out") => employeePost<EmployeeDashboard>(
-      `/employee-attendance/${name}`,
-      name === "check-in" ? { shift } : undefined,
-    ),
-    onSuccess: (data, name) => {
+    mutationFn: async (name: "check-in" | "check-out") => {
+      const epoch = sessionEpoch.current;
+      const data = await employeePost<EmployeeDashboard>(`/employee-attendance/${name}`, name === "check-in" ? { shift } : undefined);
+      return { data, epoch };
+    },
+    onSuccess: ({ data, epoch }, name) => {
+      if (epoch !== sessionEpoch.current || !hasEmployeeAttendanceToken()) return;
       queryClient.setQueryData(["employee-attendance-dashboard"], data);
-      toast.success(name === "check-in" ? "Check-in recorded" : "Check-out recorded and ready for payroll");
+      toast.success(name === "check-in" ? "Check-in recorded" : "Check-out submitted for manager review");
     },
     onError: (error) => toast.error(apiMessage(error)),
   });
@@ -213,10 +222,9 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
   const data = dashboard.data;
   const current = data.today;
   const signOut = async () => {
-    try { await employeePost("/employee-attendance/logout"); } catch { /* Clear the device session even if the network is unavailable. */ }
-    clearEmployeeAttendanceToken();
-    queryClient.removeQueries({ queryKey: ["employee-attendance-dashboard"] });
-    setSignedIn(false);
+    const logout = employeePost("/employee-attendance/logout");
+    sessionEpoch.current++; clearEmployeeAttendanceToken(); clearEmployeeQueries(); setSignedIn(false);
+    try { await logout; } catch { /* Device session is already cleared. */ }
   };
 
   return <div className="min-h-screen bg-[#F3F6FA] text-[#0F2444]">
@@ -225,7 +233,7 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
         <img src={BRAND.logo} alt="" className="h-10 w-10 shrink-0 object-contain" />
         <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold sm:text-base">Brothers Workforce Solutions</p><p className="text-xs text-slate-500">Employee attendance</p></div>
         <InstallAppButton className="hidden sm:inline-flex" />
-        <Button type="button" variant="outline" size="sm" onClick={() => void signOut()}><LogOut className="h-4 w-4" /><span className="hidden sm:inline">Sign out</span></Button>
+        <Button type="button" variant="outline" size="sm" disabled={action.isPending} onClick={() => void signOut()}><LogOut className="h-4 w-4" /><span className="hidden sm:inline">Sign out</span></Button>
       </div>
     </header>
 
@@ -269,6 +277,7 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
 
       <Card className="overflow-hidden border-slate-200 shadow-sm"><div className="flex items-center justify-between border-b px-5 py-4 sm:px-6"><div><h2 className="font-semibold">Recent attendance</h2><p className="mt-0.5 text-xs text-slate-500">Your last 14 days of recorded activity</p></div><CheckCircle2 className="h-5 w-5 text-emerald-600" /></div><CardContent className="p-0">{data.recent.length ? <div className="divide-y divide-slate-100">{data.recent.map((item) => <div key={`${item.attendance_date}:${item.check_in_at ?? "manual"}`} className="grid gap-3 px-5 py-4 sm:grid-cols-[1fr_auto_auto] sm:items-center sm:px-6"><div><p className="font-medium">{dateLabel(item.attendance_date)}</p><p className="mt-1 text-xs text-slate-500">{item.shift || "General"} shift · {item.status}</p></div><p className="text-sm tabular-nums text-slate-600">{timeLabel(item.check_in_at)} – {timeLabel(item.check_out_at)}</p><span className={`w-fit rounded-full px-2.5 py-1 text-xs font-semibold ${item.payroll_ready ? "bg-emerald-100 text-emerald-800" : "bg-sky-100 text-sky-800"}`}>{item.payroll_ready ? "Payroll-ready" : item.check_out_at ? "Awaiting approval" : "In progress"}</span></div>)}</div> : <div className="p-8 text-center text-sm text-slate-500">No recent attendance yet.</div>}</CardContent></Card>
 
+      <EmployeeServicesPanel key={data.employee.assignment_id} assignmentId={data.employee.assignment_id} />
       <div className="flex justify-center"><Button type="button" variant="ghost" onClick={onOwner}><ShieldCheck className="h-4 w-4" />Open owner dashboard</Button></div>
     </main>
   </div>;

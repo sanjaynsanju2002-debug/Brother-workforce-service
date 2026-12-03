@@ -16,7 +16,7 @@ const ROOT = "/admin/workflows";
 type Pending = { dirty: boolean; busy: boolean };
 type Navigation = { onNavigate: (tab: string) => void; onPendingChange?: (state: Pending) => void };
 const box = "rounded-xl border border-slate-200 bg-white p-4 sm:p-5";
-function usePending(dirty: boolean, busy: boolean, listener?: (state: Pending) => void) {
+export function usePending(dirty: boolean, busy: boolean, listener?: (state: Pending) => void) {
   const ref = useRef(listener); ref.current = listener;
   useEffect(() => { ref.current?.({ dirty, busy }); }, [dirty, busy]);
   useEffect(() => () => ref.current?.({ dirty: false, busy: false }), []);
