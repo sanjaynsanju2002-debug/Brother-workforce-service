@@ -5,7 +5,7 @@ import pytest
 from pypdf import PdfReader
 from lib.invoice_exports import export_pdf
 from tests.test_invoice_custom_items import custom_payload
-from tests.test_invoices import saved_invoice
+from tests.test_invoices import payload, saved_invoice
 
 
 def assert_signature_bottom_left(reader, supplier_name):
@@ -66,3 +66,13 @@ def test_executive_pdf_keeps_large_entered_amounts_readable_and_exact():
     text = ' '.join(page.extract_text() for page in PdfReader(BytesIO(export_pdf(invoice))).pages)
     assert f'{Decimal(data["lines"][0]["amount"]):,.2f}' in text
     assert f'{invoice.totals.total:,.2f}' in text
+
+
+def test_standard_wage_invoice_retains_one_page_with_bottom_left_signature():
+    data = payload()
+    data.update(esi_percentage="3.25", pf_percentage="12", cgst_percentage="9", sgst_percentage="9",
+                supplier={"payment_details": "Account name: Brothers Workforce Solutions\nBank / account / IFSC: To be provided"})
+    invoice = saved_invoice(data)
+    reader = PdfReader(BytesIO(export_pdf(invoice)))
+    assert len(reader.pages) == 1
+    assert_signature_bottom_left(reader, invoice.supplier.name)
