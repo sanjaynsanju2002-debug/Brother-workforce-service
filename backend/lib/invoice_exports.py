@@ -339,7 +339,7 @@ def export_pdf(invoice: Invoice) -> bytes:
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    from reportlab.platypus import Image, KeepTogether, LongTable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Image, KeepTogether, LongTable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle, TopPadder
 
     output = BytesIO()
     fonts = Path(reportlab.__file__).parent / "fonts"
@@ -461,18 +461,22 @@ def export_pdf(invoice: Invoice) -> bytes:
         information.extend([p("PAYMENT DETAILS", label), Spacer(1, 5), p(supplier.payment_details, small), Spacer(1, 12)])
     if invoice.notes:
         information.extend([p("NOTES / PAYMENT TERMS", label), Spacer(1, 5), p(invoice.notes, small), Spacer(1, 12)])
-    signature = [Spacer(1, 16), p(f"For {supplier.name}", ParagraphStyle("ExecutiveSignatory", parent=bold, fontSize=8, alignment=TA_RIGHT)),
-                 Spacer(1, 25), p("Authorised signatory", ParagraphStyle("ExecutiveSignatureLabel", parent=small, alignment=TA_RIGHT))]
+    signature = [Spacer(1, 16), p(f"For {supplier.name}", ParagraphStyle("ExecutiveSignatory", parent=bold, fontSize=8, alignment=TA_LEFT)),
+                 Spacer(1, 25), p("Authorised signatory", ParagraphStyle("ExecutiveSignatureLabel", parent=small, alignment=TA_LEFT))]
     info_width = doc.width - summary_width - 22
     info_height = sum(item.wrap(info_width, doc.height)[1] for item in information)
     if info_height > 200:
         # Long payment instructions and notes must flow across pages rather
         # than becoming an unsplittable row beside the totals.
         summary.hAlign = "RIGHT"
-        story.extend([KeepTogether([summary]), Spacer(1, 16), *information, *signature])
+        story.extend([KeepTogether([summary]), Spacer(1, 16), *information])
     else:
-        story.append(table([[information + signature, summary]], [doc.width - summary_width, summary_width], [
+        story.append(table([[information, summary]], [doc.width - summary_width, summary_width], [
             ("RIGHTPADDING", (0, 0), (0, 0), 22)]))
+
+    # Keep the final signature together at the bottom-left, above the footer,
+    # after totals and any payment terms have flowed across pages.
+    story.append(TopPadder(table([[signature]], [doc.width])))
 
     def footer(canvas, document):
         canvas.saveState()
