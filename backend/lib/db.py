@@ -18,6 +18,11 @@ logger = logging.getLogger(__name__)
 
 # One entry per collection: every field a route filters, sorts, or dedupes on. Applied by ensure_indexes() at startup.
 INDEXES: dict[str, list[IndexModel]] = {
+    "cash_scenarios": [IndexModel([("id", 1)], unique=True)],
+    "cash_events": [IndexModel([("id", 1)], unique=True), IndexModel([("source_ref", 1)], unique=True, partialFilterExpression={"source_ref": {"$type": "string"}}), IndexModel([("expected_date", 1), ("status", 1)])],
+    "employee_requests": [IndexModel([("id", 1)], unique=True), IndexModel([("assignment_id", 1), ("created_at", -1)]), IndexModel([("company_id", 1), ("status", 1)])],
+    "employee_portal_access": [IndexModel([("id", 1)], unique=True)],
+    "payslip_publications": [IndexModel([("id", 1)], unique=True), IndexModel([("company_id", 1), ("month", -1)])],
     "work_tasks": [IndexModel([("id", 1)], unique=True), IndexModel([("status", 1), ("due_date", 1)])],
     "month_reviews": [IndexModel([("id", 1)], unique=True), IndexModel([("month", 1), ("step", 1)], unique=True)],
     "quotations": [IndexModel([("id", 1)], unique=True), IndexModel([("company_id", 1), ("updated_at", -1)])],

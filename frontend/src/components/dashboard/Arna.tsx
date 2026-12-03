@@ -51,7 +51,7 @@ export default function Arna({ onPendingChange, chat = false, onWorkspaceChange,
       <p className="mt-4 inline-flex rounded-full border border-slate-500 bg-white/10 px-3 py-1 text-xs">Guided mode · No AI API required</p>
     </div>}
     {!task && onNavigate && <div className="flex flex-wrap gap-2" aria-label="Arna business workflows">
-      {[["daily-work", "Today’s work"], ["monthly-review", "Review a month"], ["quotations", "Quotations & terms"]].map(([tab, label]) => <Button key={tab} variant="outline" onClick={() => onNavigate(tab)}>{label}</Button>)}
+      {[["daily-work", "Today’s work"], ["monthly-review", "Review a month"], ["quotations", "Quotations & terms"], ["cash-planning", "Cash planning"], ["employee-services", "Employee services"]].map(([tab, label]) => <Button key={tab} variant="outline" onClick={() => onNavigate(tab)}>{label}</Button>)}
     </div>}
     {!task ? <div className={chat ? "grid gap-3" : "grid gap-4 md:grid-cols-3"} aria-label="Arna tasks">
       {tasks.map(({ id, title, text, icon: Icon }) => <button key={id} type="button" onClick={() => changeTask(id)} className="group rounded-xl border border-slate-200 bg-white p-4 text-left text-[#0F2444] shadow-sm transition hover:border-orange-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600">

@@ -185,6 +185,10 @@ async def download_receipt(invoice_id: str, payment_id: str):
 @router.get("/payroll/{payroll_id}/payslip/{assignment_id}.pdf")
 async def download_payslip(payroll_id: str, assignment_id: str):
     doc = await record("payroll", payroll_id)
+    return await payslip_response(doc, assignment_id)
+
+
+async def payslip_response(doc: dict, assignment_id: str):
     line = next((r for r in doc["lines"] if r["assignment_id"] == assignment_id), None)
     if not line:
         raise HTTPException(404, "Employee not found in this payroll")

@@ -57,6 +57,9 @@ async def daily():
             generated.append({"id": name, "title": title, "detail": f"{count} items need attention", "date": o["date"], "tab": tab})
     if amount(o["salary_balance"]) > 0:
         generated.append({"id": "salary", "title": "Review salary balances", "detail": f'{o["salary_balance"]} INR unpaid in this month’s saved registers', "date": o["date"], "tab": "salary-payments"})
+    pending_requests = await db.employee_requests.count_documents({"status": "Pending"})
+    if pending_requests:
+        generated.append({"id": "employee-requests", "title": "Review employee requests", "detail": f"{pending_requests} pending leave or query requests", "date": o["date"], "tab": "employee-services"})
     generated.extend({**item, "id": item["kind"] + ":" + item["id"], "detail": item["kind"]} for item in o["reminders"])
     return {"date": o["date"], "generated": generated, "tasks": await tasks()}
 
