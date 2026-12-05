@@ -24,7 +24,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { AdminNavigation, AdminSection } from "@/components/dashboard/AdminNavigation";
 import EmailSettings from "@/components/site/EmailSettings";
 import ClientsManager from "@/components/site/ClientsManager";
-import WorkforceManager from "@/components/site/WorkforceManager";
+import WorkforceManager, { type DeploymentDraft } from "@/components/site/WorkforceManager";
 import Security from "@/components/site/Security";
 import TrafficChart from "@/components/site/TrafficChart";
 import Shortlists from "@/components/site/Shortlists";
@@ -203,6 +203,8 @@ function Dashboard({
   const q = "";
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [workerPage, setWorkerPage] = useState(1);
+  const [requestSearch, setRequestSearch] = useState("");
+  const [deployment, setDeployment] = useState<DeploymentDraft>();
   const [requestPage, setRequestPage] = useState(1);
   useEffect(() => { setWorkerPage(1); }, [filters]);
   const [matchJobId, setMatchJobId] = useState<string | null>(null);
@@ -240,7 +242,10 @@ function Dashboard({
   };
   const navigateSection = (tab: string) => {
     if (tab === "arna") { if (account.data?.role === "owner") setArnaOpen(true); return; }
-    if (tab === activeTab || leaveAttendance()) setActiveTab(tab);
+    if (tab === activeTab || leaveAttendance()) {
+      if (tab !== "workforce") setDeployment(undefined);
+      setActiveTab(tab);
+    }
   };
   const sectionEnabled = (...tabs: string[]) => !!account.data && allowedTab(account.data.role, activeTab) && tabs.includes(activeTab);
 
@@ -283,8 +288,8 @@ function Dashboard({
     enabled: sectionEnabled("workers"), queryFn: () => apiGet<WorkerFilters>(`/admin/worker-filters${q}`),
   });
   const requests = useQuery({
-    queryKey: ["admin-requests", pin, requestPage],
-    enabled: sectionEnabled("requests"), queryFn: () => apiGet<{ items: CompanyRequest[]; total: number }>(`/admin/company-requests?page=${requestPage}`),
+    queryKey: ["admin-requests", pin, requestPage, requestSearch],
+    enabled: sectionEnabled("requests"), queryFn: () => apiGet<{ items: CompanyRequest[]; total: number }>(`/admin/company-requests?page=${requestPage}&q=${encodeURIComponent(requestSearch.trim())}`),
   });
   const jobs = useQuery({ queryKey: ["admin-jobs", pin], enabled: sectionEnabled("jobs", "workers"), queryFn: () => apiGet<Job[]>(`/admin/jobs${q}`) });
   const applicationsByJob = useQuery({
@@ -451,12 +456,12 @@ function Dashboard({
                 <p className="mt-1 text-sm text-slate-500">Key totals and website activity in one place.</p>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" data-testid="admin-stats">
+              {!s ? <p role="status">{stats.isError ? "Overview totals unavailable." : "Loading overview totals…"}</p> : <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" data-testid="admin-stats">
                 <Stat icon={Users} label="Worker Applications" value={s?.workers ?? 0} testid="stat-workers" />
                 <Stat icon={FileText} label="Company Enquiries" value={s?.requests ?? 0} testid="stat-requests" />
                 <Stat icon={FileText} label="Pending Enquiries" value={s?.open_requests ?? 0} testid="stat-open-requests" />
                 <Stat icon={Briefcase} label="Active Jobs" value={s?.active_jobs ?? 0} testid="stat-active-jobs" />
-              </div>
+              </div>}
 
               <div className="mt-6 rounded-lg border border-slate-200 bg-white p-4 sm:p-6" data-testid="admin-traffic">
                 <h2 className="flex items-center gap-2 text-base font-semibold text-[#0F2444]">
@@ -465,7 +470,7 @@ function Dashboard({
                 <p className="mt-1 text-sm text-slate-500">
                   Anonymous visit counts — one per visitor session. No personal data is tracked.
                 </p>
-                <div className="mt-5 grid gap-4 sm:grid-cols-3">
+                {!t ? <p role="status">{trafficQ.isError ? "Activity totals unavailable." : "Loading activity totals…"}</p> : <div className="mt-5 grid gap-4 sm:grid-cols-3">
                   <Funnel
                     icon={Eye}
                     label="People Visited"
@@ -488,21 +493,23 @@ function Dashboard({
                     today={t?.requests_today ?? 0}
                     testid="funnel-requests"
                   />
-                </div>
+                </div>}
               </div>
 
               <TrafficChart pin={pin} />
               <div className="mt-6 grid gap-4 md:grid-cols-2" data-testid="admin-action-metrics">
                 <div className="rounded-lg border border-slate-200 bg-white p-5">
                   <h2 className="font-semibold text-[#0F2444]">Pending enquiry follow-up</h2>
-                  <p className="mt-3 text-3xl font-bold text-[#C2410C]">{enquiryAging.data?.older_than_2_days ?? 0}</p>
+                  <p className="mt-3 text-3xl font-bold text-[#C2410C]">{enquiryAging.data?.older_than_2_days ?? (enquiryAging.isError ? "Unavailable" : "Loading…")}</p>
                   <p className="text-sm text-slate-600">Pending for more than 2 days</p>
-                  <p className="mt-2 text-xs text-slate-500">{enquiryAging.data?.pending_total ?? 0} pending total · oldest {enquiryAging.data?.oldest_days ?? 0} days</p>
+                  {enquiryAging.data && <p className="mt-2 text-xs text-slate-500">{enquiryAging.data?.pending_total ?? 0} pending total · oldest {enquiryAging.data?.oldest_days ?? 0} days</p>}
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-white p-5">
                   <h2 className="font-semibold text-[#0F2444]">Applications by job</h2>
                   <div className="mt-3 max-h-44 space-y-2 overflow-auto text-sm">
-                    {(applicationsByJob.data ?? []).length === 0 && <p className="text-slate-500">No posted jobs yet.</p>}
+                    {applicationsByJob.isPending && <p>Loading job totals…</p>}
+                    {applicationsByJob.isError && <p>Job totals unavailable.</p>}
+                    {applicationsByJob.isSuccess && applicationsByJob.data.length === 0 && <p className="text-slate-500">No posted jobs yet.</p>}
                     {(applicationsByJob.data ?? []).map((item) => (
                       <div key={item.job_id} className="flex justify-between gap-4 border-b pb-2">
                         <span className="truncate">{item.title}</span><strong>{item.applications}</strong>
@@ -716,7 +723,11 @@ function Dashboard({
           </AdminSection>
 
           <AdminSection activeTab={activeTab} value="requests" className="mt-6">
-            <div className="mb-4 flex justify-end">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+              <label className="grid gap-1 text-sm font-medium">Search enquiries
+                <Input placeholder="Company, phone, worksite or reference" maxLength={150} value={requestSearch}
+                  onChange={e => { setRequestSearch(e.target.value); setRequestPage(1); }} />
+              </label>
               <a
                 href={`/api/admin/export/company-requests.csv${q}`}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0F2444] px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 hover:bg-[#0A172C] active:scale-98 sm:w-auto"
@@ -734,16 +745,26 @@ function Dashboard({
                       <TableHead>Contact</TableHead>
                       <TableHead>Role</TableHead>
                       <TableHead>Count</TableHead>
+                      <TableHead>Worksite</TableHead>
                       <TableHead>Industry</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {(requests.data?.items ?? []).length === 0 && (
+                    {requests.isPending && (
+                      <TableRow><TableCell colSpan={8} role="status">Loading company enquiries…</TableCell></TableRow>
+                    )}
+                    {requests.isError && (
+                      <TableRow><TableCell colSpan={8}>
+                        <span role="alert">Could not load company enquiries. </span>
+                        <Button type="button" variant="outline" size="sm" disabled={requests.isFetching} onClick={() => void requests.refetch()}>Try again</Button>
+                      </TableCell></TableRow>
+                    )}
+                    {requests.isSuccess && requests.data.items.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={7} className="py-10 text-center text-slate-500">
-                          No company enquiries yet.
+                        <TableCell colSpan={8} className="py-10 text-center text-slate-500">
+                          {requestSearch.trim() ? "No matching enquiries." : requestPage === 1 ? "No company enquiries yet." : "No enquiries on this page."}
                         </TableCell>
                       </TableRow>
                     )}
@@ -756,6 +777,10 @@ function Dashboard({
                         </TableCell>
                         <TableCell>{r.job_role}</TableCell>
                         <TableCell>{r.worker_count}</TableCell>
+                        <TableCell>
+                          {r.work_location?.trim() || "Worksite not provided"}
+                          {r.company_location?.trim() && <span className="block text-xs text-slate-500">Office: {r.company_location}</span>}
+                        </TableCell>
                         <TableCell>{r.industry}</TableCell>
                         <TableCell>
                           <Select
@@ -1088,13 +1113,13 @@ function Dashboard({
             <Attendance onPendingChange={state => { attendancePending.current = state; }} />
           </AdminSection>
           <AdminSection activeTab={activeTab} value="requirements" className="mt-0"><Staffing /></AdminSection>
-          <AdminSection activeTab={activeTab} value="recruitment" className="mt-0"><Recruitment /></AdminSection>
+          <AdminSection activeTab={activeTab} value="recruitment" className="mt-0"><Recruitment prepare={["owner", "operator"].includes(account.data?.role ?? "") ? draft => { setDeployment(draft); navigateSection("workforce"); } : undefined} /></AdminSection>
           <AdminSection activeTab={activeTab} value="salary-payments" className="mt-0"><SalaryPayments /></AdminSection>
           <AdminSection activeTab={activeTab} value="documents" className="mt-0"><Documents /></AdminSection>
           <AdminSection activeTab={activeTab} value="company-profitability" className="mt-0"><CompanyProfitability /></AdminSection>
           <AdminSection activeTab={activeTab} value="activity" className="mt-0">{account.data?.role === "owner" && <ActivityHistory />}</AdminSection>
           <AdminSection activeTab={activeTab} value="workforce" className="mt-6">
-            <WorkforceManager pin={pin} />
+            <WorkforceManager pin={pin} draft={deployment} />
           </AdminSection>
 
           <AdminSection activeTab={activeTab} value="clients" className="mt-6">

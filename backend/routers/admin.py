@@ -470,12 +470,15 @@ async def delete_talent(worker_id: str) -> Ok:
 
 
 @router.get("/company-requests", response_model=list[CompanyRequest] | dict)
-async def list_requests(page: int | None = Query(None, ge=1)):
-    cursor = db.company_requests.find().sort([("created_at", -1), ("id", 1)])
+async def list_requests(page: int | None = Query(None, ge=1), q: str = Query("", max_length=150)):
+    term = q.strip()
+    fields = ("company_name", "contact_person", "mobile", "reference", "id", "work_location", "job_role")
+    filters = {"$or": [{field: {"$regex": re.escape(term), "$options": "i"}} for field in fields]} if term else {}
+    cursor = db.company_requests.find(filters).sort([("created_at", -1), ("id", 1)])
     if page is None:
         return [CompanyRequest(**d) for d in await cursor.to_list(500)]
     docs = await cursor.skip((page - 1) * 50).limit(50).to_list(50)
-    return {"items": [CompanyRequest(**d) for d in docs], "total": await db.company_requests.count_documents({}), "page": page, "page_size": 50}
+    return {"items": [CompanyRequest(**d) for d in docs], "total": await db.company_requests.count_documents(filters), "page": page, "page_size": 50}
 
 
 @router.patch("/company-requests/{req_id}", response_model=CompanyRequest)
