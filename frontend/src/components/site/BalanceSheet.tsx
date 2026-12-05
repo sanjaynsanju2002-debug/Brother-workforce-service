@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { latestFinancialYear, reportingModes, reportingPeriods, type ReportingMode } from "@/lib/balancePeriods";
 import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPut } from "@/lib/api";
@@ -15,10 +16,10 @@ type Balances = Record<Key, string | null>;
 type Pending = { dirty: boolean; busy: boolean };
 type Snapshot = { revision: number; balances: Balances; notes: string; reviewed: boolean; reviewed_by: string | null };
 type Report = { bank_balances?: { available: boolean; account_count: number; reconciled_count: number; bank_assets: string; overdrafts: string }; supplier_dues?: { amount: string; legacy_count: number }; month: string; as_of: string; source_fingerprint: string; saved: Snapshot | null; recorded_capital: string; accumulated_profit: string; status: string; sources_changed: boolean; warnings: string[]; unassigned_invoice_count: number };
-const groups: { title: string; fields: [Key, string, string][] }[] = [
-  { title: "Assets", fields: [["bank", "Bank balances", "Verified closing balances from bank statements. Exclude overdrafts; include them under loans."], ["cash", "Cash in hand", "Cash physically held at month-end."], ["receivables", "Customer receivables", "Unpaid customer balances, including applicable tax."], ["fixed_assets", "Fixed assets — net book value", "Assets after accumulated depreciation."], ["other_assets", "Other assets", "Deposits, prepaid expenses, input tax balances and other recoverable amounts."]] },
-  { title: "Liabilities", fields: [["loans", "Loans and bank overdrafts", "Outstanding borrowing, including repayable funds received from individuals."], ["payables", "Salary and supplier payables", "Unpaid payroll and supplier costs at month-end."], ["tax_payable", "Taxes and statutory dues", "Outstanding GST, TDS, PF, ESI and other statutory dues."], ["other_liabilities", "Other liabilities / customer advances", "Amounts owed or received before earning the related income."]] },
-  { title: "Opening equity and withdrawals", fields: [["opening_capital", "Capital not already in the register", "Prior capital only. Do not enter contributions already included automatically below."], ["opening_retained_earnings", "Profit / loss before saved business records", "Prior accumulated profits or losses not covered by saved invoices, payroll and expenses. A loss is negative."], ["drawings", "Cumulative owner withdrawals", "Owner drawings through this date. Keep personal withdrawals outside business expenses."]] },
+const groups: { id: "assets" | "liabilities" | "equity"; title: string; fields: [Key, string, string][] }[] = [
+  { id: "assets", title: "Assets", fields: [["bank", "Bank balances", "Verified closing balances from bank statements. Exclude overdrafts; include them under loans."], ["cash", "Cash in hand", "Cash physically held at month-end."], ["receivables", "Customer receivables", "Unpaid customer balances, including applicable tax."], ["fixed_assets", "Fixed assets — net book value", "Assets after accumulated depreciation."], ["other_assets", "Other assets", "Deposits, prepaid expenses, input tax balances and other recoverable amounts."]] },
+  { id: "liabilities", title: "Liabilities", fields: [["loans", "Loans and bank overdrafts", "Outstanding borrowing, including repayable funds received from individuals."], ["payables", "Salary and supplier payables", "Unpaid payroll and supplier costs at month-end."], ["tax_payable", "Taxes and statutory dues", "Outstanding GST, TDS, PF, ESI and other statutory dues."], ["other_liabilities", "Other liabilities / customer advances", "Amounts owed or received before earning the related income."]] },
+  { id: "equity", title: "Owner’s equity", fields: [["opening_capital", "Capital not already in the register", "Prior capital only. Do not enter contributions already included automatically below."], ["opening_retained_earnings", "Profit / loss before saved business records", "Prior accumulated profits or losses not covered by saved invoices, payroll and expenses. A loss is negative."], ["drawings", "Cumulative owner withdrawals", "Owner drawings through this date. Keep personal withdrawals outside business expenses."]] },
 ];
 const keys = groups.flatMap(group => group.fields.map(([key]) => key));
 const startBalances = (saved: Snapshot | null) => Object.fromEntries(keys.map(key => [key, saved?.balances[key] ?? ""])) as Record<Key, string>;
@@ -35,8 +36,8 @@ export default function BalanceSheet({ onPendingChange }: { onPendingChange?: (s
   const period = periods.find(item => item.month === selectedMonth) ?? periods[periods.length - 1];
   const month = period.month;
   const label = (p: typeof period) => p.prefix + " · " + formatIndianDate(p.start) + " – " + formatIndianDate(p.end);
-  const canSwitch = () => !pending.busy && (!pending.dirty || window.confirm("Discard unsaved balance sheet changes before switching reports?"));
   const [pending, setPending] = useState<Pending>({ dirty: false, busy: false });
+  const canSwitch = () => !pending.busy && (!pending.dirty || window.confirm("Discard unsaved balance sheet changes before switching reports?"));
   const query = useQuery({ queryKey: ["balance-sheet", month], queryFn: () => apiGet<Report>(`/admin/balance-sheet?month=${month}`), refetchOnWindowFocus: false, refetchOnReconnect: false });
   return <section className="space-y-5" data-testid="balance-sheet-panel">
     <Heading title="Balance Sheet" text="Choose a completed reporting period. Assets, liabilities and equity are shown at its closing date." />
@@ -73,12 +74,16 @@ function Editor({ periodLabel, report, onPendingChange, reload }: { periodLabel:
   useEffect(() => { listener.current({ dirty, busy }); }, [dirty, busy]);
   useEffect(() => () => listener.current({ dirty: false, busy: false }), []);
   useEffect(() => { const block = (event: BeforeUnloadEvent) => { if (dirty || busy) { event.preventDefault(); event.returnValue = ""; } }; window.addEventListener("beforeunload", block); return () => window.removeEventListener("beforeunload", block); }, [dirty, busy]);
-  const get = (key: Key) => valid(balances[key]) ? paise(balances[key]) : 0n;
+  const isEntered = (key: Key) => valid(balances[key]) && (key === "opening_retained_earnings" || !balances[key].startsWith("-"));
+  const get = (key: Key) => isEntered(key) ? paise(balances[key]) : 0n;
+  const recordedCapital = paise(report.recorded_capital);
+  const accumulatedProfit = paise(report.accumulated_profit);
   const assets = get("bank") + get("cash") + get("receivables") + get("fixed_assets") + get("other_assets");
   const liabilities = get("loans") + get("payables") + get("tax_payable") + get("other_liabilities");
-  const equity = paise(report.recorded_capital) + paise(report.accumulated_profit) + get("opening_capital") + get("opening_retained_earnings") - get("drawings");
+  const equity = recordedCapital + accumulatedProfit + get("opening_capital") + get("opening_retained_earnings") - get("drawings");
   const difference = assets - liabilities - equity;
-  const complete = keys.every(key => valid(balances[key]) && (key === "opening_retained_earnings" || !balances[key].startsWith("-")));
+  const complete = keys.every(isEntered);
+  const totals = { assets, liabilities, equity };
   const edit = () => { setDirty(true); setReviewed(false); setProblem(""); };
   const save = async () => {
     if (busy) return;
@@ -93,17 +98,94 @@ function Editor({ periodLabel, report, onPendingChange, reload }: { periodLabel:
     <div className="flex flex-wrap justify-between gap-3 rounded-xl bg-[#0F2444] p-5 text-white"><div><h2 className="text-lg font-semibold">{periodLabel}</h2><p className="mt-1 text-sm text-slate-300">As at {formatIndianDate(report.as_of)} · {dirty ? "Unsaved draft" : report.status}{report.saved?.reviewed_by ? ` · Last review: ${report.saved.reviewed_by}` : ""}</p></div><Button variant="outline" className="bg-transparent text-white hover:bg-white/10 hover:text-white" disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved balances and reload source figures?")) void reload(); }}>Reload source figures</Button></div>
     {report.sources_changed && <p role="alert" className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900">Invoices, payroll, expenses or capital changed after this balance sheet was saved. Review closing balances against the updated figures before reconciling again.</p>}
     {report.warnings.map(warning => <p key={warning} role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{warning}</p>)}
-    {report.bank_balances && <div className="rounded-xl border bg-white p-4 text-sm"><p>{report.bank_balances.reconciled_count} of {report.bank_balances.account_count} bank accounts reconciled. Verified bank assets: {display(paise(report.bank_balances.bank_assets))}. Overdrafts: {display(paise(report.bank_balances.overdrafts))} — include these separately in loans and overdrafts.</p><Button type="button" className="mt-3" variant="outline" disabled={busy || !report.bank_balances.available} onClick={() => { setBalances(value => ({ ...value, bank: report.bank_balances!.bank_assets })); edit(); }}>Use reconciled bank assets</Button><p className="mt-2 text-xs text-slate-500">Available only after every tracked bank account is reconciled. Confirm all company bank accounts are included.</p></div>}
-    {report.supplier_dues && <p className="rounded-xl border bg-slate-50 p-4 text-sm">Tracked unpaid operating bills at month-end: {display(paise(report.supplier_dues.amount))}. Add unpaid payroll and other supplier obligations when entering Salary and supplier payables. {report.supplier_dues.legacy_count} legacy expense entries still need payment review.</p>}
-    <div className="grid gap-3 sm:grid-cols-3">{[["Total assets", assets], ["Total liabilities", liabilities], ["Total owner’s equity", equity]].map(([label, value]) => <div key={String(label)} className="rounded-xl border bg-white p-5"><p className="text-sm text-slate-500">{label as string}</p><p className="mt-2 text-xl font-bold">{display(value as bigint)}</p></div>)}</div>
-    <div className={`rounded-xl border p-4 ${complete && difference === 0n ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}><p className="font-semibold" data-testid="balance-sheet-difference">Difference: {display(difference)}</p><p className="mt-1 text-sm">{!complete ? "Closing balances are incomplete. Enter zero for a balance that does not apply." : difference !== 0n ? "Assets must equal liabilities plus equity. Review the difference; no balancing amount is added automatically." : "The accounting equation balances. Verify the underlying figures before marking reviewed."}</p></div>
-    <Problem text={problem} />
-    <form className="space-y-5" onSubmit={event => { event.preventDefault(); void save(); }}><fieldset disabled={busy} className="space-y-5">
-      {groups.map(group => <details open={group.title === "Assets"} key={group.title} className="rounded-xl border bg-white p-5"><summary className="cursor-pointer text-lg font-semibold">{group.title}</summary><div className="mt-4 grid gap-4 md:grid-cols-2">{group.fields.map(([key, label, help]) => <Field key={key} label={label}><Input aria-label={label} type="number" inputMode="decimal" min={key === "opening_retained_earnings" ? "-100000000000000" : "0"} max="100000000000000" step="0.01" value={balances[key]} placeholder="Enter verified amount, or 0 if none" onChange={event => { setBalances(values => ({ ...values, [key]: event.target.value })); edit(); }} /><p className="text-xs text-slate-500">{help}</p></Field>)}</div></details>)}
-      <div className="rounded-xl border bg-white p-5"><h3 className="font-semibold">Included automatically in owner’s equity</h3><dl className="mt-3 space-y-2 text-sm"><div className="flex justify-between gap-4"><dt>Active capital contributions through {formatIndianDate(report.as_of)}</dt><dd className="font-semibold">{display(paise(report.recorded_capital))}</dd></div><div className="flex justify-between gap-4"><dt>Accumulated profit / loss from saved business records</dt><dd className="font-semibold" data-testid="balance-sheet-profit">{display(paise(report.accumulated_profit))}</dd></div></dl><p className="mt-3 text-xs text-slate-500">Profit uses invoice service months, agency payroll and operating expenses through this month. Capital is counted once and is excluded from profit. Closing assets and liabilities must include all outstanding taxes, salary costs and other obligations.</p></div>
-      <Field label="Review notes"><Textarea aria-label="Balance sheet notes" maxLength={1000} value={notes} onChange={event => { setNotes(event.target.value); edit(); }} /></Field>
-      <label className="flex items-start gap-3 rounded-lg border bg-white p-4 text-sm"><input type="checkbox" className="mt-1 size-4" aria-label="Mark balance sheet reviewed" checked={reviewed} disabled={!complete || difference !== 0n || report.unassigned_invoice_count > 0} onChange={event => { setReviewed(event.target.checked); setDirty(true); }} /><span>I verified the closing balances, opening equity, payroll and taxes. Mark this balanced statement reviewed.</span></label>
-      <Button type="submit" disabled={busy || !!report.saved && !dirty}>{busy ? "Saving…" : reviewed ? "Save reviewed balance sheet" : "Save balance sheet draft"}</Button>
-    </fieldset></form>
+    <div className="overflow-hidden rounded-xl border bg-white">
+      <Table className="w-full table-fixed">
+        <TableCaption className="caption-top m-0 px-4 py-3 text-left font-medium">
+          Closing balances as at {formatIndianDate(report.as_of)}
+        </TableCaption>
+        <TableHeader className="bg-slate-100">
+          <TableRow>
+            <TableHead scope="col" className="w-[56%] px-4">Balance sheet item</TableHead>
+            <TableHead scope="col" className="px-4 text-right">Amount (INR)</TableHead>
+          </TableRow>
+        </TableHeader>
+        {groups.map(group => <TableBody key={group.id}>
+          <TableRow className="bg-[#0F2444] text-white hover:bg-[#0F2444]">
+            <th scope="rowgroup" colSpan={2} className="px-4 py-2 text-left font-semibold">{group.title}</th>
+          </TableRow>
+          {group.id === "equity" && <>
+            <StatementRow label="Recorded capital contributions" amount={display(recordedCapital)} />
+            <StatementRow label="Accumulated profit / loss" amount={display(accumulatedProfit)} />
+          </>}
+          {group.fields.map(([key, label]) => <StatementRow key={key}
+            label={key === "drawings" ? "Less: cumulative owner withdrawals" : label}
+            amount={isEntered(key) ? display(key === "drawings" ? -get(key) : get(key)) : undefined} />)}
+          <StatementRow label={`Total ${group.title.toLowerCase()}`} amount={display(totals[group.id])} total />
+        </TableBody>)}
+        <TableFooter>
+          <StatementRow label="Total liabilities and owner’s equity" amount={display(liabilities + equity)} total />
+          <StatementRow label="Difference (assets less liabilities and equity)" amount={complete ? display(difference) : undefined} total />
+        </TableFooter>
+      </Table>
+    </div>
+    <div className={`rounded-xl border p-4 text-sm ${complete && difference === 0n ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+      {!complete ? "Closing balances are incomplete. Totals reflect entered and recorded amounts. Enter zero for a balance that does not apply."
+        : difference !== 0n ? "Review the difference between total assets and total liabilities plus equity."
+          : "The accounting equation balances. Verify the underlying figures before marking reviewed."}
+    </div>
+    <details className="rounded-xl border bg-white p-4">
+      <summary className="cursor-pointer font-semibold">Edit closing balances and review</summary>
+      <div className="mt-4 space-y-4">
+        {report.bank_balances && <div className="rounded-xl border bg-white p-4 text-sm">
+          <p>{report.bank_balances.reconciled_count} of {report.bank_balances.account_count} bank accounts reconciled. Verified bank assets: {display(paise(report.bank_balances.bank_assets))}. Overdrafts: {display(paise(report.bank_balances.overdrafts))}. Include overdrafts under loans.</p>
+          <Button type="button" className="mt-3" variant="outline" disabled={busy || !report.bank_balances.available}
+            onClick={() => { setBalances(value => ({ ...value, bank: report.bank_balances!.bank_assets })); edit(); }}>
+            Use reconciled bank assets
+          </Button>
+          <p className="mt-2 text-xs text-slate-500">Available only after every tracked bank account is reconciled. Confirm all company bank accounts are included.</p>
+        </div>}
+        {report.supplier_dues && <p className="rounded-xl border bg-slate-50 p-4 text-sm">
+          Tracked unpaid operating bills at month-end: {display(paise(report.supplier_dues.amount))}. Add unpaid payroll and other supplier obligations when entering Salary and supplier payables. {report.supplier_dues.legacy_count} legacy expense entries still need payment review.
+        </p>}
+        <Problem text={problem} />
+        <form onSubmit={event => { event.preventDefault(); void save(); }}>
+          <fieldset disabled={busy} className="space-y-5">
+            {groups.map(group => <details open={group.id === "assets"} key={group.id} className="rounded-xl border bg-white p-5">
+              <summary className="cursor-pointer text-lg font-semibold">{group.title}</summary>
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                {group.fields.map(([key, label, help]) => <Field key={key} label={label}>
+                  <Input aria-label={label} type="number" inputMode="decimal" min={key === "opening_retained_earnings" ? "-100000000000000" : "0"}
+                    max="100000000000000" step="0.01" value={balances[key]} placeholder="Enter verified amount, or 0 if none"
+                    onChange={event => { setBalances(values => ({ ...values, [key]: event.target.value })); edit(); }} />
+                  <p className="text-xs text-slate-500">{help}</p>
+                </Field>)}
+              </div>
+            </details>)}
+            <p className="text-sm text-slate-600">Accumulated profit uses invoice service months, agency payroll and operating expenses through the closing date. Include outstanding taxes, salary costs and other obligations in the closing balances.</p>
+            <Field label="Review notes">
+              <Textarea aria-label="Balance sheet notes" maxLength={1000} value={notes} onChange={event => { setNotes(event.target.value); edit(); }} />
+            </Field>
+            <label className="flex items-start gap-3 rounded-lg border bg-white p-4 text-sm">
+              <input type="checkbox" className="mt-1 size-4" aria-label="Mark balance sheet reviewed" checked={reviewed}
+                disabled={!complete || difference !== 0n || report.unassigned_invoice_count > 0}
+                onChange={event => { setReviewed(event.target.checked); setDirty(true); }} />
+              <span>I verified the closing balances, opening equity, payroll and taxes. Mark this balanced statement reviewed.</span>
+            </label>
+            <Button type="submit" disabled={busy || !!report.saved && !dirty}>{busy ? "Saving…" : reviewed ? "Save reviewed balance sheet" : "Save balance sheet draft"}</Button>
+          </fieldset>
+        </form>
+      </div>
+    </details>
   </div>;
+}
+
+function StatementRow({ label, amount, total = false }: { label: string; amount?: string; total?: boolean }) {
+  return (
+    <TableRow className={total ? "border-t bg-slate-100 font-semibold" : undefined}>
+      <th scope="row" className={`px-4 py-2 text-left ${total ? "font-semibold" : "font-normal"}`}>{label}</th>
+      <TableCell className="whitespace-normal break-words px-4 text-right tabular-nums">
+        {amount ?? <span className="text-slate-500">—<span className="sr-only"> Unavailable</span></span>}
+      </TableCell>
+    </TableRow>
+  );
 }
