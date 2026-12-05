@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { DateInput } from "@/components/ui/date-input";
+import { latestFinancialYear, reportingModes, reportingPeriods, type ReportingMode } from "@/lib/balancePeriods";
 import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPut } from "@/lib/api";
-import { indiaToday, monthLabel, previousMonth } from "@/lib/finance";
+import { indiaToday } from "@/lib/finance";
 import { formatIndianDate } from "@/lib/calendarDate";
 import { operationError } from "@/lib/operations";
 import { Field, Heading, Problem, QueryStatus } from "../operations/Common";
@@ -26,20 +26,42 @@ const startBalances = (saved: Snapshot | null) => Object.fromEntries(keys.map(ke
 const paise = (value: string) => { const negative = value.startsWith("-"); const [whole, part = ""] = value.replace(/^-/, "").split("."); const result = BigInt(whole || "0") * 100n + BigInt(part.padEnd(2, "0").slice(0, 2)); return negative ? -result : result; };
 const valid = (value: string) => /^-?\d+(?:\.\d{1,2})?$/.test(value);
 const display = (value: bigint) => { const absolute = value < 0n ? -value : value; return `${value < 0n ? "-" : ""}₹${new Intl.NumberFormat("en-IN").format(absolute / 100n)}.${String(absolute % 100n).padStart(2, "0")}`; };
-function defaultMonth() { const today = indiaToday(); const end = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate(); return Number(today.slice(8)) === end ? today.slice(0, 7) : previousMonth(today); }
-
 export default function BalanceSheet({ onPendingChange }: { onPendingChange?: (state: Pending) => void }) {
-  const [month, setMonth] = useState(defaultMonth);
+  const today = indiaToday();
+  const [mode, setMode] = useState<ReportingMode>("Annual");
+  const [year, setYear] = useState(() => latestFinancialYear("Annual", today));
+  const [selectedMonth, setSelectedMonth] = useState("");
+  const periods = reportingPeriods(year, mode, today);
+  const period = periods.find(item => item.month === selectedMonth) ?? periods[periods.length - 1];
+  const month = period.month;
+  const label = (p: typeof period) => p.prefix + " · " + formatIndianDate(p.start) + " – " + formatIndianDate(p.end);
+  const canSwitch = () => !pending.busy && (!pending.dirty || window.confirm("Discard unsaved balance sheet changes before switching reports?"));
   const [pending, setPending] = useState<Pending>({ dirty: false, busy: false });
   const query = useQuery({ queryKey: ["balance-sheet", month], queryFn: () => apiGet<Report>(`/admin/balance-sheet?month=${month}`), refetchOnWindowFocus: false, refetchOnReconnect: false });
   return <section className="space-y-5" data-testid="balance-sheet-panel">
-    <Heading title="Balance Sheet" text="Month-end assets, liabilities and owner’s equity. Saved capital and accumulated profit are included automatically; closing balances must be verified from your records."><Field label="Month"><DateInput aria-label="Balance sheet month" type="month" value={month} required disabled={pending.busy} onValueChange={value => { if (!value || pending.busy || pending.dirty && !window.confirm("Discard unsaved balance sheet changes before changing month?")) return false; setMonth(value); }} /></Field></Heading>
+    <Heading title="Balance Sheet" text="Choose a completed reporting period. Assets, liabilities and equity are shown at its closing date." />
+    <div className="space-y-4 rounded-xl border bg-white p-4">
+      <div role="group" aria-label="Report frequency" className="flex flex-wrap gap-2">
+        {reportingModes.map(value => <Button key={value} type="button" aria-pressed={mode === value} variant={mode === value ? "default" : "outline"} disabled={pending.busy}
+          onClick={() => { if (mode === value || !canSwitch()) return; setMode(value); setYear(latestFinancialYear(value, today)); setSelectedMonth(""); }}>{value}</Button>)}
+      </div>
+      <div className="flex flex-wrap items-end gap-4">
+        <Field label="Financial year (April–March)"><select aria-label="Financial year" className="rounded-md border p-2" value={year} disabled={pending.busy}
+          onChange={e => { if (canSwitch()) { setYear(Number(e.target.value)); setSelectedMonth(""); } }}>
+          {Array.from({ length: latestFinancialYear(mode, today) - 1900 + 1 }, (_, index) => latestFinancialYear(mode, today) - index).map(y => <option key={y} value={y}>{y}–{y + 1}</option>)}
+        </select></Field>
+        <Field label="Reporting period"><select aria-label="Reporting period" className="max-w-full rounded-md border p-2" value={month} disabled={pending.busy || periods.length === 1}
+          onChange={e => { if (canSwitch()) setSelectedMonth(e.target.value); }}>
+          {periods.map(p => <option key={p.month} value={p.month}>{label(p)}</option>)}
+        </select></Field>
+      </div>
+    </div>
     <QueryStatus pending={query.isPending} error={query.error} retry={() => { if (!pending.busy && (!pending.dirty || window.confirm("Discard unsaved balances and reload?"))) void query.refetch(); }} />
-    {query.data && !query.isFetching && <Editor key={`${month}:${query.dataUpdatedAt}`} report={query.data} onPendingChange={state => { setPending(state); onPendingChange?.(state); }} reload={() => query.refetch()} />}
+    {query.data && !query.isFetching && <Editor key={`${month}:${query.dataUpdatedAt}`} periodLabel={label(period)} report={query.data} onPendingChange={state => { setPending(state); onPendingChange?.(state); }} reload={() => query.refetch()} />}
     {query.isFetching && query.data && <p role="status">Refreshing source figures…</p>}
   </section>;
 }
-function Editor({ report, onPendingChange, reload }: { report: Report; onPendingChange: (state: Pending) => void; reload: () => unknown }) {
+function Editor({ periodLabel, report, onPendingChange, reload }: { periodLabel: string; report: Report; onPendingChange: (state: Pending) => void; reload: () => unknown }) {
   const [balances, setBalances] = useState(() => startBalances(report.saved));
   const [notes, setNotes] = useState(report.saved?.notes ?? "");
   const [reviewed, setReviewed] = useState(false);
@@ -68,7 +90,7 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
     finally { setBusy(false); }
   };
   return <div className="space-y-5">
-    <div className="flex flex-wrap justify-between gap-3 rounded-xl bg-[#0F2444] p-5 text-white"><div><h2 className="text-lg font-semibold">{monthLabel(report.month)}</h2><p className="mt-1 text-sm text-slate-300">As at {formatIndianDate(report.as_of)} · {dirty ? "Unsaved draft" : report.status}{report.saved?.reviewed_by ? ` · Last review: ${report.saved.reviewed_by}` : ""}</p></div><Button variant="outline" className="bg-transparent text-white hover:bg-white/10 hover:text-white" disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved balances and reload source figures?")) void reload(); }}>Reload source figures</Button></div>
+    <div className="flex flex-wrap justify-between gap-3 rounded-xl bg-[#0F2444] p-5 text-white"><div><h2 className="text-lg font-semibold">{periodLabel}</h2><p className="mt-1 text-sm text-slate-300">As at {formatIndianDate(report.as_of)} · {dirty ? "Unsaved draft" : report.status}{report.saved?.reviewed_by ? ` · Last review: ${report.saved.reviewed_by}` : ""}</p></div><Button variant="outline" className="bg-transparent text-white hover:bg-white/10 hover:text-white" disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved balances and reload source figures?")) void reload(); }}>Reload source figures</Button></div>
     {report.sources_changed && <p role="alert" className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900">Invoices, payroll, expenses or capital changed after this balance sheet was saved. Review closing balances against the updated figures before reconciling again.</p>}
     {report.warnings.map(warning => <p key={warning} role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{warning}</p>)}
     {report.bank_balances && <div className="rounded-xl border bg-white p-4 text-sm"><p>{report.bank_balances.reconciled_count} of {report.bank_balances.account_count} bank accounts reconciled. Verified bank assets: {display(paise(report.bank_balances.bank_assets))}. Overdrafts: {display(paise(report.bank_balances.overdrafts))} — include these separately in loans and overdrafts.</p><Button type="button" className="mt-3" variant="outline" disabled={busy || !report.bank_balances.available} onClick={() => { setBalances(value => ({ ...value, bank: report.bank_balances!.bank_assets })); edit(); }}>Use reconciled bank assets</Button><p className="mt-2 text-xs text-slate-500">Available only after every tracked bank account is reconciled. Confirm all company bank accounts are included.</p></div>}

@@ -6,6 +6,8 @@ import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
 import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPut } from "@/lib/api";
+import type { DeploymentDraft } from "../site/WorkforceManager";
+import { indiaToday } from "@/lib/finance";
 import { formatIndianDate } from "@/lib/calendarDate";
 import { OPS, getCompanies, operationError, type WorkerOption } from "@/lib/operations";
 import { Field, Heading, Problem, QueryStatus } from "./Common";
@@ -15,7 +17,9 @@ type Form = { worker_id: string; company_id: string; job_id: string; shortlist_i
 type Record = Form & { id: string; worker_name: string; company_name: string; job_title: string; shortlist_name: string };
 const stages = ["Contacted", "Interview", "Selected", "Joining Scheduled", "Joined", "No-show", "Rejected", "Withdrawn"];
 const blank = (): Form => ({ worker_id: "", company_id: "", job_id: "", shortlist_id: "", stage: "Contacted", interview_date: "", joining_date: "", follow_up_date: "", notes: "", revision: null });
-export default function Recruitment() {
+export default function Recruitment({ prepare }: { prepare?: (draft: DeploymentDraft) => void }) {
+  const [due, setDue] = useState("");
+  const today = indiaToday();
   const [form, setForm] = useState(blank); const [problem, setProblem] = useState(""); const [search, setSearch] = useState(""); const [stage, setStage] = useState(""); const [workerSearch, setWorkerSearch] = useState("");
   const formRef = useRef<HTMLFormElement>(null); const refresh = useOperationsRefresh();
   const companies = useQuery({ queryKey: ["ops", "companies"], queryFn: getCompanies });
@@ -25,6 +29,8 @@ export default function Recruitment() {
   const query = useQuery({ queryKey: ["ops", "recruitment"], queryFn: () => apiGet<Record[]>(`${OPS}/recruitment`) });
   const save = useMutation({ mutationFn: () => apiPut(`${OPS}/recruitment`, { ...form, company_id: form.company_id || null, job_id: form.job_id || null, shortlist_id: form.shortlist_id || null, interview_date: form.interview_date || null, joining_date: form.joining_date || null, follow_up_date: form.follow_up_date || null }), onSuccess: () => { setForm(blank()); setProblem(""); setWorkerSearch(""); refresh(); toast.success("Recruitment progress saved"); }, onError: (e) => setProblem(operationError(e)) });
   const items = (query.data ?? []).filter((r) => (!stage || r.stage === stage) && `${r.worker_name} ${r.company_name} ${r.job_title} ${r.shortlist_name} ${r.notes}`.toLowerCase().includes(search.toLowerCase()));
+  const visible = due ? items.filter(r => r.follow_up_date && !["Joined", "Rejected", "Withdrawn"].includes(r.stage) &&
+    (due === "today" ? r.follow_up_date === today : r.follow_up_date < today)).sort((a, b) => a.follow_up_date.localeCompare(b.follow_up_date)) : items;
   const candidates = (workers.data ?? []).filter((w) => w.id === form.worker_id || w.status !== "Archived" && `${w.full_name} ${w.mobile ?? ""} ${w.education ?? ""}`.toLowerCase().includes(workerSearch.toLowerCase()));
   return <section className="space-y-5" data-testid="recruitment-panel"><Heading title="Recruitment Progress" text="Track interviews, selections and joining for people already in Talent Bank. Link each record to a company, job or shortlist, and set the next follow-up."><Button type="button" variant="outline" size="sm" onClick={() => query.refetch()}>Refresh records</Button></Heading>
     <form ref={formRef} className={`${box} space-y-4`} onSubmit={(e) => { e.preventDefault(); save.mutate(); }}><h2 className="font-semibold">{form.revision ? "Update recruitment" : "Track a candidate"}</h2><Problem text={problem} /><fieldset disabled={save.isPending} className="grid min-w-0 gap-4 sm:grid-cols-2">
@@ -40,8 +46,16 @@ export default function Recruitment() {
       <div className="sm:col-span-2"><Field label="Notes"><Textarea aria-label="Recruitment notes" maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field></div>
       <div className="flex gap-2 sm:col-span-2"><Button type="submit">Save progress</Button>{form.revision && <Button type="button" variant="outline" onClick={() => { setForm(blank()); setProblem(""); }}>Cancel edit</Button>}</div></fieldset><p className="text-xs text-slate-500">Marking Joined records the outcome. Add the person's deployment in Company Workforce, selecting their existing Talent Bank profile.</p></form>
     <QueryStatus pending={query.isPending || companies.isPending || workers.isPending || jobs.isPending || lists.isPending} error={query.error || companies.error || workers.error || jobs.error || lists.error} retry={() => { void query.refetch(); void companies.refetch(); void workers.refetch(); void jobs.refetch(); void lists.refetch(); }} />
-    <div className="grid gap-3 sm:grid-cols-2"><Input aria-label="Search recruitment records" placeholder="Search candidate, company or role" value={search} onChange={(e) => setSearch(e.target.value)} /><select aria-label="Filter recruitment stage" className={selectClass} value={stage} onChange={(e) => setStage(e.target.value)}><option value="">All stages</option>{stages.map((s) => <option key={s}>{s}</option>)}</select></div>
-    {query.isSuccess && !items.length && <p className={`${box} text-sm text-slate-500`}>No recruitment records found.</p>}
-    {items.map((r) => <article key={r.id} className={`${box} space-y-3`}><div className="flex flex-wrap justify-between gap-3"><div><h2 className="font-semibold">{r.worker_name}</h2><p className="mt-1 text-sm text-slate-600">{[r.company_name, r.job_title, r.shortlist_name].filter(Boolean).join(" · ")}</p></div><span className="h-fit rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-900">{r.stage}</span></div><p className="text-xs text-slate-500">{[r.interview_date && `Interview ${formatIndianDate(r.interview_date)}`, r.joining_date && `Joining ${formatIndianDate(r.joining_date)}`, r.follow_up_date && `Follow up ${formatIndianDate(r.follow_up_date)}`].filter(Boolean).join(" · ") || "No dates scheduled"}</p>{r.notes && <p className="whitespace-pre-wrap text-sm">{r.notes}</p>}<Button variant="outline" size="sm" onClick={() => { setForm({ worker_id: r.worker_id, company_id: r.company_id || "", job_id: r.job_id || "", shortlist_id: r.shortlist_id || "", stage: r.stage, interview_date: r.interview_date || "", joining_date: r.joining_date || "", follow_up_date: r.follow_up_date || "", notes: r.notes, revision: r.revision }); setProblem(""); formRef.current?.scrollIntoView({ behavior: "smooth" }); }}>Update progress</Button></article>)}
+    <div className="grid gap-3 sm:grid-cols-2"><Input aria-label="Search recruitment records" placeholder="Search candidate, company or role" value={search} onChange={(e) => setSearch(e.target.value)} /><select aria-label="Filter recruitment stage" className={selectClass} value={stage} onChange={(e) => setStage(e.target.value)}><option value="">All stages</option>{stages.map((s) => <option key={s}>{s}</option>)}</select>
+      <select aria-label="Follow-up date filter" className={selectClass} value={due} onChange={e => setDue(e.target.value)}>
+        <option value="">All follow-ups</option><option value="today">Due today</option><option value="overdue">Overdue</option>
+      </select></div>
+    {query.isSuccess && !visible.length && <p className={`${box} text-sm text-slate-500`}>No recruitment records found.</p>}
+    {visible.map((r) => <article key={r.id} className={`${box} space-y-3`}><div className="flex flex-wrap justify-between gap-3"><div><h2 className="font-semibold">{r.worker_name}</h2><p className="mt-1 text-sm text-slate-600">{[r.company_name, r.job_title, r.shortlist_name].filter(Boolean).join(" · ")}</p></div><span className="h-fit rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-900">{r.stage}</span></div><p className="text-xs text-slate-500">{[r.interview_date && `Interview ${formatIndianDate(r.interview_date)}`, r.joining_date && `Joining ${formatIndianDate(r.joining_date)}`, r.follow_up_date && `Follow up ${formatIndianDate(r.follow_up_date)}`].filter(Boolean).join(" · ") || "No dates scheduled"}</p>{r.notes && <p className="whitespace-pre-wrap text-sm">{r.notes}</p>}<Button variant="outline" size="sm" onClick={() => { setForm({ worker_id: r.worker_id, company_id: r.company_id || "", job_id: r.job_id || "", shortlist_id: r.shortlist_id || "", stage: r.stage, interview_date: r.interview_date || "", joining_date: r.joining_date || "", follow_up_date: r.follow_up_date || "", notes: r.notes, revision: r.revision }); setProblem(""); formRef.current?.scrollIntoView({ behavior: "smooth" }); }}>Update progress</Button>
+      {r.stage === "Joined" && prepare && workers.data?.some(w => w.id === r.worker_id && w.status !== "Archived") &&
+        <Button variant="outline" size="sm" onClick={() => prepare({ worker_id: r.worker_id, full_name: r.worker_name,
+          mobile: workers.data?.find(w => w.id === r.worker_id)?.mobile ?? "", client_id: r.company_id || "",
+          role: r.job_title || "", start_date: r.joining_date || "" })}>Prepare deployment</Button>}
+    </article>)}
   </section>;
 }

@@ -47,11 +47,12 @@ function errorMessage(error: unknown): string {
   return "Could not save the assignment";
 }
 
-export default function WorkforceManager({ pin }: { pin: string }) {
+export type DeploymentDraft = Pick<Form, "worker_id" | "client_id" | "full_name" | "mobile" | "role" | "start_date">;
+export default function WorkforceManager({ pin, draft }: { pin: string; draft?: DeploymentDraft }) {
   const qc = useQueryClient();
   const q = "";
   const key = ["admin-assignments", pin];
-  const [form, setForm] = useState<Form>(EMPTY);
+  const [form, setForm] = useState<Form>(() => ({ ...EMPTY, ...draft }));
   const [companyFilter, setCompanyFilter] = useState("");
   const [newCompany, setNewCompany] = useState("");
   const [companyAddress, setCompanyAddress] = useState("");

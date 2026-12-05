@@ -63,9 +63,10 @@ it("retains unsaved closing balances after a source conflict and warns before sw
     enter("Bank balances", "25.50");
     act(() => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain("Source figures changed"));
-    const month = (document.querySelector('[aria-label="Balance sheet month"]') as HTMLInputElement).value;
-    enter("Balance sheet month", "2026-01");
-    expect((document.querySelector('[aria-label="Balance sheet month"]') as HTMLInputElement).value).toBe(month);
+    const quarterly = Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Quarterly")!;
+    act(() => quarterly.click());
+    expect(window.confirm).toHaveBeenCalled();
+    expect(quarterly.getAttribute("aria-pressed")).toBe("false");
     expect((document.querySelector('[aria-label="Bank balances"]') as HTMLInputElement).value).toBe("25.50");
   } finally { act(() => root.unmount()); client.clear(); }
 });
