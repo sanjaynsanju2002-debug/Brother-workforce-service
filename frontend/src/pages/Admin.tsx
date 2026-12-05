@@ -734,16 +734,26 @@ function Dashboard({
                       <TableHead>Contact</TableHead>
                       <TableHead>Role</TableHead>
                       <TableHead>Count</TableHead>
+                      <TableHead>Worksite</TableHead>
                       <TableHead>Industry</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {(requests.data?.items ?? []).length === 0 && (
+                    {requests.isPending && (
+                      <TableRow><TableCell colSpan={8} role="status">Loading company enquiries…</TableCell></TableRow>
+                    )}
+                    {requests.isError && (
+                      <TableRow><TableCell colSpan={8}>
+                        <span role="alert">Could not load company enquiries. </span>
+                        <Button type="button" variant="outline" size="sm" disabled={requests.isFetching} onClick={() => void requests.refetch()}>Try again</Button>
+                      </TableCell></TableRow>
+                    )}
+                    {requests.isSuccess && requests.data.items.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={7} className="py-10 text-center text-slate-500">
-                          No company enquiries yet.
+                        <TableCell colSpan={8} className="py-10 text-center text-slate-500">
+                          {requestPage === 1 ? "No company enquiries yet." : "No enquiries on this page."}
                         </TableCell>
                       </TableRow>
                     )}
@@ -756,6 +766,10 @@ function Dashboard({
                         </TableCell>
                         <TableCell>{r.job_role}</TableCell>
                         <TableCell>{r.worker_count}</TableCell>
+                        <TableCell>
+                          {r.work_location?.trim() || "Worksite not provided"}
+                          {r.company_location?.trim() && <span className="block text-xs text-slate-500">Office: {r.company_location}</span>}
+                        </TableCell>
                         <TableCell>{r.industry}</TableCell>
                         <TableCell>
                           <Select
