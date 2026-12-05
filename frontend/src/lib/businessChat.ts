@@ -95,7 +95,7 @@ export function getBusinessAnswer(rawQuestion: string, jobs: Job[] | null, clien
 
   if (mentions(q, "apply", "application", "register", "find a job", "looking for job", "need a job", "job seeker", "candidate", "iti", "sslc", "puc", "degree", "qualification")) {
     return {
-      text: "Job seekers can complete the worker registration form with their location, education, skills and experience. Add a resume if you have one. Our team matches profiles with current and upcoming operational, technical, customer service and support roles across industries in Karnataka; each opening may have its own requirements.",
+      text: "Job seekers can complete the worker registration form with their location, education, skills and experience. Add a resume if you have one. Our team matches profiles with current and upcoming operational, technical, customer service and support roles in Mysore, Karnataka; each opening may have its own requirements.",
       actions: [apply, jobsLink],
     };
   }
@@ -159,7 +159,7 @@ export function getBusinessAnswer(rawQuestion: string, jobs: Job[] | null, clien
 
   if (mentions(q, "where", "location", "located", "address", "mysore", "mysuru", "karnataka", "bangalore", "bengaluru", "area", "city")) {
     return {
-      text: `Our registered establishment address is ${BRAND.officeAddress}. We provide workforce solutions across Karnataka. Contact the team for directions or availability in a particular location.`,
+      text: `Our registered establishment address is ${BRAND.officeAddress}. All hiring is in Mysore, Karnataka. Contact the team for directions or availability in a particular location.`,
       actions: [contact, whatsapp],
     };
   }
@@ -180,7 +180,7 @@ export function getBusinessAnswer(rawQuestion: string, jobs: Job[] | null, clien
 
   if (mentions(q, "who are you", "about", "company", "business", "brothers workforce")) {
     return {
-      text: `${BRAND.name} is a manpower and contract staffing partner based in Mysore. We connect businesses with skilled, semi-skilled and general workers for factories, warehouses, manufacturing and industrial operations across Karnataka.`,
+      text: `${BRAND.name} is a manpower and contract staffing partner based in Mysore. We connect businesses with skilled, semi-skilled and general workers for factories, warehouses, manufacturing and industrial operations in Mysore, Karnataka.`,
       actions: [{ label: "About us", href: "#about" }, services],
     };
   }

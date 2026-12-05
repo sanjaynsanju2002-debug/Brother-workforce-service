@@ -151,26 +151,26 @@ export default function Home() {
         <div className="bws-industrial-grid absolute inset-0 opacity-25" aria-hidden="true" />
         <div className="bws-hero-orb bws-hero-orb-one" aria-hidden="true" />
         <div className="bws-hero-orb bws-hero-orb-two" aria-hidden="true" />
-        <div className="relative mx-auto max-w-7xl px-6 py-20 lg:py-28">
+        <div className="relative mx-auto max-w-7xl px-6 py-10 lg:py-20">
           <div className="grid items-center gap-12 lg:grid-cols-[1.08fr_.92fr]">
           <div className="max-w-3xl bws-rise">
             <p className="bws-overline text-orange-400">Manpower Supply Partner · Mysuru (Mysore), Karnataka</p>
             <h1 className="mt-4 text-4xl font-bold leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-6xl">
-              Reliable Manpower Services.
+              {candidateLang === "kn" ? "ಕೆಲಸ ಹುಡುಕಿ ಅಥವಾ ಕೆಲಸಗಾರರನ್ನು ನೇಮಿಸಿಕೊಳ್ಳಿ" : "Find a job or hire workers"}
               <br />
-              <span className="text-[#FB923C]">Stronger Businesses.</span>
+              <span className="text-[#FB923C]">{candidateLang === "kn" ? "ಮೈಸೂರು, ಕರ್ನಾಟಕದಲ್ಲಿ" : "in Mysore, Karnataka."}</span>
             </h1>
             <p className="mt-6 max-w-2xl text-base leading-relaxed text-slate-200 sm:text-lg">
-              Brothers Workforce Solutions provides dependable skilled, semi-skilled and general manpower supply,
-              contract staffing and workforce solutions for businesses across industries in Karnataka.
+              {candidateLang === "kn" ? "ಮೈಸೂರಿನ ಉದ್ಯೋಗಾವಕಾಶಗಳನ್ನು ನೋಡಿ ಅಥವಾ ನಿಮ್ಮ ಕೆಲಸದ ಸ್ಥಳಕ್ಕೆ ಸಿಬ್ಬಂದಿ ಕೋರಿಕೆ ಸಲ್ಲಿಸಿ." : "Explore local openings or request staff for your worksite in Mysore."}
             </p>
-            <div className="mt-8 flex flex-wrap gap-3">
+            <div className="mt-5"><CandidateLanguageToggle language={candidateLang} onChange={setCandidateLang} /></div>
+            <div className="mt-5 flex flex-wrap gap-3">
               <Button
                 onClick={() => scrollTo("#manpower-request")}
                 className="bws-btn-3d bg-[#C2410C] px-7 py-6 text-base font-semibold text-white hover:bg-[#9A3412]"
                 data-testid="hero-btn-request-manpower"
               >
-                Request Manpower
+                {candidateLang === "kn" ? "ಕೆಲಸಗಾರರನ್ನು ನೇಮಿಸಿಕೊಳ್ಳಿ" : "Hire workers"}
               </Button>
               <Button
                 onClick={() => scrollTo("#jobs")}
@@ -178,12 +178,12 @@ export default function Home() {
                 className="bws-btn-glass border-white/40 bg-white/10 px-7 py-6 text-base font-semibold text-white backdrop-blur hover:bg-white hover:text-[#0F2444]"
                 data-testid="hero-btn-apply-jobs"
               >
-                Apply for Jobs
+                {candidateLang === "kn" ? "ಕೆಲಸ ಹುಡುಕಿ" : "Find a job"}
               </Button>
             </div>
           </div>
 
-          <div className="bws-hero-visual mx-auto w-full max-w-[470px] lg:mx-0" data-reveal>
+          <div className="bws-hero-visual mx-auto hidden lg:block w-full max-w-[470px] lg:mx-0" data-reveal>
             <div className="bws-image-shell bws-image-shell-dark">
               <img
                 src={IMAGES.heroTeam}
@@ -196,7 +196,7 @@ export default function Home() {
           </div>
           </div>
 
-          <div className="mt-14 grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="hero-trust-badges">
+          <div className="mt-10 hidden gap-3 lg:grid lg:grid-cols-5" data-testid="hero-trust-badges">
             {TRUST.map((t) => (
               <div
                 key={t.title}
@@ -210,6 +210,67 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {/* JOBS */}
+      <Section id="jobs" bg="bg-[#F1F5F9]">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <Heading overline={copy.recruitment} title={copy.jobs} subtitle={copy.jobsIntro + " " + copy.noFee} />
+          <CandidateLanguageToggle language={candidateLang} onChange={setCandidateLang} />
+        </div>
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/80 p-4 shadow-sm backdrop-blur" data-reveal>
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-[#0F2444] p-2.5 text-white shadow-lg">
+              <Briefcase className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-[#0F2444]">
+                {jobs.length > 0 ? candidateLang === "kn" ? `${jobs.length} ಉದ್ಯೋಗ ಪ್ರಕಾರಗಳು · ${jobs.reduce((n, j) => n + j.openings, 0)} ಖಾಲಿ ಹುದ್ದೆಗಳು` : `${jobs.length} job roles · ${jobs.reduce((n, j) => n + j.openings, 0)} vacancies` : copy.registerFuture}
+              </p>
+              <p className="text-xs text-slate-500">{candidateLang === "kn" ? "ಒಮ್ಮೆ ನೋಂದಾಯಿಸಿ. ನಮ್ಮ ನೇಮಕಾತಿ ತಂಡ ನಿಮ್ಮ ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸುತ್ತದೆ." : "Register once for future openings in Mysore."}</p>
+            </div>
+          </div>
+          <Button
+            className="bws-btn-3d bg-[#C2410C] text-white hover:bg-[#9A3412]"
+            onClick={() => scrollTo("#worker-registration")}
+          >
+            {copy.registerFuture}
+          </Button>
+        </div>
+        <div className="mt-6" data-testid="job-listings">
+          {jobsQuery.isPending ? (
+            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-12 text-center text-slate-600" role="status">
+              {copy.loading}
+            </div>
+          ) : jobsQuery.isError ? (
+            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-12 text-center">
+              <p className="text-lg font-semibold text-[#0F2444]">{copy.loadError}</p>
+              <Button variant="outline" className="mt-5" onClick={() => jobsQuery.refetch()}>{copy.retry}</Button>
+            </div>
+          ) : jobs.length === 0 ? (
+            <div
+              className="rounded-lg border border-dashed border-slate-300 bg-white p-12 text-center"
+              data-testid="jobs-empty-state"
+            >
+              <Briefcase className="mx-auto mb-4 h-10 w-10 text-slate-400" />
+              <p className="text-lg font-semibold text-[#0F2444]">
+                {copy.noJobs}
+              </p>
+              <p className="mx-auto mt-2 max-w-xl text-sm text-slate-500">
+                {copy.noJobsHelp}
+              </p>
+              <Button
+                className="mt-6 bg-[#C2410C] text-white hover:bg-[#9A3412]"
+                onClick={() => scrollTo("#worker-registration")}
+                data-testid="jobs-empty-cta"
+              >
+                {copy.registerFuture}
+              </Button>
+            </div>
+          ) : (
+            <JobListings jobs={jobs} language={candidateLang} />
+          )}
+        </div>
+      </Section>
 
       {/* BROCHURE-INSPIRED WORKFORCE FEATURE */}
       <section className="bws-brochure-band bg-white py-14">
@@ -267,7 +328,7 @@ export default function Home() {
             <div className="mt-6 space-y-4 text-base leading-relaxed text-slate-600">
               <p>
                 Brothers Workforce Solutions is a manpower and contract staffing partner providing skilled, semi-skilled
-                and general workforce solutions to businesses across industries in Karnataka.
+                and general workforce solutions to businesses across industries in Mysore, Karnataka.
               </p>
               <p>
                 We focus on connecting businesses with reliable employees while supporting workforce availability,
@@ -376,67 +437,6 @@ export default function Home() {
         </div>
       </Section>
 
-      {/* JOBS */}
-      <Section id="jobs" bg="bg-[#F1F5F9]">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <Heading overline={copy.recruitment} title={copy.jobs} subtitle={copy.jobsIntro} />
-          <CandidateLanguageToggle language={candidateLang} onChange={setCandidateLang} />
-        </div>
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/80 p-4 shadow-sm backdrop-blur" data-reveal>
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-[#0F2444] p-2.5 text-white shadow-lg">
-              <Briefcase className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-[#0F2444]">
-                {jobs.length > 0 ? candidateLang === "kn" ? `${jobs.length} ಉದ್ಯೋಗ ಪ್ರಕಾರಗಳು · ${jobs.reduce((n, j) => n + j.openings, 0)} ಖಾಲಿ ಹುದ್ದೆಗಳು` : `${jobs.length} job roles · ${jobs.reduce((n, j) => n + j.openings, 0)} vacancies` : copy.registerFuture}
-              </p>
-              <p className="text-xs text-slate-500">{candidateLang === "kn" ? "ಒಮ್ಮೆ ನೋಂದಾಯಿಸಿ. ನಮ್ಮ ನೇಮಕಾತಿ ತಂಡ ನಿಮ್ಮ ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸುತ್ತದೆ." : "Apply once and stay visible to our recruitment team."}</p>
-            </div>
-          </div>
-          <Button
-            className="bws-btn-3d bg-[#C2410C] text-white hover:bg-[#9A3412]"
-            onClick={() => scrollTo("#worker-registration")}
-          >
-            {copy.quickApply}
-          </Button>
-        </div>
-        <div className="mt-6" data-testid="job-listings">
-          {jobsQuery.isPending ? (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-12 text-center text-slate-600" role="status">
-              {copy.loading}
-            </div>
-          ) : jobsQuery.isError ? (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-12 text-center">
-              <p className="text-lg font-semibold text-[#0F2444]">{copy.loadError}</p>
-              <Button variant="outline" className="mt-5" onClick={() => jobsQuery.refetch()}>{copy.retry}</Button>
-            </div>
-          ) : jobs.length === 0 ? (
-            <div
-              className="rounded-lg border border-dashed border-slate-300 bg-white p-12 text-center"
-              data-testid="jobs-empty-state"
-            >
-              <Briefcase className="mx-auto mb-4 h-10 w-10 text-slate-400" />
-              <p className="text-lg font-semibold text-[#0F2444]">
-                {copy.noJobs}
-              </p>
-              <p className="mx-auto mt-2 max-w-xl text-sm text-slate-500">
-                {copy.noJobsHelp}
-              </p>
-              <Button
-                className="mt-6 bg-[#C2410C] text-white hover:bg-[#9A3412]"
-                onClick={() => scrollTo("#worker-registration")}
-                data-testid="jobs-empty-cta"
-              >
-                {copy.registerFuture}
-              </Button>
-            </div>
-          ) : (
-            <JobListings jobs={jobs} language={candidateLang} />
-          )}
-        </div>
-      </Section>
-
       {/* HOW IT WORKS */}
       <Section id="how-it-works" bg="bg-[#0B1B33]">
         <div className="text-center" data-reveal>
@@ -512,7 +512,7 @@ export default function Home() {
               onClick={() => scrollTo("#manpower-request")}
               className="bws-btn-3d mt-7 bg-[#C2410C] text-white hover:bg-[#9A3412]"
             >
-              Request Manpower
+              {candidateLang === "kn" ? "ಕೆಲಸಗಾರರನ್ನು ನೇಮಿಸಿಕೊಳ್ಳಿ" : "Hire workers"}
             </Button>
           </div>
         </div>

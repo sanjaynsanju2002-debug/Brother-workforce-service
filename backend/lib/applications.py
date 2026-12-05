@@ -35,9 +35,13 @@ def worker_input(data: dict) -> dict:
 
 def company_input(data: dict) -> dict:
     data = dict(data)
-    for key, label in [('company_name', 'company name'), ('contact_person', 'contact person'), ('company_location', 'company location'), ('job_role', 'job role')]:
+    for key, label in [('company_name', 'company name'), ('contact_person', 'contact person'), ('job_role', 'job role')]:
         data[key] = required_text(data[key], label)
     data['mobile'] = indian_mobile(data['mobile'])
+    if data.get('work_location'):
+        data['work_location'] = required_text(data['work_location'], 'worksite in Mysore', 200)
+    if data.get('company_location') or not data.get('work_location'):
+        data['company_location'] = required_text(data.get('company_location') or '', 'company location')
     count = str(data['worker_count']).strip()
     if not re.fullmatch(r'\d{1,6}', count) or not 1 <= int(count) <= 100000:
         raise HTTPException(422, 'Enter a whole worker count between 1 and 100000')

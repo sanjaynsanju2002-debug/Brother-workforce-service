@@ -13,3 +13,30 @@ def open_jobs_query() -> dict:
             {"closing_date": {"$gte": today}},
         ],
     }
+
+
+async def correct_mysore_opening(db) -> None:
+    """Correct the old two-city advert once, preserving edits and applications."""
+    from lib.job_translations import SOURCE_ID
+    match = {"id": SOURCE_ID, "location": "Mysore / Mangalore"}
+    fields = ("location_kn", "description", "description_kn")
+    original = await db.jobs.find_one(match, {key: 1 for key in fields})
+    if not original:
+        return
+    replacements = {
+        "location_kn": [("ಮೈಸೂರು / ಮಂಗಳೂರು", "ಮೈಸೂರು, ಕರ್ನಾಟಕ")],
+        "description": [("Mysore and Mangalore", "Mysore, Karnataka"), ("Mysore / Mangalore", "Mysore, Karnataka")],
+        "description_kn": [("ಮೈಸೂರು ಮತ್ತು ಮಂಗಳೂರಿನಲ್ಲಿ", "ಮೈಸೂರಿನಲ್ಲಿ"), ("ಮೈಸೂರು / ಮಂಗಳೂರು", "ಮೈಸೂರು, ಕರ್ನಾಟಕ")],
+    }
+    changes = {"location": "Mysore, Karnataka"}
+    for key, pairs in replacements.items():
+        old = original.get(key)
+        if not old:
+            continue
+        new = old
+        for before, after in pairs:
+            new = new.replace(before, after)
+        if new != old:
+            match[key] = old
+            changes[key] = new
+    await db.jobs.update_one(match, {"$set": changes})

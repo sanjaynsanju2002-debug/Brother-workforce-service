@@ -382,7 +382,7 @@ function Dashboard({
 
   const [job, setJob] = useState<JobCreate>({
     title: "",
-    location: "",
+    location: "Mysore, Karnataka",
     skill_category: "Skilled",
     experience: "",
     salary: "",
@@ -400,7 +400,7 @@ function Dashboard({
       invalidate();
       setJobProblem("");
       setEditingJobId(null);
-      setJob({ title: "", location: "", skill_category: "Skilled", experience: "", salary: "", shift: "", openings: 1, description: "", description_kn: "", closing_date: "", employer_name: "" });
+      setJob({ title: "", location: "Mysore, Karnataka", skill_category: "Skilled", experience: "", salary: "", shift: "", openings: 1, description: "", description_kn: "", closing_date: "", employer_name: "" });
       toast.success("Job updated");
     },
     onError: showJobError,
@@ -837,7 +837,7 @@ function Dashboard({
                       onSuccess: () =>
                         setJob({
                           title: "",
-                          location: "",
+                          location: "Mysore, Karnataka",
                           skill_category: "Skilled",
                           experience: "",
                           salary: "",
@@ -858,7 +858,7 @@ function Dashboard({
                     data-testid="admin-job-title"
                   />
                   <Input
-                    placeholder="Location *"
+                    aria-label="Worksite in Mysore" placeholder="Area in Mysore, Karnataka"
                     value={job.location}
                     onChange={(e) => setJob({ ...job, location: e.target.value })}
                     data-testid="admin-job-location"
@@ -980,7 +980,7 @@ function Dashboard({
                     <Button type="button" variant="outline" className="w-full" onClick={() => {
                       setJobProblem("");
                       setEditingJobId(null);
-                      setJob({ title: "", location: "", skill_category: "Skilled", experience: "", salary: "", shift: "", openings: 1, description: "", description_kn: "", closing_date: "", employer_name: "" });
+                      setJob({ title: "", location: "Mysore, Karnataka", skill_category: "Skilled", experience: "", salary: "", shift: "", openings: 1, description: "", description_kn: "", closing_date: "", employer_name: "" });
                     }}>Cancel edit</Button>
                   )}
                 </form>

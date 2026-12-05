@@ -93,15 +93,15 @@ export default function CompanyForm() {
           "company_name",
           "contact_person",
           "mobile",
-          "company_location",
+          "work_location",
           "job_role",
           "worker_count",
         ];
-        if (required.some((k) => !form[k])) {
+        if (required.some((k) => !form[k]?.trim())) {
           toast.error("Please fill all required fields");
           return;
         }
-        mutation.mutate(form);
+        mutation.mutate({ ...form, work_location: (form.work_location ?? "").trim() + ", Mysore, Karnataka" });
       }}
     >
       <Field label="Company Name *">
@@ -129,12 +129,14 @@ export default function CompanyForm() {
           data-testid="company-input-mobile"
         />
       </Field>
-      <Field label="Company Location *">
+      <Field label="Where will workers report in Mysore? *">
         <Input
           required
-          value={form.company_location}
-          onChange={(e) => set("company_location", e.target.value)}
-          data-testid="company-input-location"
+          placeholder="Area or worksite, e.g. Hebbal Industrial Area"
+          maxLength={140}
+          value={form.work_location ?? ""}
+          onChange={(e) => set("work_location", e.target.value)}
+          data-testid="company-input-work-location"
         />
       </Field>
       <Field label="Required Job Role *">
@@ -159,6 +161,9 @@ export default function CompanyForm() {
         <summary className="cursor-pointer font-semibold text-[#0F2444]">Add optional details</summary>
         <p className="mt-2 text-sm text-slate-500">You can also discuss these with our team after we receive your request.</p>
         <div className="mt-4 grid gap-5 sm:grid-cols-2">
+          <Field label="Company office location">
+            <Input value={form.company_location} onChange={(e) => set("company_location", e.target.value)} />
+          </Field>
           <Field label="Designation">
             <Input value={form.designation ?? ""} onChange={(e) => set("designation", e.target.value)} data-testid="company-input-designation" />
           </Field>
@@ -190,13 +195,6 @@ export default function CompanyForm() {
               value={form.joining_date ?? ""}
               onValueChange={(value) => set("joining_date", value)}
               data-testid="company-input-joining-date"
-            />
-          </Field>
-          <Field label="Work Location" full>
-            <Input
-              value={form.work_location ?? ""}
-              onChange={(e) => set("work_location", e.target.value)}
-              data-testid="company-input-work-location"
             />
           </Field>
           <Field label="Requirement Description" full>

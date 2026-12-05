@@ -11,9 +11,9 @@ const LINKS = [
   { label: "Services", href: "#services" },
   { label: "Industries", href: "#industries" },
   { label: "Compliance", href: "#compliance" },
-  { label: "Jobs", href: "#jobs" },
-  { label: "For Workers", href: "#worker-registration" },
-  { label: "For Companies", href: "#manpower-request" },
+  { label: "Find a job", href: "#jobs" },
+  { label: "Register for future jobs", href: "#worker-registration" },
+  { label: "Hire workers", href: "#manpower-request" },
   { label: "Contact", href: "#contact" },
 ];
 
@@ -75,7 +75,7 @@ export default function Navbar() {
         </Link>
 
         <nav className="ml-auto hidden items-center gap-1 xl:flex">
-          {LINKS.map((l) => (
+          {LINKS.filter((l) => !["#jobs", "#manpower-request", "#worker-registration"].includes(l.href)).map((l) => (
             <button
               key={l.href}
               onClick={() => go(l.href)}
@@ -93,7 +93,7 @@ export default function Navbar() {
             onClick={() => go("#manpower-request")}
             data-testid="nav-btn-hire-workforce"
           >
-            Find Workers
+            Hire workers
           </Button>
           <Button
             variant="outline"
@@ -101,7 +101,7 @@ export default function Navbar() {
             onClick={() => go("#jobs")}
             data-testid="nav-btn-find-jobs"
           >
-            Find Jobs
+            Find a job
           </Button>
           <Link
             to="/admin"

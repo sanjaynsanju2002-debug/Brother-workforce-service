@@ -1,3 +1,4 @@
+import { jobText } from "@/lib/jobContent";
 import { trackJourney } from "@/lib/track";
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -47,6 +48,8 @@ const EMPTY: WorkerCreate = {
 
 export default function WorkerForm({ job, language = "en" }: { job?: Job; language?: CandidateLanguage }) {
   const copy = candidateCopy[language];
+  const role = job ? jobText(job.title.trim(), language, job.title_kn) : "";
+  const submitted = job ? copy.submitted : language === "kn" ? "ನೋಂದಣಿ ಪೂರ್ಣಗೊಂಡಿದೆ" : "Registration saved";
   const [form, setForm] = useState<WorkerCreate>({ ...EMPTY, skill_category: job?.skill_category ?? "" });
   const [resume, setResume] = useState<File | null>(null);
   const [done, setDone] = useState(false);
@@ -74,7 +77,7 @@ export default function WorkerForm({ job, language = "en" }: { job?: Job; langua
   };
   const retryResume = useMutation({
     mutationFn: async () => { if (savedReceipt) await upload(savedReceipt); },
-    onSuccess: () => { setResumeFailed(false); setResume(null); toast.success(copy.submitted); },
+    onSuccess: () => { setResumeFailed(false); setResume(null); toast.success(submitted); },
     onError: () => toast.error(copy.savedWithoutResume),
   });
 
@@ -102,7 +105,7 @@ export default function WorkerForm({ job, language = "en" }: { job?: Job; langua
       if (resumeUploaded) setResume(null);
       setConsent(false);
       if (resumeUploaded) {
-        toast.success(copy.submitted);
+        toast.success(submitted);
       } else {
         toast.warning(copy.savedWithoutResume);
       }
@@ -123,8 +126,8 @@ export default function WorkerForm({ job, language = "en" }: { job?: Job; langua
         <p className="text-lg font-semibold text-[#0F2444]">
           {job ? copy.successJob : copy.successGeneral}
         </p>
-        {savedReceipt && <p className="mt-3 font-semibold">{language === "kn" ? "ಅರ್ಜಿ ಸಂಖ್ಯೆ" : "Application reference"}: {savedReceipt.application_reference}</p>}
-        {job && <p className="mt-2 text-sm">{job.title} · {job.location}</p>}
+        {savedReceipt && <p className="mt-3 font-semibold">{language === "kn" ? "ಅರ್ಜಿ ಸಂಖ್ಯೆ" : job ? "Application reference" : "Registration reference"}: {savedReceipt.application_reference}</p>}
+        {job && <p className="mt-2 text-sm">{role} · {jobText(job.location, language, job.location_kn)}</p>}
         <p className="mt-3 text-sm">{language === "kn" ? "ನಮ್ಮ ನೇಮಕಾತಿ ತಂಡ ನಿಮ್ಮ ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಿ ಸೂಕ್ತ ಅವಕಾಶಗಳ ಬಗ್ಗೆ ಸಂಪರ್ಕಿಸುತ್ತದೆ." : "Our recruitment team will review your profile and contact you about suitable opportunities."}</p>
         {resumeFailed && <div role="alert" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900">
           <p>{copy.savedWithoutResume}</p>
@@ -162,7 +165,7 @@ export default function WorkerForm({ job, language = "en" }: { job?: Job; langua
     >
       {job && (
         <div className="sm:col-span-2 rounded-lg border border-[#EA580C]/30 bg-orange-50 p-4 text-sm" data-testid="worker-selected-job">
-          {copy.appliedFor}: <strong>{job.title}</strong> · {job.location}
+          {copy.appliedFor}: <strong>{role}</strong> · {jobText(job.location, language, job.location_kn)}
         </div>
       )}
       <p className="sm:col-span-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-900">{copy.noFee}</p>
@@ -297,11 +300,11 @@ export default function WorkerForm({ job, language = "en" }: { job?: Job; langua
         <Button
           type="submit"
           disabled={mutation.isPending}
-          className="bws-btn-3d w-full bg-[#C2410C] py-6 text-base font-semibold text-white hover:bg-[#9A3412] sm:w-auto sm:px-10"
+          className="bws-btn-3d h-auto w-full whitespace-normal bg-[#C2410C] py-3 text-base font-semibold text-white hover:bg-[#9A3412] sm:w-auto sm:px-10"
           data-testid="worker-registration-submit"
         >
           {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          {copy.applyNow}
+          {job ? (language === "kn" ? role + " ಹುದ್ದೆಗೆ ಅರ್ಜಿ ಸಲ್ಲಿಸಿ" : "Apply for " + role) : copy.registerFuture}
         </Button>
         <p className="mt-4 max-w-2xl text-xs leading-relaxed text-slate-600">
           {copy.removalBefore}{" "}

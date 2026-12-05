@@ -13,7 +13,7 @@ export default function Footer() {
           <p className="mt-1 text-sm text-slate-400">{BRAND.tagline}</p>
           <p className="mt-4 max-w-sm text-sm leading-relaxed text-slate-400">
             A trusted manpower supply partner providing skilled, semi-skilled and general workforce solutions
-            to businesses across industries in Karnataka.
+            to businesses across industries in Mysore, Karnataka.
           </p>
         </div>
 
@@ -24,9 +24,9 @@ export default function Footer() {
               ["Services", "/#services"],
               ["Industries", "/#industries"],
               ["Compliance", "/#compliance"],
-              ["Job Listings", "/#jobs"],
-              ["Worker Registration", "/#worker-registration"],
-              ["Manpower Request", "/#manpower-request"],
+              ["Find a job", "/#jobs"],
+              ["Register for future jobs", "/#worker-registration"],
+              ["Hire workers", "/#manpower-request"],
               ["Privacy Notice", "/privacy"],
             ].map(([label, href]) => (
               <li key={href}>

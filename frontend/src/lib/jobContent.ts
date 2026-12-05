@@ -4,7 +4,7 @@ import type { CandidateLanguage } from "./candidateLanguage";
 const known: Record<string, string> = {
   "general worker": "ಸಾಮಾನ್ಯ ಕೆಲಸಗಾರ", "assembler": "ಅಸೆಂಬ್ಲರ್", "iti graduate": "ಐಟಿಐ ಪದವೀಧರ",
   "inbound customer service agent": "ಒಳಬರುವ ಕರೆಗಳ ಗ್ರಾಹಕ ಸೇವಾ ಪ್ರತಿನಿಧಿ", "telecaller": "ದೂರವಾಣಿ ಕರೆ ಪ್ರತಿನಿಧಿ",
-  "mysore": "ಮೈಸೂರು", "mysuru": "ಮೈಸೂರು", "mangalore": "ಮಂಗಳೂರು", "mysore / mangalore": "ಮೈಸೂರು / ಮಂಗಳೂರು",
+  "mysore": "ಮೈಸೂರು", "mysuru": "ಮೈಸೂರು", "mangalore": "ಮಂಗಳೂರು", "mysore, karnataka": "ಮೈಸೂರು, ಕರ್ನಾಟಕ",
   "hebbal mysore": "ಹೆಬ್ಬಾಳ, ಮೈಸೂರು", "hebbal, mysore": "ಹೆಬ್ಬಾಳ, ಮೈಸೂರು", "fresher": "ಹೊಸ ಅಭ್ಯರ್ಥಿ",
   "customer service experience preferred": "ಗ್ರಾಹಕ ಸೇವೆಯ ಅನುಭವಕ್ಕೆ ಆದ್ಯತೆ", "rotational shifts including night shifts": "ರಾತ್ರಿ ಪಾಳಿಯೂ ಸೇರಿದಂತೆ ಬದಲಾಗುವ ಪಾಳಿಗಳು",
   "no experience required": "ಅನುಭವ ಅಗತ್ಯವಿಲ್ಲ", "general shift": "ಸಾಮಾನ್ಯ ಪಾಳಿ", "rotational shift": "ಬದಲಾಗುವ ಪಾಳಿ",

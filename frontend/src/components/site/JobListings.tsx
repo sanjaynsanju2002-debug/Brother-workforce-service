@@ -2,10 +2,24 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { BRAND } from "@/lib/brand";
+import { waLink } from "@/lib/wa";
 import { searchJobs } from "@/lib/jobSearch";
 import { jobText, salaryText } from "@/lib/jobContent";
 import type { CandidateLanguage } from "@/lib/candidateLanguage";
 import type { Job } from "@/types";
+
+export function PayEnquiry({ job, language }: { job: Job; language: CandidateLanguage }) {
+  if (job.salary?.trim() && job.salary_basis?.trim()) return null;
+  const title = jobText(job.title.trim(), language, job.title_kn);
+  const location = jobText(job.location, language, job.location_kn);
+  const message = language === "kn"
+    ? `${location} ಪ್ರದೇಶದ ${title} ಹುದ್ದೆಯ ಸಂಬಳ ಮತ್ತು ಪಾವತಿ ಅವಧಿಯನ್ನು ತಿಳಿಸುವಿರಾ?`
+    : `What is the pay range for the ${title} role in ${location}, and is it daily or monthly?`;
+  return <a href={waLink(BRAND.phoneRaw, message)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-emerald-800 underline">
+    {language === "kn" ? "ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ಸಂಬಳ ವಿಚಾರಿಸಿ" : "Ask about pay on WhatsApp"}
+  </a>;
+}
 
 export function JobShare({ job, language }: { job: Job; language: CandidateLanguage }) {
   const url = `https://brothersworkforcesolutions.in/jobs/${encodeURIComponent(job.id)}`;
@@ -32,7 +46,7 @@ export default function JobListings({ jobs, language }: { jobs: Job[]; language:
       <p className="text-xs font-semibold uppercase tracking-wide text-[#C2410C]">{jobText(j.skill_category, language)}</p>
       <h3 className="mt-2 text-xl font-semibold text-[#0F2444]">{jobText(j.title, language, j.title_kn)}</h3>
       <p className="mt-1 text-sm text-slate-500">{jobText(j.location, language, j.location_kn)}</p>
-      <dl className="my-4 space-y-2 text-sm"><div><dt className="font-medium">{kn ? "ಸಂಬಳ" : "Salary"}</dt><dd className="text-slate-600">{salaryText(j, language)}</dd></div>
+      <dl className="my-4 space-y-2 text-sm"><div><dt className="font-medium">{kn ? "ಸಂಬಳ" : "Salary"}</dt><dd className="text-slate-600">{salaryText(j, language)}<br /><PayEnquiry job={j} language={language} /></dd></div>
         {j.experience && <div><dt className="font-medium">{kn ? "ಅನುಭವ" : "Experience"}</dt><dd className="text-slate-600">{jobText(j.experience, language, j.experience_kn)}</dd></div>}
         {j.shift && <div><dt className="font-medium">{kn ? "ಪಾಳಿ" : "Shift"}</dt><dd className="text-slate-600">{jobText(j.shift, language, j.shift_kn)}</dd></div>}
         <div><dt className="font-medium">{kn ? "ಖಾಲಿ ಹುದ್ದೆಗಳು" : "Vacancies"}</dt><dd>{j.openings}</dd></div>

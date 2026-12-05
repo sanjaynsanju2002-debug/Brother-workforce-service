@@ -17,6 +17,7 @@ load_dotenv(ROOT_DIR / '.env')
 
 # MongoDB connection
 from lib.db import client, db, ensure_indexes
+from lib.jobs import correct_mysore_opening
 
 
 # Startup runs before the yield, shutdown after it. Add your own setup/teardown here.
@@ -24,6 +25,7 @@ from lib.db import client, db, ensure_indexes
 async def lifespan(app: FastAPI):
     app.state.database_ready = False
     await ensure_indexes()
+    await correct_mysore_opening(db)
     app.state.database_ready = True
     from lib.attendance_report_email import attendance_report_scheduler
     report_scheduler_enabled = os.environ.get("ATTENDANCE_REPORT_SCHEDULER_ENABLED", "true").lower() not in {"0", "false", "no"}

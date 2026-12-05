@@ -1,5 +1,5 @@
 import { jobText, salaryText } from "@/lib/jobContent";
-import { JobShare } from "@/components/site/JobListings";
+import { PayEnquiry, JobShare } from "@/components/site/JobListings";
 import { useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -89,7 +89,7 @@ export default function JobDetail() {
               <section className="self-start rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
                 <h2 className="flex items-center gap-2 text-xl font-semibold"><Briefcase className="h-5 w-5 text-[#C2410C]" />{copy.jobDetails}</h2>
                 <dl className="mt-5 space-y-4 text-sm">
-                  <Detail label={copy.salary} value={salaryText(job.data, language)} />
+                  <div><dt className="font-medium">{copy.salary}</dt><dd>{salaryText(job.data, language)}<br /><PayEnquiry job={job.data} language={language} /></dd></div>
                   <Detail label={copy.experience} value={jobText(job.data.experience, language, job.data.experience_kn) || copy.discuss} />
                   <Detail label={copy.shift} value={jobText(job.data.shift, language, job.data.shift_kn) || copy.discuss} />
                   <Detail label={language === "kn" ? "ವಿದ್ಯಾರ್ಹತೆ" : "Qualification"} value={jobText(job.data.qualification, language, job.data.qualification_kn) || copy.discuss} />
