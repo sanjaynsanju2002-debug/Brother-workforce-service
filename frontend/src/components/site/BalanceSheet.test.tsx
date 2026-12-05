@@ -13,6 +13,8 @@ const enter = (label: string, value: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
   field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true }));
 });
+const amountFor = (label: string) => Array.from(document.querySelectorAll("table tr"))
+  .find(row => row.querySelector('th[scope="row"]')?.textContent === label)?.querySelector("td")?.textContent;
 const labels = ["Bank balances", "Cash in hand", "Customer receivables", "Fixed assets — net book value", "Other assets", "Loans and bank overdrafts", "Salary and supplier payables", "Taxes and statutory dues", "Other liabilities / customer advances", "Capital not already in the register", "Profit / loss before saved business records", "Cumulative owner withdrawals"];
 const keys = ["bank", "cash", "receivables", "fixed_assets", "other_assets", "loans", "payables", "tax_payable", "other_liabilities", "opening_capital", "opening_retained_earnings", "drawings"];
 
@@ -30,18 +32,27 @@ it("keeps missing balances blank, reconciles exact paise and explicitly saves th
     await waitFor(() => expect(document.querySelector('[aria-label="Bank balances"]')).toBeTruthy());
     expect((document.querySelector('[aria-label="Bank balances"]') as HTMLInputElement).value).toBe("");
     expect(document.body.textContent).toContain("Closing balances are incomplete");
+    expect(amountFor("Bank balances")).toContain("Unavailable");
+    expect(amountFor("Recorded capital contributions")).toBe("₹1,000.00");
+    expect(amountFor("Accumulated profit / loss")).toBe("₹80.01");
     const review = () => document.querySelector<HTMLInputElement>('[aria-label="Mark balance sheet reviewed"]')!;
     expect(review().disabled).toBe(true);
     labels.forEach(label => enter(label, "0"));
     enter("Bank balances", "1080.00");
-    expect(document.querySelector('[data-testid="balance-sheet-difference"]')?.textContent).toBe("Difference: -₹0.01");
+    expect(amountFor("Bank balances")).toBe("₹1,080.00");
+    expect(amountFor("Difference (assets less liabilities and equity)")).toBe("-₹0.01");
     expect(review().disabled).toBe(true);
-    enter("Bank balances", "1080.01"); expect(review().disabled).toBe(false);
+    enter("Cumulative owner withdrawals", "100");
+    expect(amountFor("Less: cumulative owner withdrawals")).toBe("-₹100.00");
+    expect(amountFor("Total liabilities and owner’s equity")).toBe("₹980.01");
+    enter("Bank balances", "980.01");
+    expect(amountFor("Difference (assets less liabilities and equity)")).toBe("₹0.00");
+    expect(review().disabled).toBe(false);
     act(() => review().click());
     act(() => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     await waitFor(() => expect(document.body.textContent).toContain("Reconciled"));
     expect(write).toMatchObject({ revision: null, source_fingerprint: "a".repeat(64), reviewed: true });
-    expect(write?.balances).toEqual(Object.fromEntries(keys.map(key => [key, key === "bank" ? "1080.01" : "0"])));
+    expect(write?.balances).toEqual(Object.fromEntries(keys.map(key => [key, key === "bank" ? "980.01" : key === "drawings" ? "100" : "0"])));
     expect(allowedTab("owner", "balance-sheet")).toBe(true);
     expect(allowedTab("finance", "balance-sheet")).toBe(false);
     expect(allowedTab("viewer", "balance-sheet")).toBe(false);
