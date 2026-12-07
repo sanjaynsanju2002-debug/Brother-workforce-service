@@ -42,6 +42,7 @@ export default function Payroll({ initialCompanyId = "", initialMonth, guided = 
       void qc.invalidateQueries({ queryKey: ["payroll-companies"] });
       void qc.invalidateQueries({ queryKey: ["admin-expenses"] });
       void qc.invalidateQueries({ queryKey: ["admin-profit-loss"] });
+      void qc.invalidateQueries({ queryKey: ["balance-sheet"] });
       void qc.invalidateQueries({ queryKey: ["ops"] });
       toast.success(`Payroll for ${record.company_name} · ${monthLabel(record.month)} deleted`);
     },

@@ -139,6 +139,7 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
       setDirty(false);
       qc.invalidateQueries({ queryKey: ["invoices"] });
       qc.invalidateQueries({ queryKey: ["admin-profit-loss"] });
+      void qc.invalidateQueries({ queryKey: ["balance-sheet"] });
       qc.invalidateQueries({ queryKey: ["ops", "profitability"] });
       if (format) await download(invoice, format);
       return { invoice, format };
@@ -181,6 +182,7 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
       if (page > 1 && history.data?.items.length === 1 && history.data.items[0].id === invoice.id) setPage(page - 1);
       qc.invalidateQueries({ queryKey: ["invoices"] });
       qc.invalidateQueries({ queryKey: ["admin-profit-loss"] });
+      void qc.invalidateQueries({ queryKey: ["balance-sheet"] });
       qc.invalidateQueries({ queryKey: ["ops", "profitability"] });
       toast.success(`${invoice.invoice_number} deleted`);
     },

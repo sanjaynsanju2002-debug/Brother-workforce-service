@@ -68,9 +68,10 @@ def received(invoice):
     return amount(opening) + sum((amount(p["amount"]) for p in invoice.get("payments", []) if not p.get("voided_at")), Decimal("0"))
 
 
-def salary_paid(payroll, assignment_id=None):
+def salary_paid(payroll, assignment_id=None, *, as_of=None):
     return sum((amount(p["amount"]) for p in payroll.get("salary_payments", [])
-                if not p.get("voided_at") and (assignment_id is None or p.get("assignment_id") == assignment_id)), Decimal("0"))
+                if not p.get("voided_at") and (assignment_id is None or p.get("assignment_id") == assignment_id)
+                and (as_of is None or p["payment_date"] <= as_of)), Decimal("0"))
 
 
 def payment_state(total, paid):

@@ -36,5 +36,5 @@ export const selectClass = "min-h-10 w-full rounded-md border border-slate-300 b
 export const box = "rounded-xl border border-slate-200 bg-white p-5 sm:p-6";
 export function useOperationsRefresh() {
   const qc = useQueryClient();
-  return () => { for (const queryKey of [["ops"], ["invoices"], ["payroll-history"], ["payroll-draft"], ["admin-profit-loss"]]) void qc.invalidateQueries({ queryKey }); };
+  return () => { for (const queryKey of [["ops"], ["invoices"], ["payroll-history"], ["payroll-draft"], ["admin-profit-loss"], ["balance-sheet"]]) void qc.invalidateQueries({ queryKey }); };
 }

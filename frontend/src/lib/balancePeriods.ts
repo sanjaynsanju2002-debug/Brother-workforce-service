@@ -1,7 +1,13 @@
-export const reportingModes = ["Annual", "Half-yearly", "Quarterly", "Year to date"] as const;
+export const reportingModes = ["Annual", "Half-yearly", "Quarterly", "Current month", "Year to date"] as const;
 export type ReportingMode = typeof reportingModes[number];
 
 export function reportingPeriods(year: number, mode: ReportingMode, today: string) {
+  if (mode === "Current month") {
+    const [calendarYear, calendarMonth] = today.split("-").map(Number);
+    const month = today.slice(0, 7);
+    const end = new Date(Date.UTC(calendarYear, calendarMonth, 0)).toISOString().slice(0, 10);
+    return [{ start: month + "-01", end, month, prefix: "Current month preview" }];
+  }
   if (mode === "Year to date") {
     const start = `${year}-04-01`;
     const end = `${year + 1}-03-31`;

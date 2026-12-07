@@ -85,3 +85,32 @@ async def test_balance_sheet_access_dates_and_backup_validation(store):
         restore = await client.post('/api/admin/backups/restore', files=upload, data={'sha256': inspection.json()['sha256']})
         assert restore.status_code == 200, restore.text
         assert len(store.balance_sheets.records) == 1
+
+
+@pytest.mark.asyncio
+async def test_current_month_preview_shows_business_activity_without_saving(store, monkeypatch):
+    monkeypatch.setattr("routers.balance_sheet.today", lambda: "2026-10-10")
+    company = "factory"
+    store.invoices.records = [
+        {"id": "invoice", "company_id": company, "service_month": "2026-10",
+         "totals": {"subtotal": "1150.00", "total": "1150.00", "service_charge": "150.00"}},
+    ]
+    store.payroll.records = [
+        {"company_id": company, "company_name": "Factory", "month": "2026-10", "totals": {"gross_wages": "1100.00"}},
+    ]
+    store.expenses.records = [
+        {"id": "expense", "expense_date": "2026-10-01", "month": "2026-10", "amount_paise": 2000},
+    ]
+    async with session() as client:
+        await login(client)
+        response = await client.get("/api/admin/balance-sheet?month=2026-10&preview=true")
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["preview"] and result["saved"] is None
+        assert result["activity"] == {"revenue": "1150.00", "service_charge_income": "150.00",
+                                      "payroll_cost": "1100.00", "payroll_shortfall": "100.00", "operating_expenses": "20.00"}
+        assert result["accumulated_profit"] == "30.00"
+        assert (await client.put("/api/admin/balance-sheet", json={
+            "month": "2026-10", "source_fingerprint": result["source_fingerprint"], "balances": {},
+        })).status_code == 422
+        assert store.balance_sheets.records == []
