@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import BalanceStatement, { JournalBalanceStatement, type JournalStatement } from "./BalanceStatement";
+import BalanceStatement, { JournalBalanceStatement, type JournalStatement, type StatementLine } from "./BalanceStatement";
 import { latestFinancialYear, reportingModes, reportingPeriods, type ReportingMode } from "@/lib/balancePeriods";
 import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPut } from "@/lib/api";
@@ -42,14 +42,23 @@ export default function BalanceSheet({ onPendingChange }: { onPendingChange?: (s
   const label = (p: typeof period) => p.prefix + " · " + formatIndianDate(p.start) + " – " + formatIndianDate(p.end);
   const [pending, setPending] = useState<Pending>({ dirty: false, busy: false });
   const canSwitch = () => !pending.busy && (!pending.dirty || window.confirm("Discard unsaved balance sheet changes before switching reports?"));
+  const changeMode = (value: ReportingMode) => {
+    if (mode === value || !canSwitch()) return;
+    setMode(value);
+    setYear(latestFinancialYear(value, today));
+    setSelectedMonth("");
+  };
   const query = useQuery({ queryKey: ["balance-sheet", month, preview], queryFn: () => apiGet<Report>(`/admin/balance-sheet?month=${month}${preview ? "&preview=true" : ""}`), refetchOnWindowFocus: false, refetchOnReconnect: false, enabled: reportSource === "closing" });
   const journal = useQuery({ queryKey: ["accounting", "reports", period.end], queryFn: () => apiGet<JournalStatement>(`/admin/accounting/reports?as_of=${period.end}`), enabled: reportSource === "journal" });
   return <section className="space-y-5" data-testid="balance-sheet-panel">
-    <Heading title="Balance Sheet" text="Annual opens on the last completed financial year. Choose Current month to see the latest saved invoices, expenses and payroll." />
+    <Heading title="Balance Sheet" text="The annual report opens on the last completed financial year.">
+      <Button type="button" variant="outline" aria-pressed={preview} disabled={pending.busy}
+        onClick={() => changeMode("Current month")}>See this month’s figures</Button>
+    </Heading>
     <div className="space-y-4 rounded-xl border bg-white p-4 shadow-sm sm:p-5">
       <div role="group" aria-label="Report frequency" className="flex flex-wrap gap-2">
-        {reportingModes.map(value => <Button key={value} type="button" aria-pressed={mode === value} variant={mode === value ? "default" : "outline"} disabled={pending.busy}
-          onClick={() => { if (mode === value || !canSwitch()) return; setMode(value); setYear(latestFinancialYear(value, today)); setSelectedMonth(""); }}>{value}</Button>)}
+        {reportingModes.filter(value => value !== "Current month").map(value => <Button key={value} type="button" aria-pressed={mode === value} variant={mode === value ? "default" : "outline"} disabled={pending.busy}
+          onClick={() => changeMode(value)}>{value}</Button>)}
       </div>
       <div className="flex flex-wrap items-end gap-4">
         <Field label="Financial year (April–March)"><select aria-label="Financial year" className="rounded-md border p-2" value={year} disabled={pending.busy || preview}
@@ -88,6 +97,16 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const closingEditor = useRef<HTMLDetailsElement>(null);
+  const editLine = (key: Key) => {
+    const editor = closingEditor.current;
+    const input = editor?.querySelector<HTMLInputElement>(`#closing-balance-${key}`);
+    if (!editor || !input) return;
+    editor.open = true;
+    const group = input.closest("details");
+    if (group) group.open = true;
+    input.focus();
+  };
   const listener = useRef(onPendingChange);
   useEffect(() => { listener.current = onPendingChange; }, [onPendingChange]);
   useEffect(() => { listener.current({ dirty, busy }); }, [dirty, busy]);
@@ -106,8 +125,10 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
   const complete = keys.every(isEntered);
   const lines = Object.fromEntries(groups.flatMap(group => group.fields.map(([key, label]) => [
     key, { label: key === "drawings" ? "Less: cumulative owner withdrawals" : label,
-      amount: isEntered(key) ? display(key === "drawings" ? -get(key) : get(key)) : undefined },
-  ]))) as Record<Key, { label: string; amount?: string }>;
+      amount: isEntered(key) ? display(key === "drawings" ? -get(key) : get(key)) : undefined,
+      missing: report.preview ? "Needs month-end entry" : "Enter balance",
+      onEnter: report.preview || busy ? undefined : () => editLine(key) },
+  ]))) as Record<Key, StatementLine>;
   const refresh = () => { if (!dirty || window.confirm("Discard unsaved balances and reload source figures?")) void reload(); };
   const edit = () => { setDirty(true); setReviewed(false); setProblem(""); };
   const save = async () => {
@@ -150,7 +171,7 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
       ]}
       totals={[
         { label: "Total liabilities and owner’s equity", amount: display(liabilities + equity), total: true },
-        { label: "Difference (assets less liabilities and equity)", amount: complete ? display(difference) : undefined, total: true },
+        { label: "Difference (assets less liabilities and equity)", amount: complete ? display(difference) : undefined, missing: "Needs closing balances", total: true },
       ]} />
     <div className={`rounded-xl border p-4 text-sm ${complete && difference === 0n ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
       {!complete ? "Closing balances are incomplete. Totals reflect entered and recorded amounts. Enter zero for a balance that does not apply."
@@ -176,7 +197,7 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
       </dl>
       <p className="mt-3 text-xs text-slate-600">Figures cover saved business records through the selected closing month.</p>
     </details>}
-    {!report.preview && <details className="rounded-xl border bg-white p-4">
+    {!report.preview && <details ref={closingEditor} className="rounded-xl border bg-white p-4">
       <summary className="cursor-pointer font-semibold">Edit closing balances and review</summary>
       <div className="mt-4 space-y-4">
         {report.bank_balances && <div className="rounded-xl border bg-white p-4 text-sm">
@@ -202,7 +223,7 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
               <summary className="cursor-pointer text-lg font-semibold">{group.title}</summary>
               <div className="mt-4 grid gap-4 md:grid-cols-2">
                 {group.fields.map(([key, label, help]) => <Field key={key} label={label}>
-                  <Input aria-label={label} type="number" inputMode="decimal" min={key === "opening_retained_earnings" ? "-100000000000000" : "0"}
+                  <Input id={`closing-balance-${key}`} aria-label={label} type="number" inputMode="decimal" min={key === "opening_retained_earnings" ? "-100000000000000" : "0"}
                     max="100000000000000" step="0.01" value={balances[key]} placeholder="Enter verified amount, or 0 if none"
                     onChange={event => { setBalances(values => ({ ...values, [key]: event.target.value })); edit(); }} />
                   <p className="text-xs text-slate-500">{help}</p>

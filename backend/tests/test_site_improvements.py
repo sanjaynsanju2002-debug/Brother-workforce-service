@@ -196,6 +196,8 @@ async def test_employer_request_receipt_retry_and_payload_conflict(business, mon
         assert (await client.post("/api/company-requests", json=data)).json() == first.json()
         assert (await client.post("/api/company-requests", json={**data, "worker_count": "6"})).status_code == 409
         assert len(business.company_requests.records) == 1
+        assert business.company_requests.records[0]["acknowledgement_status"] == "sent"
+        assert "acknowledgement_status" not in first.json()
     assert len(emails) == 1
     subject, html, sender, recipients = emails[0]
     assert subject == "We received your workforce enquiry | Brothers Workforce Solutions"

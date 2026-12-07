@@ -23,6 +23,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { AdminNavigation, AdminSection } from "@/components/dashboard/AdminNavigation";
 import EmailSettings from "@/components/site/EmailSettings";
+import EnquiryFollowUp, { enquiryEmailLabel } from "@/components/site/EnquiryFollowUp";
 import ClientsManager from "@/components/site/ClientsManager";
 import WorkforceManager, { type DeploymentDraft } from "@/components/site/WorkforceManager";
 import Security from "@/components/site/Security";
@@ -63,11 +64,12 @@ import {
 } from "@/components/ui/select";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from "@/lib/api";
 import { BRAND, SKILL_CATEGORIES } from "@/lib/brand";
-import type { AdminStats, CompanyRequest, EnquiryAging, Job, JobApplicationCount, JobCreate, Ok, Shortlist, TrafficStats, Worker, WorkerFilters } from "@/types";
+import type { AdminStats, AdminCompanyRequest, EnquiryAging, Job, JobApplicationCount, JobCreate, Ok, Shortlist, TrafficStats, Worker, WorkerFilters } from "@/types";
 
 const EMPTY_FILTERS = { skill_category: "", location: "", availability: "", status: "", q: "" };
 
 const WORKER_STATUS = ["New", "Contacted", "Deployed", "Archived"];
+type EnquiryView = "all" | "pending" | "follow-ups";
 const REQUEST_STATUS = ["Pending", "Quote Sent", "In Progress", "Closed"];
 export default function Admin() {
   return <DashboardTheme><AdminPage /></DashboardTheme>;
@@ -205,13 +207,14 @@ function Dashboard({
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [workerPage, setWorkerPage] = useState(1);
   const [requestSearch, setRequestSearch] = useState("");
+  const [requestView, setRequestView] = useState<EnquiryView>("all");
   const [deployment, setDeployment] = useState<DeploymentDraft>();
   const [requestPage, setRequestPage] = useState(1);
   useEffect(() => { setWorkerPage(1); }, [filters]);
   const [matchJobId, setMatchJobId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState(() => {
     const requested = new URLSearchParams(window.location.search).get("tab");
-    return requested === "arna" ? "overview" : requested || "overview";
+    return requested === "arna" ? "overview" : requested || "daily-work";
   });
 
   const [arnaOpen, setArnaOpen] = useState(() => new URLSearchParams(window.location.search).get("tab") === "arna");
@@ -242,12 +245,20 @@ function Dashboard({
     if (arnaPending.current.dirty && !window.confirm("Discard unsaved changes in Arna before leaving the dashboard?")) return false;
     return leaveAttendance();
   };
-  const navigateSection = (tab: string) => {
+  const navigateSection = (tab: string, action?: string) => {
     if (tab === "arna") { if (account.data?.role === "owner") setArnaOpen(true); return; }
-    if (tab === activeTab || leaveAttendance()) {
-      if (tab !== "workforce") setDeployment(undefined);
-      setActiveTab(tab);
+    if (tab !== activeTab && !leaveAttendance()) return;
+    if (tab !== "workforce") setDeployment(undefined);
+    if (action === "new-applications") {
+      setFilters({ ...EMPTY_FILTERS, status: "New" });
+      setWorkerPage(1);
     }
+    if (action === "pending-enquiries" || action === "enquiry-callbacks") {
+      setRequestSearch("");
+      setRequestPage(1);
+      setRequestView(action === "enquiry-callbacks" ? "follow-ups" : "pending");
+    }
+    setActiveTab(tab);
   };
   const sectionEnabled = (...tabs: string[]) => !!account.data && allowedTab(account.data.role, activeTab) && tabs.includes(activeTab);
 
@@ -290,9 +301,16 @@ function Dashboard({
     enabled: sectionEnabled("workers"), queryFn: () => apiGet<WorkerFilters>(`/admin/worker-filters${q}`),
   });
   const requests = useQuery({
-    queryKey: ["admin-requests", pin, requestPage, requestSearch],
-    enabled: sectionEnabled("requests"), queryFn: () => apiGet<{ items: CompanyRequest[]; total: number }>(`/admin/company-requests?page=${requestPage}&q=${encodeURIComponent(requestSearch.trim())}`),
+    queryKey: ["admin-requests", pin, requestPage, requestSearch, requestView],
+    enabled: sectionEnabled("requests"), queryFn: () => apiGet<{ items: AdminCompanyRequest[]; total: number }>(`/admin/company-requests?page=${requestPage}&view=${requestView}&q=${encodeURIComponent(requestSearch.trim())}`),
+    refetchInterval: query => query.state.data?.items.some(item => item.acknowledgement_status === "queued" &&
+      Date.now() - Date.parse(item.created_at) < 5 * 60 * 1000) ? 15000 : false,
   });
+  useEffect(() => {
+    if (requestPage > 1 && requests.data?.items.length === 0) {
+      setRequestPage(Math.max(1, Math.ceil(requests.data.total / 50)));
+    }
+  }, [requestPage, requests.data]);
   const jobs = useQuery({ queryKey: ["admin-jobs", pin], enabled: sectionEnabled("jobs", "workers"), queryFn: () => apiGet<Job[]>(`/admin/jobs${q}`) });
   const applicationsByJob = useQuery({
     queryKey: ["admin-job-applications", pin],
@@ -315,6 +333,7 @@ function Dashboard({
       apiPatch<Worker>(`/admin/workers/${v.id}${q}`, { status: v.status }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["admin-workers", pin] });
+      qc.invalidateQueries({ queryKey: ["workflows", "daily"] });
       toast.success("Status updated");
     },
   });
@@ -329,26 +348,33 @@ function Dashboard({
       qc.invalidateQueries({ queryKey: ["admin-traffic", pin] });
       qc.invalidateQueries({ queryKey: ["admin-shortlists", pin] });
       qc.invalidateQueries({ queryKey: ["shortlist-members", pin] });
+      qc.invalidateQueries({ queryKey: ["workflows", "daily"] });
       toast.success("Application permanently deleted");
     },
     onError: (e) => toast.error(e instanceof ApiError && typeof (e.body as { detail?: string })?.detail === "string" ? (e.body as { detail: string }).detail : "Could not delete application"),
   });
 
+  const refreshEnquiries = () => {
+    qc.invalidateQueries({ queryKey: ["admin-requests", pin] });
+    qc.invalidateQueries({ queryKey: ["workflows", "daily"] });
+  };
+
   const requestStatus = useMutation({
     mutationFn: (v: { id: string; status: string }) =>
-      apiPatch<CompanyRequest>(`/admin/company-requests/${v.id}${q}`, { status: v.status }),
+      apiPatch<AdminCompanyRequest>(`/admin/company-requests/${v.id}${q}`, { status: v.status }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-requests", pin] });
+      refreshEnquiries();
       qc.invalidateQueries({ queryKey: ["admin-stats", pin] });
       qc.invalidateQueries({ queryKey: ["admin-enquiry-aging", pin] });
       toast.success("Status updated");
     },
+    onError: () => toast.error("Could not update enquiry status"),
   });
 
   const removeRequest = useMutation({
     mutationFn: (id: string) => apiDelete<Ok>(`/admin/company-requests/${id}${q}`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-requests", pin] });
+      refreshEnquiries();
       qc.invalidateQueries({ queryKey: ["admin-stats", pin] });
       qc.invalidateQueries({ queryKey: ["admin-traffic", pin] });
       qc.invalidateQueries({ queryKey: ["admin-enquiry-aging", pin] });
@@ -726,6 +752,12 @@ function Dashboard({
 
           <AdminSection activeTab={activeTab} value="requests" className="mt-6">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+              <label className="grid gap-1 text-sm font-medium">Show enquiries
+                <select className="h-9 rounded-md border border-slate-300 bg-white px-2" value={requestView}
+                  onChange={event => { setRequestView(event.target.value as EnquiryView); setRequestPage(1); }}>
+                  <option value="all">All enquiries</option><option value="pending">Pending</option><option value="follow-ups">Follow-ups due or overdue</option>
+                </select>
+              </label>
               <label className="grid gap-1 text-sm font-medium">Search enquiries
                 <Input placeholder="Company, phone, worksite or reference" maxLength={150} value={requestSearch}
                   onChange={e => { setRequestSearch(e.target.value); setRequestPage(1); }} />
@@ -750,23 +782,24 @@ function Dashboard({
                       <TableHead>Worksite</TableHead>
                       <TableHead>Industry</TableHead>
                       <TableHead>Status</TableHead>
+                      <TableHead>Follow up on</TableHead>
                       <TableHead>Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {requests.isPending && (
-                      <TableRow><TableCell colSpan={8} role="status">Loading company enquiries…</TableCell></TableRow>
+                      <TableRow><TableCell colSpan={9} role="status">Loading company enquiries…</TableCell></TableRow>
                     )}
                     {requests.isError && (
-                      <TableRow><TableCell colSpan={8}>
+                      <TableRow><TableCell colSpan={9}>
                         <span role="alert">Could not load company enquiries. </span>
                         <Button type="button" variant="outline" size="sm" disabled={requests.isFetching} onClick={() => void requests.refetch()}>Try again</Button>
                       </TableCell></TableRow>
                     )}
                     {requests.isSuccess && requests.data.items.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={8} className="py-10 text-center text-slate-500">
-                          {requestSearch.trim() ? "No matching enquiries." : requestPage === 1 ? "No company enquiries yet." : "No enquiries on this page."}
+                        <TableCell colSpan={9} className="py-10 text-center text-slate-500">
+                          {requestSearch.trim() || requestView !== "all" ? "No matching enquiries." : requestPage === 1 ? "No company enquiries yet." : "No enquiries on this page."}
                         </TableCell>
                       </TableRow>
                     )}
@@ -777,6 +810,7 @@ function Dashboard({
                           {r.contact_person}
                           <span className="block text-xs text-slate-500">{r.mobile}</span>
                           {r.email && <span className="block break-all text-xs text-slate-500">{r.email}</span>}
+                          <span className="mt-1 block whitespace-normal text-xs text-slate-600">Thank-you email · {r.acknowledgement_status ? enquiryEmailLabel[r.acknowledgement_status] : "Status unavailable"}</span>
                         </TableCell>
                         <TableCell>{r.job_role}</TableCell>
                         <TableCell>{r.worker_count}</TableCell>
@@ -802,6 +836,7 @@ function Dashboard({
                             </SelectContent>
                           </Select>
                         </TableCell>
+                        <TableCell><EnquiryFollowUp enquiry={r} canEdit={account.data?.role !== "viewer"} onSaved={refreshEnquiries} /></TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
                             <a

@@ -35,7 +35,7 @@ it("opens live actions without writing records and saves follow-ups only on subm
   const navigate = vi.fn(); const pending = vi.fn(); const cleanup = mount(<DailyWork onNavigate={navigate} onPendingChange={pending} />);
   try {
     await wait(() => expect(document.body.textContent).toContain("2 items need attention"));
-    click("Open related records"); expect(navigate).toHaveBeenCalledWith("attendance");
+    click("Open attendance"); expect(navigate).toHaveBeenCalledWith("attendance", "attendance");
     expect(requests.every(r => r.method === "GET")).toBe(true);
     enter("Task title", "Follow up joining documents"); expect(pending).toHaveBeenLastCalledWith({ dirty: true, busy: false });
     act(() => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
@@ -56,11 +56,15 @@ it("shows stale monthly evidence and requires findings before a review confirmat
   const writes: any[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "PUT") { writes.push({ url, body: JSON.parse(String(init.body)) }); return Response.json({}); }
-    return Response.json({ month: "2026-11", fingerprint: "a".repeat(64), period_ended: true, completed: false, steps: [{ id: "billing", title: "Review invoices", tab: "invoices", detail: "1 invoice for this service month", reviewed: false, record: { revision: 2, notes: "Previous check", reviewed_by: "Owner" } }] });
+    return Response.json({ month: "2026-11", fingerprint: "a".repeat(64), period_ended: true, completed: false, steps: [{ id: "billing", title: "Review invoices", tab: "invoices", detail: "1 invoice for this service month", reviewed: false, record: { revision: 2, notes: "Previous check", reviewed_by: "Owner" } },
+      { id: "reports", title: "Review financial reports", tab: "profit-loss", detail: "Figures for the selected period", reviewed: false, record: null }] });
   }));
-  const cleanup = mount(<MonthlyReview onNavigate={() => {}} />);
+  const navigate = vi.fn();
+  const cleanup = mount(<MonthlyReview onNavigate={navigate} />);
   try {
     await wait(() => expect(document.body.textContent).toContain("Records changed · review again"));
+    click("Open Profit & Loss"); expect(navigate).toHaveBeenLastCalledWith("profit-loss");
+    click("Open Balance Sheet"); expect(navigate).toHaveBeenLastCalledWith("balance-sheet");
     expect([...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Confirm reviewed")!.disabled).toBe(true);
     enter("Review invoices notes", "Reviewed actual quantities and billing terms"); click("Confirm reviewed");
     await wait(() => expect(writes).toHaveLength(1));
