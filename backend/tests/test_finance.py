@@ -357,3 +357,49 @@ async def test_service_charge_totals_preserve_payroll_expenses_and_legacy_month_
     assert rows["client"]["service_charge_income"] == rows["client"]["profit"] == "50.00"
     assert {entry["invoice_id"] for entry in report["service_charge_entries"]} == {"managed", "services"}
     assert report["unassigned_invoice_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_date_range_reports_payroll_shortfall_without_double_counting(db):
+    from tests.test_operations import Collection as RangeCollection
+
+    db.payroll = RangeCollection()
+    db.expenses = RangeCollection()
+    db.invoices.records = [
+        {"id": "oct-invoice", "company_id": "factory", "service_month": "2026-10",
+         "invoice_date": "2026-11-02", "totals": {"subtotal": "1150.00", "total": "1150.00", "service_charge": "150.00"}},
+        {"id": "later-invoice", "company_id": "factory", "service_month": "2026-11",
+         "invoice_date": "2026-11-12", "totals": {"subtotal": "2100.00", "total": "2100.00", "service_charge": "100.00"}},
+    ]
+    db.payroll.records = [
+        {"company_id": "factory", "company_name": "Factory", "month": "2026-10",
+         "totals": {"gross_wages": "1100.00"}, "salary_payments": [
+             {"amount": "1050.00", "payment_date": "2026-10-31"},
+             {"amount": "50.00", "payment_date": "2026-11-20"},
+             {"amount": "100.00", "payment_date": "2026-10-30", "voided_at": "2026-10-30"},
+         ]},
+        {"company_id": "factory", "company_name": "Factory", "month": "2026-11",
+         "totals": {"gross_wages": "1500.00"}},
+    ]
+    db.expenses.records = [
+        {"expense_date": "2026-10-29", "month": "2026-10", "amount_paise": 2000},
+        {"expense_date": "2026-10-28", "month": "2026-10", "amount_paise": 9000},
+        {"expense_date": "2026-10-29", "month": "2026-10", "amount_paise": 105000, "cost_type": "Payroll"},
+    ]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test.invalid") as client:
+        await client.post("/api/admin/login", json={"pin": "123456"})
+        response = await client.get("/api/admin/profit-loss?start_date=2026-10-29&end_date=2026-11-05")
+        assert response.status_code == 200, response.text
+        report = response.json()
+        assert report["service_charge_income"] == "150.00"
+        assert report["payroll_shortfall"] == "100.00"
+        assert report["service_charges_after_shortfall"] == "50.00"
+        assert report["salary_payments_recorded"] == "1050.00"
+        assert report["operating_expenses"] == "20.00"
+        assert report["profit_loss"] == "30.00"
+        assert (await client.get("/api/admin/profit-loss?start_date=2026-11-01&end_date=2026-10-31")).status_code == 422
+        assert (await client.get("/api/admin/profit-loss?start_date=2026-10-01")).status_code == 422
+
+        longer = await client.get("/api/admin/profit-loss?start_date=2026-10-01&end_date=2026-11-30")
+        assert longer.status_code == 200, longer.text
+        assert longer.json()["payroll_shortfall"] == "100.00"  # November billing does not hide October's shortfall.

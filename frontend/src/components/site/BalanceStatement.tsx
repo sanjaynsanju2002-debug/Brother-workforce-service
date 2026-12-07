@@ -5,12 +5,14 @@ import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, Tabl
 import { formatIndianDate } from "@/lib/calendarDate";
 import "./balance-statement.css";
 
-export type StatementLine = { label: string; amount?: string; total?: boolean };
+export type StatementLine = { label: string; amount?: string; total?: boolean; testId?: string };
 type StatementGroup = { id: string; label: string; amount?: string; children: LineOrGroup[] };
 type LineOrGroup = StatementLine | StatementGroup;
 
 type Props = {
   asOf: string;
+  title?: string;
+  periodLabel?: string;
   status: string;
   sections: StatementGroup[];
   totals: StatementLine[];
@@ -22,13 +24,13 @@ const isGroup = (node: LineOrGroup): node is StatementGroup => "children" in nod
 const groupIDs = (nodes: LineOrGroup[]): string[] => nodes.flatMap(node => isGroup(node) ? [node.id, ...groupIDs(node.children)] : []);
 const headingPadding = ["pl-3 sm:pl-4", "pl-6 sm:pl-8", "pl-9 sm:pl-12", "pl-12 sm:pl-16"];
 
-function Amount({ value }: { value?: string }) {
-  return <TableCell className="whitespace-normal break-words py-1.5 pr-3 text-right tabular-nums sm:pr-4">
+function Amount({ value, testId }: { value?: string; testId?: string }) {
+  return <TableCell data-testid={testId} className="whitespace-normal break-words py-1.5 pr-3 text-right tabular-nums sm:pr-4">
     {value ?? <span className="text-slate-500">—<span className="sr-only"> Unavailable</span></span>}
   </TableCell>;
 }
 
-export default function BalanceStatement({ asOf, status, sections, totals, refresh, busy }: Props) {
+export default function BalanceStatement({ asOf, title = "Balance Sheet", periodLabel, status, sections, totals, refresh, busy }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [compact, setCompact] = useState(false);
   const allIDs = groupIDs(sections);
@@ -44,7 +46,7 @@ export default function BalanceStatement({ asOf, status, sections, totals, refre
     if (!isGroup(node)) {
       return <TableRow key={node.label} className={node.total ? "border-t border-slate-300 bg-slate-50 font-semibold" : "border-slate-100"}>
         <TableHead scope="row" className={`h-auto whitespace-normal py-1.5 text-inherit ${padding} ${node.total ? "font-semibold" : "font-normal"}`}>{node.label}</TableHead>
-        <Amount value={node.amount} />
+        <Amount value={node.amount} testId={node.testId} />
       </TableRow>;
     }
     const open = !collapsed.has(node.id);
@@ -81,13 +83,13 @@ export default function BalanceStatement({ asOf, status, sections, totals, refre
     </div>
     <header className="px-4 pb-5 pt-6 text-center sm:pt-8">
       <p className="text-sm font-semibold text-[#0F2444] sm:text-base">Brothers Workforce Solutions</p>
-      <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#0F2444]">Balance Sheet</h2>
-      <p className="mt-1 text-sm text-slate-600">As of {formatIndianDate(asOf)}</p>
+      <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#0F2444]">{title}</h2>
+      <p className="mt-1 text-sm text-slate-600">{periodLabel ?? `As of ${formatIndianDate(asOf)}`}</p>
       <p role="status" className="mt-2 text-xs font-medium text-slate-600">{status}</p>
     </header>
     <div className={`px-2 pb-4 sm:px-5 ${compact ? "[&_td]:py-0.5 [&_th]:py-0.5 [&_tbody_button]:min-h-5 [&_tbody_button]:py-0" : ""}`}>
       <Table className="table-fixed">
-        <TableCaption className="sr-only">Balance sheet as of {formatIndianDate(asOf)}</TableCaption>
+        <TableCaption className="sr-only">{title} · {periodLabel ?? formatIndianDate(asOf)}</TableCaption>
         <TableHeader className="border-t border-slate-200 bg-slate-50">
           <TableRow>
             <TableHead scope="col" className="w-[67%] whitespace-normal pl-3 sm:pl-4">Account</TableHead>

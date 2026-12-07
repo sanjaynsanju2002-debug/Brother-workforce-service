@@ -63,10 +63,10 @@ class BalanceSheetRecord(BaseModel):
     updated_at: str
 
 
-def closing_date(month):
+def closing_date(month, *, allow_current=False):
     year, number = map(int, month.split("-"))
     day = f"{month}-{calendar.monthrange(year, number)[1]:02d}"
-    if day > today():
+    if day > today() and not (allow_current and month == today()[:7]):
         raise HTTPException(422, "Choose a completed month for the balance sheet")
     return day
 
@@ -82,8 +82,8 @@ def calculate(balances, capital, profit, tracked_expense_dues=0):
             "missing_balances": [key for key, value in values.items() if value is None]}
 
 
-async def sources(month):
-    day = closing_date(month)
+async def sources(month, *, allow_current=False):
+    day = closing_date(month, allow_current=allow_current)
     capital = await db.capital_contributions.find({"status": "Active", "deposit_date": {"$lte": day}}, {"_id": 0}).to_list(None)
     capital_total = sum((amount(row["amount"]) for row in capital), Decimal("0"))
     source_data = {"capital": capital}
@@ -106,7 +106,10 @@ async def sources(month):
     clients = await db.clients.find({}, {"id": 1, "name": 1, "archived": 1}).to_list(None)
     snapshot = SimpleNamespace(clients=collection(clients), **{name: collection(source_data[name]) for name in ("invoices", "payroll", "expenses", "bank_entries")})
     report = await profit_report(snapshot, month, through_month=True)
-    profit = sum((amount(row["profit"]) for row in report["items"]), Decimal("0"))
+    def total(field):
+        return sum((amount(row[field]) for row in report["items"]), Decimal("0"))
+
+    profit = total("profit")
     # Include revisions, receipts and details, so review becomes stale even when a
     # source edit happens to leave the aggregate profit unchanged.
     canonical = {key: sorted(rows, key=lambda row: str(row.get("id", ""))) for key, rows in source_data.items()}
@@ -122,13 +125,22 @@ async def sources(month):
     missing_payroll = invoice_months - payroll_months
     if missing_payroll:
         warnings.append("Some invoiced companies have no saved payroll. Confirm whether salary costs are missing or client-paid.")
-    return {"as_of": day, "recorded_capital": money(capital_total), "accumulated_profit": money(profit),
+    activity = {
+        "revenue": money(total("revenue")),
+        "service_charge_income": money(total("service_charge_income")),
+        "operating_expenses": money(total("operating_expenses")),
+        "payroll_cost": money(total("payroll_cost")),
+        "payroll_shortfall": report["payroll_shortfall"],
+    }
+    return {"as_of": day, "recorded_capital": money(capital_total), "accumulated_profit": money(profit), "activity": activity,
             "source_fingerprint": fingerprint, "bank_balances": banks, "supplier_dues": dues, "warnings": warnings, "unassigned_invoice_count": report["unassigned_invoice_count"]}
 
 
 @router.get("")
-async def get_balance_sheet(month: str = Query(pattern=MONTH_PATTERN)):
-    source = await sources(month)
+async def get_balance_sheet(month: str = Query(pattern=MONTH_PATTERN), preview: bool = False):
+    if preview and month != today()[:7]:
+        raise HTTPException(422, "The current-month preview is available for this month only")
+    source = await sources(month, allow_current=True) if preview else await sources(month)
     saved = await db.balance_sheets.find_one({"id": f"balance-sheet-{month}"}, {"_id": 0})
     balances = ClosingBalances(**(saved or {}).get("balances", {}))
     add_expense_dues = (saved or {}).get("add_tracked_expense_dues", saved is None)
@@ -136,7 +148,7 @@ async def get_balance_sheet(month: str = Query(pattern=MONTH_PATTERN)):
                        source["supplier_dues"]["amount"] if add_expense_dues else 0)
     stale = bool(saved and saved["source_fingerprint"] != source["source_fingerprint"])
     reconciled = bool(saved and saved.get("reviewed") and not stale and not totals["missing_balances"] and totals["difference"] == "0.00")
-    return {"month": month, **source, "saved": BalanceSheetRecord(**saved) if saved else None, "totals": totals,
+    return {"month": month, "preview": preview, **source, "saved": BalanceSheetRecord(**saved) if saved else None, "totals": totals,
             "sources_changed": stale, "add_tracked_expense_dues": add_expense_dues, "status": "Reconciled" if reconciled else "Review needed" if stale else "Draft"}
 
 

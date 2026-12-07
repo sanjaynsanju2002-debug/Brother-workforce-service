@@ -49,6 +49,9 @@ export interface ExpensePage {
 export interface ServiceChargeEntry { invoice_id: string; invoice_number: string; company_id: string | null; company_name: string; invoice_date: string; service_month: string; revision: number; amount: string }
 
 export interface ProfitLoss {
+  salary_payments_recorded: string;
+  payroll_shortfall: string;
+  service_charges_after_shortfall: string;
   payroll_cost: string; operating_expenses: string; salary_cash_expenses: string; missing_payroll_companies: number;
   month: string;
   revenue: string;

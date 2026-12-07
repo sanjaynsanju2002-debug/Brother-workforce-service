@@ -6,7 +6,7 @@ import BalanceStatement, { JournalBalanceStatement, type JournalStatement } from
 import { latestFinancialYear, reportingModes, reportingPeriods, type ReportingMode } from "@/lib/balancePeriods";
 import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPut } from "@/lib/api";
-import { indiaToday } from "@/lib/finance";
+import { indiaToday, rupees } from "@/lib/finance";
 import { formatIndianDate } from "@/lib/calendarDate";
 import { operationError } from "@/lib/operations";
 import { Field, Heading, Problem, QueryStatus } from "../operations/Common";
@@ -15,7 +15,8 @@ type Key = "bank" | "cash" | "receivables" | "fixed_assets" | "other_assets" | "
 type Balances = Record<Key, string | null>;
 type Pending = { dirty: boolean; busy: boolean };
 type Snapshot = { revision: number; balances: Balances; notes: string; reviewed: boolean; reviewed_by: string | null };
-type Report = { add_tracked_expense_dues?: boolean; bank_balances?: { available: boolean; account_count: number; reconciled_count: number; bank_assets: string; overdrafts: string }; supplier_dues?: { amount: string; legacy_count: number }; month: string; as_of: string; source_fingerprint: string; saved: Snapshot | null; recorded_capital: string; accumulated_profit: string; status: string; sources_changed: boolean; warnings: string[]; unassigned_invoice_count: number };
+type BusinessActivity = { revenue: string; service_charge_income: string; operating_expenses: string; payroll_cost: string; payroll_shortfall: string };
+type Report = { preview?: boolean; activity?: BusinessActivity; add_tracked_expense_dues?: boolean; bank_balances?: { available: boolean; account_count: number; reconciled_count: number; bank_assets: string; overdrafts: string }; supplier_dues?: { amount: string; legacy_count: number }; month: string; as_of: string; source_fingerprint: string; saved: Snapshot | null; recorded_capital: string; accumulated_profit: string; status: string; sources_changed: boolean; warnings: string[]; unassigned_invoice_count: number };
 const groups: { id: "assets" | "liabilities" | "equity"; title: string; fields: [Key, string, string][] }[] = [
   { id: "assets", title: "Assets", fields: [["bank", "Bank balances", "Verified closing balances from bank statements. Exclude overdrafts; include them under loans."], ["cash", "Cash in hand", "Cash physically held at month-end."], ["receivables", "Customer receivables", "Unpaid customer balances, including applicable tax."], ["fixed_assets", "Fixed assets — net book value", "Assets after accumulated depreciation."], ["other_assets", "Other assets", "Deposits, prepaid expenses, input tax balances and other recoverable amounts."]] },
   { id: "liabilities", title: "Liabilities", fields: [["loans", "Loans and bank overdrafts", "Outstanding borrowing, including repayable funds received from individuals."], ["payables", "Salary and supplier payables", "Unpaid payroll and supplier costs at month-end."], ["tax_payable", "Taxes and statutory dues", "Outstanding GST, TDS, PF, ESI and other statutory dues."], ["other_liabilities", "Other liabilities / customer advances", "Amounts owed or received before earning the related income."]] },
@@ -36,21 +37,22 @@ export default function BalanceSheet({ onPendingChange }: { onPendingChange?: (s
   const periods = reportingPeriods(year, mode, today);
   const period = periods.find(item => item.month === selectedMonth) ?? periods[periods.length - 1];
   const month = period.month;
-  const reportSource = mode === "Year to date" ? "journal" : source;
+  const preview = mode === "Current month";
+  const reportSource = preview ? "closing" : mode === "Year to date" ? "journal" : source;
   const label = (p: typeof period) => p.prefix + " · " + formatIndianDate(p.start) + " – " + formatIndianDate(p.end);
   const [pending, setPending] = useState<Pending>({ dirty: false, busy: false });
   const canSwitch = () => !pending.busy && (!pending.dirty || window.confirm("Discard unsaved balance sheet changes before switching reports?"));
-  const query = useQuery({ queryKey: ["balance-sheet", month], queryFn: () => apiGet<Report>(`/admin/balance-sheet?month=${month}`), refetchOnWindowFocus: false, refetchOnReconnect: false, enabled: reportSource === "closing" });
+  const query = useQuery({ queryKey: ["balance-sheet", month, preview], queryFn: () => apiGet<Report>(`/admin/balance-sheet?month=${month}${preview ? "&preview=true" : ""}`), refetchOnWindowFocus: false, refetchOnReconnect: false, enabled: reportSource === "closing" });
   const journal = useQuery({ queryKey: ["accounting", "reports", period.end], queryFn: () => apiGet<JournalStatement>(`/admin/accounting/reports?as_of=${period.end}`), enabled: reportSource === "journal" });
   return <section className="space-y-5" data-testid="balance-sheet-panel">
-    <Heading title="Balance Sheet" text="Choose a completed reporting period or view the journal through today." />
+    <Heading title="Balance Sheet" text="Annual opens on the last completed financial year. Choose Current month to see the latest saved invoices, expenses and payroll." />
     <div className="space-y-4 rounded-xl border bg-white p-4 shadow-sm sm:p-5">
       <div role="group" aria-label="Report frequency" className="flex flex-wrap gap-2">
         {reportingModes.map(value => <Button key={value} type="button" aria-pressed={mode === value} variant={mode === value ? "default" : "outline"} disabled={pending.busy}
           onClick={() => { if (mode === value || !canSwitch()) return; setMode(value); setYear(latestFinancialYear(value, today)); setSelectedMonth(""); }}>{value}</Button>)}
       </div>
       <div className="flex flex-wrap items-end gap-4">
-        <Field label="Financial year (April–March)"><select aria-label="Financial year" className="rounded-md border p-2" value={year} disabled={pending.busy}
+        <Field label="Financial year (April–March)"><select aria-label="Financial year" className="rounded-md border p-2" value={year} disabled={pending.busy || preview}
           onChange={e => { if (canSwitch()) { setYear(Number(e.target.value)); setSelectedMonth(""); } }}>
           {Array.from({ length: latestFinancialYear(mode, today) - 1900 + 1 }, (_, index) => latestFinancialYear(mode, today) - index).map(y => <option key={y} value={y}>{y}–{y + 1}</option>)}
         </select></Field>
@@ -58,7 +60,7 @@ export default function BalanceSheet({ onPendingChange }: { onPendingChange?: (s
           onChange={e => { if (canSwitch()) setSelectedMonth(e.target.value); }}>
           {periods.map(p => <option key={p.month} value={p.month}>{label(p)}</option>)}
         </select></Field>
-        <Field label="Report source"><select aria-label="Report source" className="h-10 max-w-full rounded-md border bg-white px-2 text-sm" value={reportSource} disabled={pending.busy || mode === "Year to date"}
+        <Field label="Report source"><select aria-label="Report source" className="h-10 max-w-full rounded-md border bg-white px-2 text-sm" value={reportSource} disabled={pending.busy || preview || mode === "Year to date"}
           onChange={e => { if (canSwitch()) setSource(e.target.value === "journal" ? "journal" : "closing"); }}>
           <option value="closing">Closing balances</option><option value="journal">Posted journal</option>
         </select></Field>
@@ -117,11 +119,15 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
     } catch (error) { setProblem(operationError(error)); }
     finally { setBusy(false); }
   };
+  const activity = report.activity;
   return <div className="space-y-5">
+    {report.preview && <p className="rounded-lg bg-slate-100 p-4 text-sm text-slate-700">
+      This month-end preview uses the records saved so far. Closing balances can be entered once the month ends.
+    </p>}
     {report.sources_changed && <p role="alert" className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900">Invoices, payroll, expenses or capital changed after this balance sheet was saved. Review closing balances against the updated figures before reconciling again.</p>}
     {report.warnings.map(warning => <p key={warning} role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{warning}</p>)}
     <BalanceStatement asOf={report.as_of} busy={busy} refresh={refresh}
-      status={dirty ? "Unsaved draft" : !complete ? "Incomplete closing balances" : report.saved?.reviewed_by ? `${report.status} · Last review by ${report.saved.reviewed_by}` : report.status}
+      status={report.preview ? "Current month preview" : dirty ? "Unsaved draft" : !complete ? "Incomplete closing balances" : report.saved?.reviewed_by ? `${report.status} · Last review by ${report.saved.reviewed_by}` : report.status}
       sections={[
         { id: "assets", label: "Assets", amount: display(assets), children: [
           { id: "cash-receivables", label: "Cash and receivables", children: [lines.bank, lines.cash, lines.receivables] },
@@ -154,7 +160,23 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
     {trackedExpenseDues > 0n && !addExpenseDues && <p className="rounded-xl border bg-white p-4 text-sm text-slate-700">
       Saved unpaid business expenses total {display(trackedExpenseDues)}. This statement uses manual payables. Use Edit closing balances to show tracked supplier bills separately.
     </p>}
-    <details className="rounded-xl border bg-white p-4">
+    {activity && <details open className="rounded-xl border bg-white p-4">
+      <summary className="cursor-pointer font-semibold">Saved figures behind accumulated profit</summary>
+      <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+        {[
+          ["Business income before GST", activity.revenue],
+          ["Service charges included in income", activity.service_charge_income],
+          ["Agency payroll cost", activity.payroll_cost],
+          ["Payroll shortfall included in payroll cost", activity.payroll_shortfall],
+          ["Operating expenses", activity.operating_expenses],
+          ["Accumulated profit / loss", report.accumulated_profit],
+        ].map(([label, value]) => <div key={label} className="flex justify-between gap-3 border-b pb-2">
+          <dt>{label}</dt><dd className="shrink-0 font-semibold tabular-nums">{rupees(value)}</dd>
+        </div>)}
+      </dl>
+      <p className="mt-3 text-xs text-slate-600">Figures cover saved business records through the selected closing month.</p>
+    </details>}
+    {!report.preview && <details className="rounded-xl border bg-white p-4">
       <summary className="cursor-pointer font-semibold">Edit closing balances and review</summary>
       <div className="mt-4 space-y-4">
         {report.bank_balances && <div className="rounded-xl border bg-white p-4 text-sm">
@@ -201,6 +223,6 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
           </fieldset>
         </form>
       </div>
-    </details>
+    </details>}
   </div>;
 }
