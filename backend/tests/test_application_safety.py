@@ -58,6 +58,7 @@ async def test_public_fields_validate_without_writing_bad_records(monkeypatch):
     async def no_email(*args, **kwargs):
         pass
     monkeypatch.setattr(public, "send_notification", no_email)
+    monkeypatch.setattr(public, "send_company_acknowledgement", no_email)
     data = {"full_name": "Applicant", "mobile": "9999999999", "current_location": "Mysore", "skill_category": "Skilled", "consent_to_share": True}
     company = {"company_name": "Factory", "contact_person": "Manager", "mobile": "+91 96063 33542", "email": "manager@example.com", "company_location": "Mysore", "job_role": "Operator", "worker_count": "5"}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://brothersworkforcesolutions.in") as client:
