@@ -1,0 +1,42 @@
+@media print {
+  body:has([data-balance-statement]) :has([data-balance-statement]) > :not(:has([data-balance-statement])):not([data-balance-statement]),
+  body:has([data-balance-statement]) > :not(:has([data-balance-statement])):not([data-balance-statement]),
+  [data-statement-toolbar] {
+    display: none !important;
+  }
+
+  body:has([data-balance-statement]) :has([data-balance-statement]) {
+    display: block !important;
+    overflow: visible !important;
+    max-width: none !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  [data-balance-statement] {
+    width: 100% !important;
+    max-width: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  [data-balance-statement] tr {
+    break-inside: avoid;
+  }
+
+  [data-balance-statement] tfoot {
+    display: table-row-group;
+  }
+
+  [data-balance-statement] th,
+  [data-balance-statement] td {
+    height: auto;
+    padding-block: 0.2rem;
+  }
+
+  [data-balance-statement] tbody button {
+    min-height: 0;
+    padding-block: 0;
+  }
+}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import BalanceStatement, { JournalBalanceStatement, type JournalStatement } from "./BalanceStatement";
 import { latestFinancialYear, reportingModes, reportingPeriods, type ReportingMode } from "@/lib/balancePeriods";
 import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPut } from "@/lib/api";
@@ -32,16 +32,18 @@ export default function BalanceSheet({ onPendingChange }: { onPendingChange?: (s
   const [mode, setMode] = useState<ReportingMode>("Annual");
   const [year, setYear] = useState(() => latestFinancialYear("Annual", today));
   const [selectedMonth, setSelectedMonth] = useState("");
+  const [source, setSource] = useState<"closing" | "journal">("closing");
   const periods = reportingPeriods(year, mode, today);
   const period = periods.find(item => item.month === selectedMonth) ?? periods[periods.length - 1];
   const month = period.month;
   const label = (p: typeof period) => p.prefix + " · " + formatIndianDate(p.start) + " – " + formatIndianDate(p.end);
   const [pending, setPending] = useState<Pending>({ dirty: false, busy: false });
   const canSwitch = () => !pending.busy && (!pending.dirty || window.confirm("Discard unsaved balance sheet changes before switching reports?"));
-  const query = useQuery({ queryKey: ["balance-sheet", month], queryFn: () => apiGet<Report>(`/admin/balance-sheet?month=${month}`), refetchOnWindowFocus: false, refetchOnReconnect: false });
+  const query = useQuery({ queryKey: ["balance-sheet", month], queryFn: () => apiGet<Report>(`/admin/balance-sheet?month=${month}`), refetchOnWindowFocus: false, refetchOnReconnect: false, enabled: source === "closing" });
+  const journal = useQuery({ queryKey: ["accounting", "reports", period.end], queryFn: () => apiGet<JournalStatement>(`/admin/accounting/reports?as_of=${period.end}`), enabled: source === "journal" });
   return <section className="space-y-5" data-testid="balance-sheet-panel">
     <Heading title="Balance Sheet" text="Choose a completed reporting period. Assets, liabilities and equity are shown at its closing date." />
-    <div className="space-y-4 rounded-xl border bg-white p-4">
+    <div className="space-y-4 rounded-xl border bg-white p-4 shadow-sm sm:p-5">
       <div role="group" aria-label="Report frequency" className="flex flex-wrap gap-2">
         {reportingModes.map(value => <Button key={value} type="button" aria-pressed={mode === value} variant={mode === value ? "default" : "outline"} disabled={pending.busy}
           onClick={() => { if (mode === value || !canSwitch()) return; setMode(value); setYear(latestFinancialYear(value, today)); setSelectedMonth(""); }}>{value}</Button>)}
@@ -55,14 +57,27 @@ export default function BalanceSheet({ onPendingChange }: { onPendingChange?: (s
           onChange={e => { if (canSwitch()) setSelectedMonth(e.target.value); }}>
           {periods.map(p => <option key={p.month} value={p.month}>{label(p)}</option>)}
         </select></Field>
+        <Field label="Report source"><select aria-label="Report source" className="h-10 max-w-full rounded-md border bg-white px-2 text-sm" value={source} disabled={pending.busy}
+          onChange={e => { if (canSwitch()) setSource(e.target.value === "journal" ? "journal" : "closing"); }}>
+          <option value="closing">Closing balances</option><option value="journal">Posted journal</option>
+        </select></Field>
+        <dl className="flex gap-5 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
+          <div><dt className="text-xs text-slate-500">From</dt><dd>{formatIndianDate(period.start)}</dd></div>
+          <div><dt className="text-xs text-slate-500">As of</dt><dd>{formatIndianDate(period.end)}</dd></div>
+        </dl>
       </div>
     </div>
+    {source === "closing" ? <>
     <QueryStatus pending={query.isPending} error={query.error} retry={() => { if (!pending.busy && (!pending.dirty || window.confirm("Discard unsaved balances and reload?"))) void query.refetch(); }} />
-    {query.data && !query.isFetching && <Editor key={`${month}:${query.dataUpdatedAt}`} periodLabel={label(period)} report={query.data} onPendingChange={state => { setPending(state); onPendingChange?.(state); }} reload={() => query.refetch()} />}
+    {query.data && !query.isFetching && <Editor key={`${month}:${query.dataUpdatedAt}`} report={query.data} onPendingChange={state => { setPending(state); onPendingChange?.(state); }} reload={() => query.refetch()} />}
     {query.isFetching && query.data && <p role="status">Refreshing source figures…</p>}
+    </> : <>
+      <QueryStatus pending={journal.isPending} error={journal.error} retry={journal.refetch} />
+      {journal.data && <JournalBalanceStatement report={journal.data} refresh={() => { void journal.refetch(); }} busy={journal.isFetching} />}
+    </>}
   </section>;
 }
-function Editor({ periodLabel, report, onPendingChange, reload }: { periodLabel: string; report: Report; onPendingChange: (state: Pending) => void; reload: () => unknown }) {
+function Editor({ report, onPendingChange, reload }: { report: Report; onPendingChange: (state: Pending) => void; reload: () => unknown }) {
   const [balances, setBalances] = useState(() => startBalances(report.saved));
   const [notes, setNotes] = useState(report.saved?.notes ?? "");
   const [reviewed, setReviewed] = useState(false);
@@ -83,7 +98,11 @@ function Editor({ periodLabel, report, onPendingChange, reload }: { periodLabel:
   const equity = recordedCapital + accumulatedProfit + get("opening_capital") + get("opening_retained_earnings") - get("drawings");
   const difference = assets - liabilities - equity;
   const complete = keys.every(isEntered);
-  const totals = { assets, liabilities, equity };
+  const lines = Object.fromEntries(groups.flatMap(group => group.fields.map(([key, label]) => [
+    key, { label: key === "drawings" ? "Less: cumulative owner withdrawals" : label,
+      amount: isEntered(key) ? display(key === "drawings" ? -get(key) : get(key)) : undefined },
+  ]))) as Record<Key, { label: string; amount?: string }>;
+  const refresh = () => { if (!dirty || window.confirm("Discard unsaved balances and reload source figures?")) void reload(); };
   const edit = () => { setDirty(true); setReviewed(false); setProblem(""); };
   const save = async () => {
     if (busy) return;
@@ -95,39 +114,30 @@ function Editor({ periodLabel, report, onPendingChange, reload }: { periodLabel:
     finally { setBusy(false); }
   };
   return <div className="space-y-5">
-    <div className="flex flex-wrap justify-between gap-3 rounded-xl bg-[#0F2444] p-5 text-white"><div><h2 className="text-lg font-semibold">{periodLabel}</h2><p className="mt-1 text-sm text-slate-300">As at {formatIndianDate(report.as_of)} · {dirty ? "Unsaved draft" : report.status}{report.saved?.reviewed_by ? ` · Last review: ${report.saved.reviewed_by}` : ""}</p></div><Button variant="outline" className="bg-transparent text-white hover:bg-white/10 hover:text-white" disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved balances and reload source figures?")) void reload(); }}>Reload source figures</Button></div>
     {report.sources_changed && <p role="alert" className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900">Invoices, payroll, expenses or capital changed after this balance sheet was saved. Review closing balances against the updated figures before reconciling again.</p>}
     {report.warnings.map(warning => <p key={warning} role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{warning}</p>)}
-    <div className="overflow-hidden rounded-xl border bg-white">
-      <Table className="w-full table-fixed">
-        <TableCaption className="caption-top m-0 px-4 py-3 text-left font-medium">
-          Closing balances as at {formatIndianDate(report.as_of)}
-        </TableCaption>
-        <TableHeader className="bg-slate-100">
-          <TableRow>
-            <TableHead scope="col" className="w-[56%] px-4">Balance sheet item</TableHead>
-            <TableHead scope="col" className="px-4 text-right">Amount (INR)</TableHead>
-          </TableRow>
-        </TableHeader>
-        {groups.map(group => <TableBody key={group.id}>
-          <TableRow className="bg-[#0F2444] text-white hover:bg-[#0F2444]">
-            <th scope="rowgroup" colSpan={2} className="px-4 py-2 text-left font-semibold">{group.title}</th>
-          </TableRow>
-          {group.id === "equity" && <>
-            <StatementRow label="Recorded capital contributions" amount={display(recordedCapital)} />
-            <StatementRow label="Accumulated profit / loss" amount={display(accumulatedProfit)} />
-          </>}
-          {group.fields.map(([key, label]) => <StatementRow key={key}
-            label={key === "drawings" ? "Less: cumulative owner withdrawals" : label}
-            amount={isEntered(key) ? display(key === "drawings" ? -get(key) : get(key)) : undefined} />)}
-          <StatementRow label={`Total ${group.title.toLowerCase()}`} amount={display(totals[group.id])} total />
-        </TableBody>)}
-        <TableFooter>
-          <StatementRow label="Total liabilities and owner’s equity" amount={display(liabilities + equity)} total />
-          <StatementRow label="Difference (assets less liabilities and equity)" amount={complete ? display(difference) : undefined} total />
-        </TableFooter>
-      </Table>
-    </div>
+    <BalanceStatement asOf={report.as_of} busy={busy} refresh={refresh}
+      status={dirty ? "Unsaved draft" : !complete ? "Incomplete closing balances" : report.saved?.reviewed_by ? `${report.status} · Last review by ${report.saved.reviewed_by}` : report.status}
+      sections={[
+        { id: "assets", label: "Assets", amount: display(assets), children: [
+          { id: "cash-receivables", label: "Cash and receivables", children: [lines.bank, lines.cash, lines.receivables] },
+          lines.fixed_assets, lines.other_assets, { label: "Total assets", amount: display(assets), total: true },
+        ] },
+        { id: "liabilities", label: "Liabilities", amount: display(liabilities), children: [
+          lines.loans, { id: "operating-dues", label: "Operating and statutory balances", children: [lines.payables, lines.tax_payable, lines.other_liabilities] },
+          { label: "Total liabilities", amount: display(liabilities), total: true },
+        ] },
+        { id: "equity", label: "Owner’s equity", amount: display(equity), children: [
+          { label: "Recorded capital contributions", amount: display(recordedCapital) },
+          { label: "Accumulated profit / loss", amount: display(accumulatedProfit) },
+          lines.opening_capital, lines.opening_retained_earnings, lines.drawings,
+          { label: "Total owner’s equity", amount: display(equity), total: true },
+        ] },
+      ]}
+      totals={[
+        { label: "Total liabilities and owner’s equity", amount: display(liabilities + equity), total: true },
+        { label: "Difference (assets less liabilities and equity)", amount: complete ? display(difference) : undefined, total: true },
+      ]} />
     <div className={`rounded-xl border p-4 text-sm ${complete && difference === 0n ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
       {!complete ? "Closing balances are incomplete. Totals reflect entered and recorded amounts. Enter zero for a balance that does not apply."
         : difference !== 0n ? "Review the difference between total assets and total liabilities plus equity."
@@ -177,15 +187,4 @@ function Editor({ periodLabel, report, onPendingChange, reload }: { periodLabel:
       </div>
     </details>
   </div>;
-}
-
-function StatementRow({ label, amount, total = false }: { label: string; amount?: string; total?: boolean }) {
-  return (
-    <TableRow className={total ? "border-t bg-slate-100 font-semibold" : undefined}>
-      <th scope="row" className={`px-4 py-2 text-left ${total ? "font-semibold" : "font-normal"}`}>{label}</th>
-      <TableCell className="whitespace-normal break-words px-4 text-right tabular-nums">
-        {amount ?? <span className="text-slate-500">—<span className="sr-only"> Unavailable</span></span>}
-      </TableCell>
-    </TableRow>
-  );
 }

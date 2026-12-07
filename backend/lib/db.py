@@ -32,6 +32,7 @@ INDEXES: dict[str, list[IndexModel]] = {
     "bank_links": [IndexModel([("id", 1)], unique=True), IndexModel([("source_ref", 1)], unique=True), IndexModel([("statement_id", 1)], unique=True, partialFilterExpression={"statement_id": {"$type": "string"}})],
     "bank_periods": [IndexModel([("id", 1)], unique=True), IndexModel([("account_id", 1), ("month", 1)], unique=True)],
     "balance_sheets": [IndexModel([("id", 1)], unique=True), IndexModel([("month", 1)], unique=True)],
+    "accounting_vouchers": [IndexModel([("id", 1)], unique=True), IndexModel([("entry_date", 1), ("created_at", 1), ("id", 1)]), IndexModel([("lines.account_code", 1), ("entry_date", 1)])],
     "capital_contributions": [IndexModel([("id", 1)], unique=True), IndexModel([("month", 1), ("deposit_date", -1)])],
     "public_rate_limits": [IndexModel([("expires_at", 1)], expireAfterSeconds=0)],
     "attendance": [IndexModel([("id", 1)], unique=True), IndexModel([("company_id", 1), ("attendance_date", 1)]), IndexModel([("status", 1), ("attendance_date", 1)])],
