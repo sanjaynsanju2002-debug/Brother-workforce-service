@@ -19,7 +19,7 @@ const amountFor = (label: string) => Array.from(document.querySelectorAll("table
 const labels = ["Bank balances", "Cash in hand", "Customer receivables", "Fixed assets — net book value", "Other assets", "Loans and bank overdrafts", "Salary and supplier payables", "Taxes and statutory dues", "Other liabilities / customer advances", "Capital not already in the register", "Profit / loss before saved business records", "Cumulative owner withdrawals"];
 const keys = ["bank", "cash", "receivables", "fixed_assets", "other_assets", "loans", "payables", "tax_payable", "other_liabilities", "opening_capital", "opening_retained_earnings", "drawings"];
 
-it("keeps missing balances blank, reconciles exact paise and explicitly saves the reviewed source revision", async () => {
+it("explains missing balances, reconciles exact paise and explicitly saves the reviewed source revision", async () => {
   let saved: unknown = null; let write: Record<string, unknown> | undefined;
   const query = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -33,7 +33,11 @@ it("keeps missing balances blank, reconciles exact paise and explicitly saves th
     await waitFor(() => expect(document.querySelector('[aria-label="Bank balances"]')).toBeTruthy());
     expect((document.querySelector('[aria-label="Bank balances"]') as HTMLInputElement).value).toBe("");
     expect(document.body.textContent).toContain("Closing balances are incomplete");
-    expect(amountFor("Bank balances")).toContain("Unavailable");
+    expect(amountFor("Bank balances")).toBe("Enter balance");
+    const taxInput = document.querySelector<HTMLInputElement>('[aria-label="Taxes and statutory dues"]')!;
+    act(() => document.querySelector<HTMLButtonElement>('[aria-label="enter taxes and statutory dues"]')!.click());
+    expect(taxInput.closest("details")?.open).toBe(true);
+    expect(document.activeElement).toBe(taxInput);
     expect(amountFor("Recorded capital contributions")).toBe("₹1,000.00");
     expect(amountFor("Accumulated profit / loss")).toBe("₹80.01");
     const review = () => document.querySelector<HTMLInputElement>('[aria-label="Mark balance sheet reviewed"]')!;
@@ -96,7 +100,7 @@ it("opens as an annual statement, collapses account groups and uses the selected
     const month = params.get("month")!;
     return Response.json({ month, as_of: month + "-28", source_fingerprint: "a".repeat(64), saved: null,
       recorded_capital: "0.00", accumulated_profit: "0.00", status: "Draft", warnings: [],
-      unassigned_invoice_count: 0, sources_changed: false });
+      unassigned_invoice_count: 0, sources_changed: false, preview: params.has("preview") });
   }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   document.body.innerHTML = "<div id='root'></div>";
@@ -104,7 +108,7 @@ it("opens as an annual statement, collapses account groups and uses the selected
   const button = (name: string) => Array.from(document.querySelectorAll("button")).find(b => b.textContent === name)!;
   try {
     act(() => root.render(<QueryClientProvider client={client}><BalanceSheet /></QueryClientProvider>));
-    await waitFor(() => expect(amountFor("Bank balances")).toContain("Unavailable"));
+    await waitFor(() => expect(amountFor("Bank balances")).toBe("Enter balance"));
     expect(button("Annual").getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector("[data-balance-statement] header")?.textContent).toContain("Brothers Workforce Solutions");
     const cashGroup = button("Cash and receivables");
@@ -113,7 +117,7 @@ it("opens as an annual statement, collapses account groups and uses the selected
     expect(amountFor("Bank balances")).toBeUndefined();
     expect(amountFor("Total assets")).toBe("₹0.00");
     act(() => cashGroup.click());
-    expect(amountFor("Bank balances")).toContain("Unavailable");
+    expect(amountFor("Bank balances")).toBe("Enter balance");
     const source = document.querySelector<HTMLSelectElement>('select[aria-label="Report source"]')!;
     act(() => { source.value = "journal"; source.dispatchEvent(new Event("change", { bubbles: true })); });
     await waitFor(() => expect(amountFor("Business bank")).toBe("₹1,500.00"));
@@ -122,5 +126,9 @@ it("opens as an annual statement, collapses account groups and uses the selected
     act(() => button("Year to date").click());
     await waitFor(() => expect(requests.at(-1)).toBe(`/api/admin/accounting/reports?as_of=${indiaToday()}`));
     expect(button("Year to date").getAttribute("aria-pressed")).toBe("true");
+    act(() => button("See this month’s figures").click());
+    await waitFor(() => expect(amountFor("Bank balances")).toBe("Needs month-end entry"));
+    expect(requests.at(-1)).toBe(`/api/admin/balance-sheet?month=${indiaToday().slice(0, 7)}&preview=true`);
+    expect(button("See this month’s figures").getAttribute("aria-pressed")).toBe("true");
   } finally { act(() => root.unmount()); client.clear(); }
 });

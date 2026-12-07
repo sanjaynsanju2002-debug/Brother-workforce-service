@@ -1,8 +1,8 @@
 """Pydantic v2 models for Brothers Workforce Solutions. Mirror these in frontend/src/types.ts."""
 
 import uuid
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import date, datetime, timezone
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -78,6 +78,18 @@ class CompanyRequest(CompanyRequestCreate):
     id: str = Field(default_factory=_uid)
     status: str = "Pending"
     created_at: datetime = Field(default_factory=_now)
+
+
+AcknowledgementStatus = Literal["queued", "sent", "failed", "skipped"]
+
+
+class AdminCompanyRequest(CompanyRequest):
+    follow_up_on: date | None = None
+    acknowledgement_status: AcknowledgementStatus | None = None
+
+
+class EnquiryFollowUpUpdate(BaseModel):
+    follow_up_on: date | None
 
 
 # ---------- Job listings ----------

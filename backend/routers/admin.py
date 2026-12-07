@@ -12,18 +12,21 @@ from bson.binary import Binary
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, Response
 from fastapi.responses import StreamingResponse
 
 from lib.auth import require_owner, set_pin, uses_setup_pin, require_admin
 from lib.db import db
+from lib.enquiries import due_enquiries
 from lib.ledger import today
 from lib.notify import email_configured
 from models.bws import (
     ActiveUpdate,
     AdminStats,
-    CompanyRequest,
+    AdminCompanyRequest,
+    EnquiryFollowUpUpdate,
     Job,
     JobCreate,
     JobApplicationCount,
@@ -470,27 +473,52 @@ async def delete_talent(worker_id: str) -> Ok:
     return Ok(ok=True)
 
 
-@router.get("/company-requests", response_model=list[CompanyRequest] | dict)
-async def list_requests(page: int | None = Query(None, ge=1), q: str = Query("", max_length=150)):
+@router.get("/company-requests", response_model=list[AdminCompanyRequest] | dict)
+async def list_requests(
+    page: int | None = Query(None, ge=1),
+    q: str = Query("", max_length=150),
+    view: Literal["all", "pending", "follow-ups"] = "all",
+):
     term = q.strip()
     fields = ("company_name", "contact_person", "mobile", "reference", "id", "work_location", "job_role")
     filters = {"$or": [{field: {"$regex": re.escape(term), "$options": "i"}} for field in fields]} if term else {}
-    cursor = db.company_requests.find(filters).sort([("created_at", -1), ("id", 1)])
+    if view == "pending":
+        filters["status"] = "Pending"
+    elif view == "follow-ups":
+        filters.update(due_enquiries(today()))
+    order = [("follow_up_on", 1)] if view == "follow-ups" else []
+    cursor = db.company_requests.find(filters).sort([*order, ("created_at", -1), ("id", 1)])
     if page is None:
-        return [CompanyRequest(**d) for d in await cursor.to_list(500)]
+        return [AdminCompanyRequest(**d) for d in await cursor.to_list(500)]
     docs = await cursor.skip((page - 1) * 50).limit(50).to_list(50)
-    return {"items": [CompanyRequest(**d) for d in docs], "total": await db.company_requests.count_documents(filters), "page": page, "page_size": 50}
+    return {"items": [AdminCompanyRequest(**d) for d in docs], "total": await db.company_requests.count_documents(filters), "page": page, "page_size": 50}
 
 
-@router.patch("/company-requests/{req_id}", response_model=CompanyRequest)
-async def update_request(req_id: str, payload: StatusUpdate) -> CompanyRequest:
-    doc = await db.company_requests.find_one_and_update(
-        {"id": req_id}, {"$set": {"status": payload.status}}, return_document=True
-    )
+@router.patch("/company-requests/{req_id}", response_model=AdminCompanyRequest)
+async def update_request(req_id: str, payload: StatusUpdate) -> AdminCompanyRequest:
+    changes = {"status": payload.status}
+    if payload.status == "Closed":
+        changes["follow_up_on"] = None
+    doc = await db.company_requests.find_one_and_update({"id": req_id}, {"$set": changes}, return_document=True)
     if not doc:
-        raise HTTPException(status_code=404, detail="Not found")
-    doc.pop("_id", None)
-    return CompanyRequest(**doc)
+        raise HTTPException(404, "Not found")
+    return AdminCompanyRequest(**doc)
+
+
+@router.patch("/company-requests/{req_id}/follow-up", response_model=AdminCompanyRequest)
+async def update_enquiry_follow_up(req_id: str, payload: EnquiryFollowUpUpdate) -> AdminCompanyRequest:
+    filters = {"id": req_id}
+    if payload.follow_up_on is not None:
+        filters["status"] = {"$ne": "Closed"}
+    doc = await db.company_requests.find_one_and_update(
+        filters, {"$set": {"follow_up_on": payload.follow_up_on.isoformat() if payload.follow_up_on else None}},
+        return_document=True,
+    )
+    if doc:
+        return AdminCompanyRequest(**doc)
+    if await db.company_requests.find_one({"id": req_id}, {"_id": 1}):
+        raise HTTPException(409, "Reopen this enquiry before setting a follow-up.")
+    raise HTTPException(404, "Not found")
 
 
 @router.delete("/company-requests/{req_id}", response_model=Ok)

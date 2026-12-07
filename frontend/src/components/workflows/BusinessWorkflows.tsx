@@ -14,7 +14,7 @@ import type { InvoiceBillingMode } from "@/lib/invoice";
 
 const ROOT = "/admin/workflows";
 type Pending = { dirty: boolean; busy: boolean };
-type Navigation = { onNavigate: (tab: string) => void; onPendingChange?: (state: Pending) => void };
+type Navigation = { onNavigate: (tab: string, action?: string) => void; onPendingChange?: (state: Pending) => void };
 const box = "rounded-xl border border-slate-200 bg-white p-4 sm:p-5";
 export function usePending(dirty: boolean, busy: boolean, listener?: (state: Pending) => void) {
   const ref = useRef(listener); ref.current = listener;
@@ -29,6 +29,13 @@ export function usePending(dirty: boolean, busy: boolean, listener?: (state: Pen
 type Task = { id: string; title: string; due_date: string; responsible: string; notes: string; status: "Open" | "Done"; revision: number | null };
 type DailyData = { date: string; generated: { id: string; title: string; detail: string; date: string; tab: string }[]; tasks: Task[] };
 const blankTask = (): Task => ({ id: crypto.randomUUID(), title: "", due_date: indiaToday(), responsible: "Owner", notes: "", status: "Open", revision: null });
+const morningActions: Record<string, string> = {
+  "new-applications": "Open new applications",
+  "pending-enquiries": "Open pending enquiries",
+  "enquiry-callbacks": "Open due follow-ups",
+  attendance: "Open attendance",
+};
+
 export function DailyWork({ onNavigate, onPendingChange }: Navigation) {
   const qc = useQueryClient();
   const [form, setForm] = useState(blankTask);
@@ -44,7 +51,7 @@ export function DailyWork({ onNavigate, onPendingChange }: Navigation) {
     <Heading title="Today’s work" text="Review live business actions and keep your own follow-up list. Opening an action does not change its source record."><Button variant="outline" onClick={() => void query.refetch()}>Refresh actions</Button></Heading>
     <QueryStatus pending={query.isPending} error={query.error} retry={() => query.refetch()} />
     {query.data && !query.isError && <div className="grid gap-3 md:grid-cols-2" aria-label="Live business actions">
-      {query.data.generated.map(item => <article key={item.id} className={box}><div className="flex items-start gap-3"><ClipboardList className="mt-1 size-5 shrink-0 text-orange-700" aria-hidden="true" /><div className="min-w-0"><h2 className="font-semibold">{item.title}</h2><p className="mt-1 text-sm text-slate-600">{item.detail}</p><p className="mt-1 text-sm text-slate-500">Due / event date: {item.date}</p><Button variant="outline" className="mt-3" onClick={() => onNavigate(item.tab)}>Open {item.detail === "Client payment" ? "invoice" : "related records"}</Button></div></div></article>)}
+      {query.data.generated.map(item => <article key={item.id} className={box}><div className="flex items-start gap-3"><ClipboardList className="mt-1 size-5 shrink-0 text-orange-700" aria-hidden="true" /><div className="min-w-0"><h2 className="font-semibold">{item.title}</h2><p className="mt-1 text-sm text-slate-600">{item.detail}</p>{!morningActions[item.id] && <p className="mt-1 text-sm text-slate-500">Due / event date: {item.date}</p>}<Button variant="outline" className="mt-3" onClick={() => onNavigate(item.tab, item.id)}>{morningActions[item.id] ?? (item.detail === "Client payment" ? "Open invoice" : "Open related records")}</Button></div></div></article>)}
       {!query.data.generated.length && <p className={box}>No live actions are flagged. You can still add a follow-up below.</p>}
     </div>}
     <form className={`${box} space-y-4`} onSubmit={event => { event.preventDefault(); save.mutate(form); }}><h2 className="text-lg font-semibold">{form.revision ? "Edit follow-up" : "Add a follow-up"}</h2>
@@ -83,7 +90,10 @@ export function MonthlyReview({ onNavigate, onPendingChange }: Navigation) {
       {query.data.steps.map(step => <article key={step.id} className={`${box} space-y-3`}><div className="flex flex-wrap items-start justify-between gap-3"><h2 className="text-lg font-semibold">{step.title}</h2><span className={`rounded-full px-3 py-1 text-sm ${step.reviewed ? "bg-green-50 text-green-900" : "bg-orange-50 text-orange-900"}`}>{step.reviewed ? "Reviewed" : step.record ? "Records changed · review again" : "Needs review"}</span></div><p className="text-sm leading-relaxed text-slate-600">{step.detail}</p>
         {step.record && <p className="text-sm text-slate-500">Previous review by {step.record.reviewed_by}: {step.record.notes}</p>}
         <Field label="Review findings / unresolved items"><Textarea aria-label={`${step.title} notes`} maxLength={1000} disabled={save.isPending} value={notes[step.id] ?? ""} onChange={e => setNotes(old => ({ ...old, [step.id]: e.target.value }))} placeholder="Record what you checked and any outstanding differences." /></Field>
-        <div className="flex flex-wrap gap-3"><Button variant="outline" onClick={() => onNavigate(step.tab)}>Open related records</Button><Button disabled={save.isPending || query.isFetching || (notes[step.id]?.trim().length ?? 0) < 5} onClick={() => save.mutate(step)}>Confirm reviewed</Button></div>
+        <div className="flex flex-wrap gap-3">{step.id === "reports" ? <>
+          <Button variant="outline" onClick={() => onNavigate("profit-loss")}>Open Profit &amp; Loss</Button>
+          <Button variant="outline" onClick={() => onNavigate("balance-sheet")}>Open Balance Sheet</Button>
+        </> : <Button variant="outline" onClick={() => onNavigate(step.tab)}>Open related records</Button>}<Button disabled={save.isPending || query.isFetching || (notes[step.id]?.trim().length ?? 0) < 5} onClick={() => save.mutate(step)}>Confirm reviewed</Button></div>
       </article>)}
     </>}
   </section>;

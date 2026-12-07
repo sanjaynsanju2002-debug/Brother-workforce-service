@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 from lib.auth import require_owner
 from lib.db import db
+from lib.enquiries import due_enquiries
 from lib.invoices import InvoiceInput, InvoiceLine, InvoiceProfile, calculate_invoice
 from lib.ledger import amount, money, received, salary_paid, today
 from lib.months import MONTH_PATTERN, month_label
@@ -49,12 +50,19 @@ async def save_task(task_id: UUID, payload: WorkTaskInput, request: Request):
 @router.get("/daily")
 async def daily():
     o = await operations.overview()
+    new_applications = await db.workers.count_documents({"source": {"$ne": "Talent Bank"}, "status": "New"})
+    pending_enquiries = await db.company_requests.count_documents({"status": "Pending"})
+    callbacks = await db.company_requests.count_documents(due_enquiries(o["date"]))
     generated = []
-    for name, count, title, tab in (("attendance", o["unmarked"] + o["draft_sheets"], "Review today’s attendance", "attendance"),
+    for name, count, title, tab in (("new-applications", new_applications, "New worker applications", "workers"),
+        ("pending-enquiries", pending_enquiries, "Pending company enquiries", "requests"),
+        ("enquiry-callbacks", callbacks, "Company follow-ups due or overdue", "requests"),
+        ("attendance", o["unmarked"] + o["draft_sheets"], "Review today’s attendance", "attendance"),
         ("staffing", o["shortages"], "Fill open workforce requirements", "requirements"),
         ("documents", o["missing_documents"], "Follow up missing documents", "documents")):
         if count:
-            generated.append({"id": name, "title": title, "detail": f"{count} items need attention", "date": o["date"], "tab": tab})
+            detail = "1 item needs attention" if count == 1 else f"{count} items need attention"
+            generated.append({"id": name, "title": title, "detail": detail, "date": o["date"], "tab": tab})
     if amount(o["salary_balance"]) > 0:
         generated.append({"id": "salary", "title": "Review salary balances", "detail": f'{o["salary_balance"]} INR unpaid in this month’s saved registers', "date": o["date"], "tab": "salary-payments"})
     pending_requests = await db.employee_requests.count_documents({"status": "Pending"})

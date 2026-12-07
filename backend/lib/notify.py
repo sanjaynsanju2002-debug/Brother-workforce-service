@@ -12,6 +12,8 @@ from email.utils import parseaddr
 from html import escape
 from typing import Any
 
+from models.bws import AcknowledgementStatus
+
 logger = logging.getLogger(__name__)
 
 
@@ -85,11 +87,11 @@ async def send_notification(subject: str, html: str) -> None:
         logger.error("notification email failed (%s): %s", subject, exc)
 
 
-async def send_company_acknowledgement(recipient: str, contact_name: str, reference: str) -> None:
+async def send_company_acknowledgement(recipient: str, contact_name: str, reference: str) -> AcknowledgementStatus:
     """Acknowledge a newly saved workforce enquiry using the configured sender."""
     if not email_configured():
         logger.warning("Workforce enquiry acknowledgement skipped for %s: email is not configured", reference)
-        return
+        return "skipped"
     try:
         from lib.settings import get_email_settings
 
@@ -97,7 +99,7 @@ async def send_company_acknowledgement(recipient: str, contact_name: str, refere
         domain = parseaddr(sender)[1].rpartition("@")[2].lower()
         if domain == "resend.dev":
             logger.warning("Workforce enquiry acknowledgement skipped for %s: configure a verified sender domain", reference)
-            return
+            return "skipped"
 
         html = (
             f"<p>Hello {escape(contact_name)},</p>"
@@ -108,6 +110,11 @@ async def send_company_acknowledgement(recipient: str, contact_name: str, refere
             "<p>Kind regards,<br>Brothers Workforce Solutions</p>"
         )
         email_id = await send_email("We received your workforce enquiry | Brothers Workforce Solutions", html, sender, [recipient])
+        if not email_id:
+            logger.warning("No send confirmation for workforce enquiry %s", reference)
+            return "failed"
         logger.info("Workforce enquiry acknowledgement sent for %s: %s", reference, email_id)
+        return "sent"
     except Exception as exc:
         logger.error("Workforce enquiry acknowledgement failed for %s (%s)", reference, type(exc).__name__)
+        return "failed"

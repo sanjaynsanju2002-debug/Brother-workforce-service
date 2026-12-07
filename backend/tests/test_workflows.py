@@ -5,7 +5,8 @@ import pytest
 from pypdf import PdfReader
 from tests.test_operations import store, session, login, company, person, bill
 from tests.test_invoices import payload as invoice_payload
-from routers import workflows
+from models.bws import CompanyRequest
+from routers import admin, operations, workflows
 ROOT = "/api/admin/workflows"
 
 @pytest.fixture
@@ -38,6 +39,45 @@ async def test_task_complete_reopen_and_conflict_do_not_write_finance(workflow_s
         daily = await c.get(ROOT + "/daily"); assert daily.status_code == 200, daily.text
         assert daily.json()["tasks"][0]["id"] == r.json()["id"]
         assert not workflow_store.invoices.records and not workflow_store.payroll.records
+
+@pytest.mark.asyncio
+async def test_daily_queue_links_new_and_due_records_and_closing_clears_callback(workflow_store, monkeypatch):
+    day = "2026-12-02"
+    monkeypatch.setattr(operations, "today", lambda: day)
+    monkeypatch.setattr(admin, "today", lambda: day)
+    base = {"company_name": "Example Company", "contact_person": "Manager", "mobile": "9876543210",
+            "company_location": "Mysore", "job_role": "Operator", "worker_count": "2"}
+    for enquiry_id, status, due in (("due", "In Progress", day), ("late", "Quote Sent", "2026-12-01"),
+                                    ("future", "Pending", "2026-12-03"), ("legacy", "Pending", None),
+                                    ("closed", "Closed", day)):
+        enquiry = CompanyRequest(**base, id=enquiry_id, status=status).model_dump()
+        if due is not None:
+            enquiry["follow_up_on"] = due
+        workflow_store.company_requests.records.append(enquiry)
+    workflow_store.workers.records[:] = [{"status": "New", "source": "Website Application"},
+                                         {"status": "New", "source": "Talent Bank"}]
+    async with session() as c:
+        path = "/api/admin/company-requests"
+        assert (await c.patch(path + "/legacy/follow-up", json={"follow_up_on": day})).status_code == 401
+        await login(c)
+        daily = await c.get(ROOT + "/daily")
+        assert daily.status_code == 200, daily.text
+        items = {item["id"]: item for item in daily.json()["generated"]}
+        assert items["new-applications"]["detail"] == "1 item needs attention"
+        assert items["pending-enquiries"]["detail"] == "2 items need attention"
+        assert items["enquiry-callbacks"]["tab"] == "requests"
+        due = await c.get(path, params={"page": 1, "view": "follow-ups"})
+        assert [item["id"] for item in due.json()["items"]] == ["late", "due"]
+        assert (await c.patch(path + "/legacy/follow-up", json={"follow_up_on": "2026-02-30"})).status_code == 422
+        added = await c.patch(path + "/legacy/follow-up", json={"follow_up_on": day})
+        assert added.status_code == 200 and added.json()["follow_up_on"] == day
+        cleared = await c.patch(path + "/legacy/follow-up", json={"follow_up_on": None})
+        assert cleared.status_code == 200 and cleared.json()["follow_up_on"] is None
+        closed = await c.patch(path + "/due", json={"status": "Closed"})
+        assert closed.status_code == 200 and closed.json()["follow_up_on"] is None
+        assert (await c.patch(path + "/due/follow-up", json={"follow_up_on": day})).status_code == 409
+        assert (await c.get(path, params={"page": 1, "view": "follow-ups"})).json()["total"] == 1
+
 
 @pytest.mark.asyncio
 async def test_month_review_invalidates_after_source_change(workflow_store):

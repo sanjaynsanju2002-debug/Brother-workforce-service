@@ -5,7 +5,7 @@ import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, Tabl
 import { formatIndianDate } from "@/lib/calendarDate";
 import "./balance-statement.css";
 
-export type StatementLine = { label: string; amount?: string; total?: boolean; testId?: string };
+export type StatementLine = { label: string; amount?: string; total?: boolean; testId?: string; missing?: string; onEnter?: () => void };
 type StatementGroup = { id: string; label: string; amount?: string; children: LineOrGroup[] };
 type LineOrGroup = StatementLine | StatementGroup;
 
@@ -24,9 +24,13 @@ const isGroup = (node: LineOrGroup): node is StatementGroup => "children" in nod
 const groupIDs = (nodes: LineOrGroup[]): string[] => nodes.flatMap(node => isGroup(node) ? [node.id, ...groupIDs(node.children)] : []);
 const headingPadding = ["pl-3 sm:pl-4", "pl-6 sm:pl-8", "pl-9 sm:pl-12", "pl-12 sm:pl-16"];
 
-function Amount({ value, testId }: { value?: string; testId?: string }) {
+function Amount({ value, testId, missing, onEnter, label }: {
+  value?: string; testId?: string; missing?: string; onEnter?: () => void; label?: string;
+}) {
   return <TableCell data-testid={testId} className="whitespace-normal break-words py-1.5 pr-3 text-right tabular-nums sm:pr-4">
-    {value ?? <span className="text-slate-500">—<span className="sr-only"> Unavailable</span></span>}
+    {value ?? (onEnter ? <Button type="button" variant="link" size="sm" className="h-auto whitespace-normal px-0 text-right"
+      onClick={onEnter} aria-label={`Enter ${label}`.toLowerCase()}>{missing}</Button>
+      : <span className="text-xs text-slate-500">{missing ?? "No journal figures"}</span>)}
   </TableCell>;
 }
 
@@ -46,7 +50,7 @@ export default function BalanceStatement({ asOf, title = "Balance Sheet", period
     if (!isGroup(node)) {
       return <TableRow key={node.label} className={node.total ? "border-t border-slate-300 bg-slate-50 font-semibold" : "border-slate-100"}>
         <TableHead scope="row" className={`h-auto whitespace-normal py-1.5 text-inherit ${padding} ${node.total ? "font-semibold" : "font-normal"}`}>{node.label}</TableHead>
-        <Amount value={node.amount} testId={node.testId} />
+        <Amount value={node.amount} testId={node.testId} missing={node.missing} onEnter={node.onEnter} label={node.label} />
       </TableRow>;
     }
     const open = !collapsed.has(node.id);

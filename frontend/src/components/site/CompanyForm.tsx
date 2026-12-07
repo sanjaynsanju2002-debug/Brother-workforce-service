@@ -176,7 +176,7 @@ export default function CompanyForm() {
         />
       </Field>
       <details className="sm:col-span-2 rounded-lg border border-slate-200 bg-white p-4">
-        <summary className="cursor-pointer font-semibold text-[#0F2444]">Add optional details</summary>
+        <summary className="cursor-pointer font-semibold text-[#0F2444]">Add optional details, including shift and joining date</summary>
         <p className="mt-2 text-sm text-slate-500">You can also discuss these with our team after we receive your request.</p>
         <div className="mt-4 grid gap-5 sm:grid-cols-2">
           <Field label="Company office location">

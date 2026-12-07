@@ -54,6 +54,11 @@ export interface CompanyRequest extends Omit<CompanyRequestCreate, "email"> {
   created_at: string;
 }
 
+export interface AdminCompanyRequest extends CompanyRequest {
+  follow_up_on?: string | null;
+  acknowledgement_status?: "queued" | "sent" | "failed" | "skipped" | null;
+}
+
 export interface JobCreate {
   title_kn?: string | null;
   location_kn?: string | null;

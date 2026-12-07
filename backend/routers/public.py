@@ -271,6 +271,14 @@ class CompanySubmission(CompanyRequestCreate):
     request_id: UUID | None = None
 
 
+async def record_company_acknowledgement(req_id: str, recipient: str, contact_name: str, reference: str) -> None:
+    status = await send_company_acknowledgement(recipient, contact_name, reference)
+    try:
+        await db.company_requests.update_one({"id": req_id}, {"$set": {"acknowledgement_status": status}})
+    except Exception:
+        logger.exception("Could not save acknowledgement status for %s", reference)
+
+
 @router.post("/company-requests", response_model=CompanyRequest)
 async def create_company_request(
     payload: CompanySubmission, background: BackgroundTasks, request: Request
@@ -289,7 +297,7 @@ async def create_company_request(
     reference = "BWS-ENQ-" + req.id.replace("-", "").upper()[:12]
     req.reference = reference
     try:
-        await db.company_requests.insert_one({"_id": req.id, **req.model_dump(), "submission_hash": fingerprint})
+        await db.company_requests.insert_one({"_id": req.id, **req.model_dump(), "submission_hash": fingerprint, "acknowledgement_status": "queued"})
     except DuplicateKeyError:
         existing = await db.company_requests.find_one({"id": req.id})
         if not existing or existing.get("submission_hash") != fingerprint:
@@ -318,7 +326,7 @@ async def create_company_request(
             ],
         ),
     )
-    background.add_task(send_company_acknowledgement, payload.email, req.contact_person, reference)
+    background.add_task(record_company_acknowledgement, req.id, payload.email, req.contact_person, reference)
     return req
 
 
