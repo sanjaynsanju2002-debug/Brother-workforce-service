@@ -776,6 +776,7 @@ function Dashboard({
                         <TableCell>
                           {r.contact_person}
                           <span className="block text-xs text-slate-500">{r.mobile}</span>
+                          {r.email && <span className="block break-all text-xs text-slate-500">{r.email}</span>}
                         </TableCell>
                         <TableCell>{r.job_role}</TableCell>
                         <TableCell>{r.worker_count}</TableCell>

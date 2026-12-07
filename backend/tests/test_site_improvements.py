@@ -176,7 +176,7 @@ async def test_legacy_reconciliation_matches_name_and_phone_and_is_repeatable(bu
 @pytest.mark.asyncio
 async def test_employer_request_receipt_retry_and_payload_conflict(business):
     async with session() as client:
-        data = {"request_id": str(uuid4()), "company_name": "Example Factory", "contact_person": "Example Contact", "mobile": "9876543210", "company_location": "Mysore", "job_role": "Assembler", "worker_count": "5"}
+        data = {"request_id": str(uuid4()), "company_name": "Example Factory", "contact_person": "Example Contact", "mobile": "9876543210", "email": "contact@example.com", "company_location": "Mysore", "job_role": "Assembler", "worker_count": "5"}
         first = await client.post("/api/company-requests", json=data)
         assert first.status_code == 200, first.text
         assert first.json()["reference"].startswith("BWS-ENQ-")

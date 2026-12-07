@@ -59,12 +59,19 @@ async def test_public_fields_validate_without_writing_bad_records(monkeypatch):
         pass
     monkeypatch.setattr(public, "send_notification", no_email)
     data = {"full_name": "Applicant", "mobile": "9999999999", "current_location": "Mysore", "skill_category": "Skilled", "consent_to_share": True}
-    company = {"company_name": "Factory", "contact_person": "Manager", "mobile": "+91 96063 33542", "company_location": "Mysore", "job_role": "Operator", "worker_count": "5"}
+    company = {"company_name": "Factory", "contact_person": "Manager", "mobile": "+91 96063 33542", "email": "manager@example.com", "company_location": "Mysore", "job_role": "Operator", "worker_count": "5"}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://brothersworkforcesolutions.in") as client:
         for change in ({"mobile": "123"}, {"full_name": " "}, {"current_location": " "}, {"skill_category": "Invalid"}):
             assert (await client.post("/api/workers", json={**data, **change})).status_code == 422
         assert not fake.workers.records
-        for change in ({"mobile": "123"}, {"company_name": " "}, {"worker_count": "0"}, {"worker_count": "1.5"}):
+        original_enquiries = len(fake.company_requests.records)
+        for field in ("mobile", "email"):
+            incomplete = {key: value for key, value in company.items() if key != field}
+            assert (await client.post("/api/company-requests", json=incomplete)).status_code == 422
+        for change in ({"mobile": "123"}, {"mobile": ""}, {"email": ""}, {"email": "invalid"},
+                       {"company_name": " "}, {"worker_count": "0"}, {"worker_count": "1.5"}):
             assert (await client.post("/api/company-requests", json={**company, **change})).status_code == 422
+        assert len(fake.company_requests.records) == original_enquiries
         created = await client.post("/api/company-requests", json=company)
         assert created.status_code == 200 and created.json()["mobile"] == "9606333542"
+        assert created.json()["email"] == "manager@example.com"
