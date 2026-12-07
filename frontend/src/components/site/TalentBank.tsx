@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/table";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { AVAILABILITY, SKILL_CATEGORIES } from "@/lib/brand";
-import { filterTalents, QUALIFICATION_FILTERS, QUALIFICATION_SUGGESTIONS, type QualificationFilter } from "@/lib/talentSearch";
+import { filterTalents, QUALIFICATION_FILTERS, QUALIFICATION_SUGGESTIONS, type GenderFilter, type QualificationFilter } from "@/lib/talentSearch";
 import { waLink, workerMessage } from "@/lib/wa";
 import type { Ok, Worker, WorkerCreate } from "@/types";
 
@@ -38,6 +38,11 @@ type TalentImportResult = {
 
 import { MAX_RESUME_SIZE } from "@/lib/uploads";
 const talentError = (e: unknown) => e instanceof ApiError && typeof (e.body as { detail?: string })?.detail === "string" ? (e.body as { detail: string }).detail : "Could not update the talent profile";
+const GENDER_VIEWS: { value: GenderFilter; label: string }[] = [
+  { value: "", label: "All candidates" },
+  { value: "men", label: "Men" },
+  { value: "women", label: "Women" },
+];
 const TALENT_STATUS = ["Available", "Contacted", "Shortlisted", "Deployed", "Archived"];
 
 const EMPTY_TALENT: WorkerCreate = {
@@ -77,16 +82,29 @@ export default function TalentBank({ pin }: { pin: string }) {
   const [lastImport, setLastImport] = useState<TalentImportResult | null>(null);
   const [regionQuery, setRegionQuery] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [genderFilter, setGenderFilter] = useState<GenderFilter>("");
   const [qualificationFilter, setQualificationFilter] = useState<QualificationFilter>("");
   const [editingQualification, setEditingQualification] = useState<{ id: string; name: string; education: string } | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const talents = useQuery({
-    queryKey: ["admin-talents", pin],
-    queryFn: () => apiGet<Worker[]>(`/admin/talents${q}`),
+    queryKey: ["admin-talents", pin, "full-list"],
+    queryFn: () => apiGet<Worker[]>("/admin/talents?all_records=true"),
   });
 
-  const filteredTalents = filterTalents(talents.data ?? [], { search: searchQuery, region: regionQuery, qualification: qualificationFilter });
+  const filteredTalents = filterTalents(talents.data ?? [], {
+    search: searchQuery,
+    region: regionQuery,
+    qualification: qualificationFilter,
+    gender: genderFilter,
+  });
+  const hasFilters = searchQuery || regionQuery || qualificationFilter || genderFilter;
+  const clearFilters = () => {
+    setSearchQuery("");
+    setRegionQuery("");
+    setQualificationFilter("");
+    setGenderFilter("");
+  };
   const saveQualification = useMutation({
     mutationFn: ({ id, education }: { id: string; education: string }) => apiPatch<Worker>(`/admin/talents/${id}/qualification`, { education }),
     onSuccess: () => {
@@ -274,6 +292,16 @@ export default function TalentBank({ pin }: { pin: string }) {
               </Select>
             </div>
             <div>
+              <Label htmlFor="talent-gender" className="mb-2 block text-sm">Gender (optional)</Label>
+              <select id="talent-gender" className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                value={form.gender ?? ""} onChange={(e) => setForm({ ...form, gender: e.target.value || null })}>
+                <option value="">Not provided</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div>
               <Label className="mb-2 block text-sm">Skills / job role</Label>
               <Input
                 value={form.skills ?? ""}
@@ -445,13 +473,28 @@ export default function TalentBank({ pin }: { pin: string }) {
         </a>
       </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5" aria-label="Source candidates">
+      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5" aria-label="Candidate filters">
+        <div role="group" aria-label="Filter by gender" className="mb-4 flex flex-wrap gap-2">
+          {GENDER_VIEWS.map(view => (
+            <Button key={view.value} type="button"
+              variant={genderFilter === view.value ? "default" : "outline"}
+              aria-pressed={genderFilter === view.value}
+              onClick={() => setGenderFilter(view.value)}>
+              {view.label}
+            </Button>
+          ))}
+        </div>
         <div className="grid gap-4 md:grid-cols-3">
           <div><Label htmlFor="talent-search" className="mb-2 block text-sm font-medium text-[#0F2444]">Search candidates</Label><Input id="talent-search" placeholder="Name, phone, qualification or skills" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} /></div>
           <div><Label htmlFor="talent-qualification-filter" className="mb-2 block text-sm font-medium text-[#0F2444]">Filter by qualification</Label><select id="talent-qualification-filter" className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" value={qualificationFilter} onChange={(e) => setQualificationFilter(e.target.value as QualificationFilter)} data-testid="talent-qualification-filter"><option value="">All qualifications</option>{QUALIFICATION_FILTERS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>
           <div><Label htmlFor="talent-region" className="mb-2 block text-sm font-medium text-[#0F2444]">Filter by region</Label><Input id="talent-region" placeholder="City, district or state" value={regionQuery} onChange={(e) => setRegionQuery(e.target.value)} /></div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><span className="text-sm text-slate-500" role="status">Showing {filteredTalents.length} of {talents.data?.length ?? 0} candidates</span>{(searchQuery || regionQuery || qualificationFilter) && <Button type="button" size="sm" variant="outline" onClick={() => { setSearchQuery(""); setRegionQuery(""); setQualificationFilter(""); }}>Clear filters</Button>}</div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          {talents.isSuccess && <span className="text-sm text-slate-500" role="status">
+            Showing {filteredTalents.length} of {talents.data.length} candidates
+          </span>}
+          {hasFilters && <Button type="button" size="sm" variant="outline" onClick={clearFilters}>Clear filters</Button>}
+        </div>
       </section>
 
       <Card className="border-slate-200 bg-white">
@@ -460,6 +503,7 @@ export default function TalentBank({ pin }: { pin: string }) {
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
+                <TableHead>Gender</TableHead>
                 <TableHead>Contact</TableHead>
                 <TableHead>Qualification</TableHead>
                 <TableHead>Skills</TableHead>
@@ -472,26 +516,26 @@ export default function TalentBank({ pin }: { pin: string }) {
             <TableBody>
               {talents.isLoading && (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-10 text-center text-slate-500">
+                  <TableCell colSpan={9} className="py-10 text-center text-slate-500">
                     Loading talents...
                   </TableCell>
                 </TableRow>
               )}
               {!talents.isLoading && !talents.isError && (talents.data ?? []).length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-10 text-center text-slate-500">
+                  <TableCell colSpan={9} className="py-10 text-center text-slate-500">
                     No talents added yet.
                   </TableCell>
                 </TableRow>
               )}
               {!talents.isLoading && !talents.isError && (talents.data ?? []).length > 0 && filteredTalents.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-10 text-center text-slate-500">
-                    No candidates match these filters. Try another qualification, search or region.
+                  <TableCell colSpan={9} className="py-10 text-center text-slate-500">
+                    No candidates match these filters.
                   </TableCell>
                 </TableRow>
               )}
-              {talents.isError && <TableRow><TableCell colSpan={8} className="py-10 text-center text-red-700">Could not load candidates. <Button type="button" variant="outline" className="ml-3" onClick={() => void talents.refetch()}>Retry</Button></TableCell></TableRow>}
+              {talents.isError && <TableRow><TableCell colSpan={9} className="py-10 text-center text-red-700">Could not load candidates. <Button type="button" variant="outline" className="ml-3" onClick={() => void talents.refetch()}>Retry</Button></TableCell></TableRow>}
               {filteredTalents.map((talent) => (
                 <TableRow key={talent.id}>
                   <TableCell className="font-medium text-[#0F2444]">
@@ -500,6 +544,7 @@ export default function TalentBank({ pin }: { pin: string }) {
                       <span className="block text-xs font-normal text-slate-500">{talent.experience}</span>
                     )}
                   </TableCell>
+                  <TableCell>{talent.gender?.trim() || <span className="text-slate-400">Not provided</span>}</TableCell>
                   <TableCell>
                     {talent.mobile || <span className="text-slate-400">No mobile</span>}
                     {talent.email && (
