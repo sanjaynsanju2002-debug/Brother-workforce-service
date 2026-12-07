@@ -18,8 +18,11 @@ export const operationError = (error: unknown) => {
 };
 const paise = (value: string) => { const [whole, decimals = ""] = value.split("."); return BigInt(whole || 0) * 100n + BigInt(decimals.padEnd(2, "0").slice(0, 2)); };
 const asMoney = (value: bigint) => `${value / 100n}.${String(value % 100n).padStart(2, "0")}`;
+export function invoiceOpeningReceipt(invoice: InvoicePaymentRecord) {
+  return invoice.opening_paid_amount ?? (invoice.payment_status === "Paid" && !invoice.payments?.length ? invoice.totals.total : "0");
+}
 export function invoicePaid(invoice: InvoicePaymentRecord) {
-  const opening = invoice.opening_paid_amount ?? (invoice.payment_status === "Paid" ? invoice.totals.total : "0");
+  const opening = invoiceOpeningReceipt(invoice);
   return asMoney((invoice.payments ?? []).filter((p) => !p.voided_at).reduce((sum, p) => sum + paise(p.amount), paise(opening)));
 }
 export function invoiceBalance(invoice: InvoicePaymentRecord) { return asMoney(paise(invoice.totals.total) - paise(invoicePaid(invoice))); }

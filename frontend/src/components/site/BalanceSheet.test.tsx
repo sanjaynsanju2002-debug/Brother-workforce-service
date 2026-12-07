@@ -79,10 +79,10 @@ it("retains unsaved closing balances after a source conflict and warns before sw
     enter("Bank balances", "25.50");
     act(() => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent).toContain("Source figures changed"));
-    const quarterly = Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Quarterly")!;
-    act(() => quarterly.click());
+    const frequency = document.querySelector<HTMLSelectElement>('select[aria-label="Report frequency"]')!;
+    act(() => { frequency.value = "Quarterly"; frequency.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(window.confirm).toHaveBeenCalled();
-    expect(quarterly.getAttribute("aria-pressed")).toBe("false");
+    expect(frequency.value).toBe("Annual");
     expect((document.querySelector('[aria-label="Bank balances"]') as HTMLInputElement).value).toBe("25.50");
   } finally { act(() => root.unmount()); client.clear(); }
 });
@@ -109,7 +109,8 @@ it("opens as an annual statement, collapses account groups and uses the selected
   try {
     act(() => root.render(<QueryClientProvider client={client}><BalanceSheet /></QueryClientProvider>));
     await waitFor(() => expect(amountFor("Bank balances")).toBe("Enter balance"));
-    expect(button("Annual").getAttribute("aria-pressed")).toBe("true");
+    const frequency = document.querySelector<HTMLSelectElement>('select[aria-label="Report frequency"]')!;
+    expect(frequency.value).toBe("Annual");
     expect(document.querySelector("[data-balance-statement] header")?.textContent).toContain("Brothers Workforce Solutions");
     const cashGroup = button("Cash and receivables");
     act(() => cashGroup.click());
@@ -123,12 +124,12 @@ it("opens as an annual statement, collapses account groups and uses the selected
     await waitFor(() => expect(amountFor("Business bank")).toBe("₹1,500.00"));
     expect(requests.at(-1)).toMatch(/\/api\/admin\/accounting\/reports\?as_of=\d{4}-03-31$/);
     expect(document.querySelector("form")).toBeNull();
-    act(() => button("Year to date").click());
-    await waitFor(() => expect(requests.at(-1)).toBe(`/api/admin/accounting/reports?as_of=${indiaToday()}`));
-    expect(button("Year to date").getAttribute("aria-pressed")).toBe("true");
+    act(() => { frequency.value = "Year to date"; frequency.dispatchEvent(new Event("change", { bubbles: true })); });
+    await waitFor(() => expect(requests.at(-1)).toContain(`/api/admin/balance-sheet?month=${indiaToday().slice(0, 7)}&preview=true&through_today=true&include_management=true&activity_start=`));
+    expect(frequency.value).toBe("Year to date");
     act(() => button("See this month’s figures").click());
     await waitFor(() => expect(amountFor("Bank balances")).toBe("Needs month-end entry"));
-    expect(requests.at(-1)).toBe(`/api/admin/balance-sheet?month=${indiaToday().slice(0, 7)}&preview=true`);
+    expect(requests.at(-1)).toBe(`/api/admin/balance-sheet?month=${indiaToday().slice(0, 7)}&preview=true&include_management=true&activity_start=${indiaToday().slice(0, 7)}-01`);
     expect(button("See this month’s figures").getAttribute("aria-pressed")).toBe("true");
   } finally { act(() => root.unmount()); client.clear(); }
 });

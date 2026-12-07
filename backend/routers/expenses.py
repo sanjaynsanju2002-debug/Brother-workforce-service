@@ -22,6 +22,7 @@ from lib.auth import require_admin
 from lib.db import db
 from lib.months import MONTH_PATTERN
 from lib.profitability import payroll_cost
+from lib.statutory import statutory_type
 from lib.ledger import money as decimal_money
 from models.bws import Ok
 
@@ -40,6 +41,7 @@ class Expense(BaseModel):
     company_id: str | None = None
     company_name: str | None = None
     cost_type: Literal["Operating", "Payroll"] = "Operating"
+    statutory_type: Literal["GST", "ESIC", "Other"] | None = None
     source: Literal["Manual", "Payroll", "Bank"] = "Manual"
     payroll_id: str | None = None
     month: str = ""
@@ -76,7 +78,7 @@ def money(paise: int) -> str:
 
 def expense_record(doc: dict) -> Expense:
     return Expense(**{**doc, "amount": money(doc["amount_paise"]), "month": doc.get("month") or doc["expense_date"][:7],
-                     "paid_amount": decimal_money(expense_paid(doc)), "balance_due": decimal_money(expense_balance(doc)), "payment_status": expense_status(doc)})
+                     "statutory_type": statutory_type(doc), "paid_amount": decimal_money(expense_paid(doc)), "balance_due": decimal_money(expense_balance(doc)), "payment_status": expense_status(doc)})
 
 
 def expense_values(expense_date: str, description: str, amount: str) -> dict:
@@ -140,8 +142,13 @@ async def expense_form(expense_date: str = Form(), description: str = Form(), am
                        cost_type: Literal["Operating", "Payroll"] = Form(default="Operating"), service_month: str | None = Form(default=None),
                        vendor_name: str = Form(default=""), due_date: str | None = Form(default=None),
                        settlement: Literal["paid", "unpaid"] | None = Form(default=None), payment_date: str | None = Form(default=None),
-                       payment_method: Literal["Bank", "UPI", "Cash", "Other"] = Form(default="Bank"), payment_reference: str = Form(default="")):
+                       payment_method: Literal["Bank", "UPI", "Cash", "Other"] = Form(default="Bank"), payment_reference: str = Form(default=""),
+                       statutory_type: Literal["GST", "ESIC", "Other"] | None = Form(default=None)):
     values = {**expense_values(expense_date, description, amount), **await attribution(company_id, cost_type)}
+    if statutory_type is not None:
+        if cost_type == "Payroll" and statutory_type != "Other":
+            raise HTTPException(422, "Record GST and ESIC under Operating expense")
+        values["statutory_type"] = statutory_type
     if service_month is not None or vendor_name or due_date or settlement is not None:
         month = service_month or expense_date[:7]
         if not re.fullmatch(MONTH_PATTERN, month):
@@ -177,7 +184,7 @@ async def list_expenses(month: str = Query(pattern=MONTH_PATTERN), page: int = Q
         description=b["description"], amount=money(abs(b["amount_paise"])), source="Bank",
         vendor_name=b.get("account_name", "Bank"), payments_tracked=True, paid_amount=money(abs(b["amount_paise"])),
         payment_status="Paid", revision=b["revision"], created_at=b["created_at"]) for b in bank_costs)
-    operating = sum(d["amount_paise"] for d in docs if d.get("cost_type") != "Payroll") + sum(abs(b["amount_paise"]) for b in bank_costs)
+    operating = sum(d["amount_paise"] for d in docs if d.get("cost_type") != "Payroll" and not statutory_type(d)) + sum(abs(b["amount_paise"]) for b in bank_costs)
     salary_cash = sum(d["amount_paise"] for d in docs if d.get("cost_type") == "Payroll")
     payroll_total = sum((payroll_cost(p) for p in payrolls), Decimal("0"))
     entries = [expense_record(doc) for doc in docs] + linked

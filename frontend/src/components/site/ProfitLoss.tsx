@@ -5,10 +5,59 @@ import { DateInput } from "@/components/ui/date-input";
 import { Label } from "@/components/ui/label";
 import { apiGet } from "@/lib/api";
 import { formatIndianDate, parseCalendarValue } from "@/lib/calendarDate";
-import { indiaToday, rupees, type ProfitLoss as ProfitLossData } from "@/lib/finance";
+import { indiaToday, rupees, type ManagementActivity, type ProfitLoss as ProfitLossData } from "@/lib/finance";
 import { profitModes, profitPeriod, type ProfitMode, type ReportRange } from "@/lib/profitPeriods";
 import BalanceStatement from "./BalanceStatement";
 import OwnerCapital from "./OwnerCapital";
+
+const reportLine = (label: string, value: string | undefined, testId?: string, total?: boolean) =>
+  ({ label, amount: rupees(value ?? "0.00"), testId, total });
+
+function PaidInvoiceReport({ figures, busy, refresh }: { figures: ManagementActivity; busy: boolean; refresh: () => void }) {
+  return <>
+    <BalanceStatement title="Profit & Loss · Paid-in-full view" asOf={figures.end_date}
+      periodLabel={figures.start_date ? `${formatIndianDate(figures.start_date)} – ${formatIndianDate(figures.end_date)}` : undefined}
+      status="Invoices count on the date the final receipt is recorded" busy={busy} refresh={refresh}
+      sections={[
+        { id: "settled-income", label: "Revenue", children: [
+          reportLine("Fully paid invoices including GST", figures.fully_paid_invoices, "settled-invoice-revenue"),
+          reportLine("Bank interest and other income", figures.other_income),
+          reportLine("Total revenue", figures.total_income, undefined, true),
+        ] },
+        { id: "settled-expenses", label: "Expenses and payments", children: [
+          reportLine("GST paid", figures.gst_paid, "gst-paid"),
+          reportLine("ESIC paid", figures.esic_paid, "esic-paid"),
+          reportLine("Salary payments recorded in Payroll", figures.salaries_paid),
+          reportLine("Manual business expenses", figures.manual_expenses),
+          reportLine("Bank charges", figures.bank_charges),
+          reportLine("Total expenses and payments", figures.total_expenses, undefined, true),
+        ] },
+        { id: "invoice-comparison", label: "Invoice and receipt comparison", children: [
+          reportLine("GST shown on fully paid invoices", figures.invoice_gst),
+          reportLine("ESIC shown on fully paid invoices", figures.invoice_esic),
+          reportLine("Receipts in this period, including part-payments", figures.received_in_period),
+        ] },
+      ]}
+      totals={[reportLine("Revenue less expenses and payments", figures.result, "settled-result", true)]} />
+    <p className="text-sm text-slate-600">GST, ESIC and salaries use recorded payment dates. Manual business expenses use their saved expense periods. Use the invoice comparison to see billed GST and ESIC alongside actual payments.</p>
+    {figures.fully_paid_count === 0 && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+      No dated receipts completed an invoice in this period. <a href="/admin?tab=invoices" className="font-semibold underline">Open Invoices</a> to check client payments.
+    </p>}
+    {figures.undated_paid_invoices > 0 && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+      {figures.undated_paid_invoices} older paid invoice{figures.undated_paid_invoices === 1 ? " has" : "s have"} no receipt date ({rupees(figures.undated_paid_total)}). Check the original receipt dates to reconcile these amounts.
+    </p>}
+    {figures.invoices.length > 0 && <details className="rounded-xl border bg-white p-4">
+      <summary className="cursor-pointer font-semibold">Fully paid invoices ({figures.fully_paid_count})</summary>
+      <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[540px] text-left text-sm"><thead><tr className="border-b">
+        {["Invoice", "Paid in full on", "Invoice total", "GST billed", "ESIC billed", "Service charge"].map(label => <th key={label} scope="col" className="p-2">{label}</th>)}
+      </tr></thead><tbody>{figures.invoices.map(invoice => <tr key={invoice.invoice_id} className="border-b">
+        <th scope="row" className="p-2 font-medium">{invoice.invoice_number}<span className="block font-normal">{invoice.company_name}</span></th>
+        <td className="p-2">{formatIndianDate(invoice.paid_on)}</td><td className="p-2">{rupees(invoice.invoice_total)}</td>
+        <td className="p-2">{rupees(invoice.gst_billed)}</td><td className="p-2">{rupees(invoice.esic_billed)}</td><td className="p-2">{rupees(invoice.service_charge)}</td>
+      </tr>)}</tbody></table></div>
+    </details>}
+  </>;
+}
 
 export default function ProfitLoss({ canManageCapital = false, onPendingChange }: { canManageCapital?: boolean; onPendingChange?: (state: { dirty: boolean; busy: boolean }) => void } = {}) {
   const today = indiaToday();
@@ -24,7 +73,7 @@ export default function ProfitLoss({ canManageCapital = false, onPendingChange }
   const query = mode === "Monthly" ? `month=${month}` : `start_date=${range.start}&end_date=${range.end}`;
   const report = useQuery({
     queryKey: mode === "Monthly" ? ["admin-profit-loss", month] : ["admin-profit-loss", range.start, range.end],
-    queryFn: () => apiGet<ProfitLossData>(`/admin/profit-loss?${query}`),
+    queryFn: () => apiGet<ProfitLossData>(`/admin/profit-loss?${query}&include_management=true`),
     enabled,
   });
   const canSwitch = () => !capitalPending.busy &&
@@ -36,8 +85,7 @@ export default function ProfitLoss({ canManageCapital = false, onPendingChange }
 
   const data = enabled ? report.data : undefined;
   const periodLabel = `${formatIndianDate(range.start)} – ${formatIndianDate(range.end)}`;
-  const line = (label: string, value: string | undefined, testId?: string, total?: boolean) =>
-    ({ label, amount: rupees(value ?? "0.00"), testId, total });
+  const line = reportLine;
 
   return (
     <section data-testid="profit-loss-panel" className="space-y-5 text-[#0F2444]">
@@ -71,6 +119,9 @@ export default function ProfitLoss({ canManageCapital = false, onPendingChange }
           <Button className="mt-3" variant="outline" onClick={() => void report.refetch()}>Try again</Button>
         </div>
       ) : data && <>
+        {data.management && <PaidInvoiceReport figures={data.management} busy={report.isFetching} refresh={() => void report.refetch()} />}
+        <details className="space-y-4 rounded-xl border bg-white p-4" open={data.management ? undefined : true}>
+          <summary className="cursor-pointer font-semibold">Profit &amp; Loss by service month</summary>
         {data.unassigned_invoice_count > 0 && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           {data.unassigned_invoice_count} older invoice{data.unassigned_invoice_count === 1 ? " needs" : "s need"} a service month
           ({rupees(data.unassigned_invoice_revenue)} before GST, across all months). Set the service month in Invoices to include them.
@@ -114,6 +165,7 @@ export default function ProfitLoss({ canManageCapital = false, onPendingChange }
           <p className="text-sm text-slate-600">{data.unpaid_invoice_count} unpaid invoice{data.unpaid_invoice_count === 1 ? "" : "s"} · Current remaining balances, including GST.</p>
         </div>
         {mode !== "Monthly" && <p className="text-sm text-slate-600">Date ranges use service dates for invoices and expenses. Monthly payroll falls on the last day of its service month.</p>}
+        </details>
         {canManageCapital && <OwnerCapital key={selectedMonth} month={selectedMonth} onPendingChange={state => { setCapitalPending(state); onPendingChange?.(state); }} />}
       </>}
     </section>
