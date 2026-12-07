@@ -8,7 +8,7 @@ from lib.ledger import today
 from lib.months import MONTH_PATTERN
 
 SignedMoney = Annotated[Decimal, Field(ge=-100_000_000_000_000, le=100_000_000_000_000, decimal_places=2, allow_inf_nan=False)]
-Category = Literal['Bank charge', 'Interest income', 'Transfer in', 'Transfer out', 'Loan received', 'Loan repaid', 'Owner drawings', 'Tax / statutory payment']
+Category = Literal['Bank charge', 'Interest income', 'Transfer in', 'Transfer out', 'Loan received', 'Loan repaid', 'Owner drawings', 'Tax / statutory payment', 'GST payment', 'ESIC payment']
 CREDITS = {'Interest income', 'Transfer in', 'Loan received'}
 
 class BankInput(BaseModel):

@@ -2,6 +2,7 @@
 from calendar import monthrange
 from decimal import Decimal
 from lib.ledger import amount, money
+from lib.statutory import statutory_type
 
 
 def expense_month_query(month, *, through_month=False):
@@ -43,6 +44,6 @@ def expense_status(doc):
 
 
 def supplier_dues(rows, as_of):
-    operating = [row for row in rows if row.get("cost_type") != "Payroll" and expense_recognition_date(row) <= as_of]
+    operating = [row for row in rows if row.get("cost_type") != "Payroll" and not statutory_type(row) and expense_recognition_date(row) <= as_of]
     return {"amount": money(sum((expense_balance(row, as_of) for row in operating if row.get("payments_tracked")), Decimal(0))),
             "legacy_count": sum(not row.get("payments_tracked") for row in operating)}

@@ -5,6 +5,7 @@ from decimal import Decimal
 from lib.expense_payments import expense_month_query, expense_recognition_date
 from lib.ledger import amount, money, received, salary_paid
 from lib.months import service_month
+from lib.statutory import statutory_type
 
 
 def payroll_cost(payroll):
@@ -85,8 +86,10 @@ async def profit_report(db, month, *, through_month=False, start_date=None, end_
         agency_costs[key] += cost
         if p.get("cost_responsibility", "Agency") == "Agency":
             paid_salaries += salary_paid(p, as_of=end_date)
-    async for e in db.expenses.find(expense_month_query(month, through_month=through_month), {"month": 1, "expense_date": 1, "company_id": 1, "company_name": 1, "amount_paise": 1, "cost_type": 1}):
+    async for e in db.expenses.find(expense_month_query(month, through_month=through_month), {"month": 1, "expense_date": 1, "company_id": 1, "company_name": 1, "amount_paise": 1, "cost_type": 1, "description": 1, "statutory_type": 1}):
         if (start_date or end_date) and not in_period(expense_recognition_date(e)):
+            continue
+        if statutory_type(e):
             continue
         r = row_for(e.get("company_id"), e.get("company_name", "Company"))
         r["salary_cash_expenses" if e.get("cost_type") == "Payroll" else "operating_expenses"] += Decimal(e["amount_paise"]) / 100

@@ -2,7 +2,7 @@
 import calendar
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 from decimal import Decimal
 
@@ -11,11 +11,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from lib.auth import require_owner
 from lib.db import db
-from lib.ledger import LedgerAmount, amount, money, today
+from lib.ledger import LedgerAmount, amount, money, opening_receipt, today
 from lib.months import MONTH_PATTERN, service_month
 from lib.bank_reconciliation import reconciled_bank_balances
 from lib.expense_payments import expense_month_query, supplier_dues
-from lib.profitability import profit_report
+from lib.profitability import period_close, profit_report
+from lib.settled_activity import dated_invoice_receipts, management_activity
+from lib.statutory import statutory_type
 from routers.operations import write_record
 
 router = APIRouter(prefix="/admin/balance-sheet", dependencies=[Depends(require_owner)])
@@ -71,10 +73,11 @@ def closing_date(month, *, allow_current=False):
     return day
 
 
-def calculate(balances, capital, profit, tracked_expense_dues=0):
+def calculate(balances, capital, profit, tracked_expense_dues=0, tracked_receivables=None):
     values = balances.model_dump()
     total = lambda fields: sum((amount(values[field]) for field in fields), Decimal("0"))
-    assets = total(("bank", "cash", "receivables", "fixed_assets", "other_assets"))
+    assets = total(("bank", "cash", "fixed_assets", "other_assets")) + amount(
+        tracked_receivables if values["receivables"] is None else values["receivables"])
     liabilities = total(("loans", "payables", "tax_payable", "other_liabilities")) + amount(tracked_expense_dues)
     equity = amount(capital) + amount(profit) + total(("opening_capital", "opening_retained_earnings")) - amount(values["drawings"])
     return {"assets": money(assets), "liabilities": money(liabilities), "equity": money(equity),
@@ -82,13 +85,30 @@ def calculate(balances, capital, profit, tracked_expense_dues=0):
             "missing_balances": [key for key, value in values.items() if value is None]}
 
 
-async def sources(month, *, allow_current=False):
+def invoice_balances(rows, cutoff):
+    receivable = Decimal(0)
+    count = 0
+    for row in rows:
+        month = service_month(row)
+        day = row.get("invoice_date") or (period_close(month) if month else None)
+        if not day or day > cutoff:
+            continue
+        received = opening_receipt(row) + sum((amount(p["amount"]) for p in dated_invoice_receipts(row, cutoff)), Decimal(0))
+        receivable += max(Decimal(0), amount(row["totals"]["total"]) - received)
+        count += 1
+    return {"amount": money(receivable), "invoice_count": count}
+
+
+async def sources(month, *, allow_current=False, through_today=False):
     day = closing_date(month, allow_current=allow_current)
+    if through_today:
+        day = min(day, today())
     capital = await db.capital_contributions.find({"status": "Active", "deposit_date": {"$lte": day}}, {"_id": 0}).to_list(None)
     capital_total = sum((amount(row["amount"]) for row in capital), Decimal("0"))
     source_data = {"capital": capital}
     invoice_rows = await db.invoices.find({}, {"_id": 0}).to_list(None)
-    source_data["invoices"] = [row for row in invoice_rows if service_month(row) is None or service_month(row) <= month]
+    source_data["invoices"] = [row for row in invoice_rows if service_month(row) is None or service_month(row) <= month
+                               or row.get("invoice_date") and row["invoice_date"] <= day]
     source_data["expenses"] = await db.expenses.find(
         expense_month_query(month, through_month=True), {"_id": 0, "bill_data": 0},
     ).to_list(None)
@@ -105,7 +125,8 @@ async def sources(month, *, allow_current=False):
         return SimpleNamespace(find=lambda *args, **kwargs: Cursor(rows))
     clients = await db.clients.find({}, {"id": 1, "name": 1, "archived": 1}).to_list(None)
     snapshot = SimpleNamespace(clients=collection(clients), **{name: collection(source_data[name]) for name in ("invoices", "payroll", "expenses", "bank_entries")})
-    report = await profit_report(snapshot, month, through_month=True)
+    report = await profit_report(snapshot, month, through_month=True, end_date=day if through_today else None)
+    receivables = invoice_balances(source_data["invoices"], day)
     def total(field):
         return sum((amount(row[field]) for row in report["items"]), Decimal("0"))
 
@@ -116,6 +137,8 @@ async def sources(month, *, allow_current=False):
     banks = await reconciled_bank_balances(db, month)
     dues = supplier_dues(source_data["expenses"], day)
     canonical["bank_review"] = banks
+    if any(statutory_type(row) for row in source_data["expenses"]):
+        canonical["statutory_classification"] = {row["id"]: statutory_type(row) for row in source_data["expenses"] if statutory_type(row)}
     fingerprint = hashlib.sha256(json.dumps(canonical, sort_keys=True, default=str).encode()).hexdigest()
     warnings = []
     if report["unassigned_invoice_count"]:
@@ -133,19 +156,28 @@ async def sources(month, *, allow_current=False):
         "payroll_shortfall": report["payroll_shortfall"],
     }
     return {"as_of": day, "recorded_capital": money(capital_total), "accumulated_profit": money(profit), "activity": activity,
-            "source_fingerprint": fingerprint, "bank_balances": banks, "supplier_dues": dues, "warnings": warnings, "unassigned_invoice_count": report["unassigned_invoice_count"]}
+            "source_fingerprint": fingerprint, "bank_balances": banks, "supplier_dues": dues, "invoice_balances": receivables, "warnings": warnings, "unassigned_invoice_count": report["unassigned_invoice_count"]}
 
 
 @router.get("")
-async def get_balance_sheet(month: str = Query(pattern=MONTH_PATTERN), preview: bool = False):
+async def get_balance_sheet(month: str = Query(pattern=MONTH_PATTERN), preview: bool = False, through_today: bool = False,
+                            include_management: bool = False, activity_start: date | None = None):
     if preview and month != today()[:7]:
         raise HTTPException(422, "The current-month preview is available for this month only")
-    source = await sources(month, allow_current=True) if preview else await sources(month)
+    if through_today and not preview:
+        raise HTTPException(422, "Today's cutoff is available for the current preview")
+    source = await sources(month, allow_current=preview, through_today=through_today)
+    if include_management:
+        end = min(source["as_of"], today())
+        start = activity_start.isoformat() if activity_start else None
+        if start and start > end:
+            raise HTTPException(422, "The activity start date must be on or before the cutoff")
+        source["management"] = await management_activity(db, start, end, include_invoices=False)
     saved = await db.balance_sheets.find_one({"id": f"balance-sheet-{month}"}, {"_id": 0})
     balances = ClosingBalances(**(saved or {}).get("balances", {}))
     add_expense_dues = (saved or {}).get("add_tracked_expense_dues", saved is None)
     totals = calculate(balances, source["recorded_capital"], source["accumulated_profit"],
-                       source["supplier_dues"]["amount"] if add_expense_dues else 0)
+                       source["supplier_dues"]["amount"] if add_expense_dues else 0, source["invoice_balances"]["amount"])
     stale = bool(saved and saved["source_fingerprint"] != source["source_fingerprint"])
     reconciled = bool(saved and saved.get("reviewed") and not stale and not totals["missing_balances"] and totals["difference"] == "0.00")
     return {"month": month, "preview": preview, **source, "saved": BalanceSheetRecord(**saved) if saved else None, "totals": totals,
@@ -158,7 +190,7 @@ async def save_balance_sheet(payload: BalanceSheetInput, request: Request):
     if payload.source_fingerprint != source["source_fingerprint"]:
         raise HTTPException(409, "Invoices, payroll, expenses or capital changed. Reload the source figures and review closing balances before saving.")
     totals = calculate(payload.balances, source["recorded_capital"], source["accumulated_profit"],
-                       source["supplier_dues"]["amount"] if payload.add_tracked_expense_dues else 0)
+                       source["supplier_dues"]["amount"] if payload.add_tracked_expense_dues else 0, source["invoice_balances"]["amount"])
     if payload.reviewed and (totals["missing_balances"] or totals["difference"] != "0.00" or source["unassigned_invoice_count"]):
         raise HTTPException(422, "Enter every closing balance (zero if none), assign invoice months and reconcile the difference before marking reviewed.")
     request.state.audit_subject = f"Balance sheet · {payload.month}"

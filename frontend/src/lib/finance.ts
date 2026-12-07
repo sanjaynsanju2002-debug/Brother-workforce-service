@@ -29,6 +29,7 @@ export interface Expense {
   balance_due?: string;
   payment_status?: string;
   payroll_id?: string | null;
+  statutory_type?: "GST" | "ESIC" | null;
   revision: number;
   created_at: string;
 }
@@ -48,7 +49,31 @@ export interface ExpensePage {
 
 export interface ServiceChargeEntry { invoice_id: string; invoice_number: string; company_id: string | null; company_name: string; invoice_date: string; service_month: string; revision: number; amount: string }
 
+export interface ManagementActivity {
+  start_date: string | null;
+  end_date: string;
+  fully_paid_invoices: string;
+  fully_paid_count: number;
+  invoice_gst: string;
+  invoice_esic: string;
+  received_in_period: string;
+  other_income: string;
+  gst_paid: string;
+  esic_paid: string;
+  salaries_paid: string;
+  manual_expenses: string;
+  bank_charges: string;
+  total_income: string;
+  total_expenses: string;
+  result: string;
+  undated_paid_invoices: number;
+  undated_paid_total: string;
+  invoices: { invoice_id: string; invoice_number: string; company_name: string; paid_on: string;
+    invoice_total: string; gst_billed: string; esic_billed: string; service_charge: string }[];
+}
+
 export interface ProfitLoss {
+  management?: ManagementActivity | null;
   salary_payments_recorded: string;
   payroll_shortfall: string;
   service_charges_after_shortfall: string;

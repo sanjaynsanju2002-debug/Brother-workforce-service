@@ -7,7 +7,7 @@ import { DateInput } from "@/components/ui/date-input";
 import { apiGet, apiPost, apiPut } from "@/lib/api";
 import { formatIndianDate } from "@/lib/calendarDate";
 import { indiaToday, monthLabel, rupees } from "@/lib/finance";
-import { OPS, downloadPrivate, getCompanies, invoiceBalance, invoicePaid, operationError, type InvoicePaymentRecord, type PaymentEntry } from "@/lib/operations";
+import { OPS, downloadPrivate, getCompanies, invoiceBalance, invoiceOpeningReceipt, invoicePaid, operationError, type InvoicePaymentRecord, type PaymentEntry } from "@/lib/operations";
 import { Field, Heading, Problem, QueryStatus } from "./Common";
 import { box, selectClass, useOperationsRefresh } from "@/lib/operations";
 
@@ -27,7 +27,7 @@ export function InvoicePayments<T extends InvoicePaymentRecord>({ invoice, onUpd
   const follow = useMutation({ mutationFn: () => apiPut<T>(`${OPS}/invoices/${invoice.id}/follow-up`, { revision: invoice.revision, follow_up_date: followUp || null }), onSuccess: success, onError: (e) => setProblem(operationError(e)) });
   const reload = useMutation({ mutationFn: () => apiGet<T>(`/admin/invoices/${invoice.id}`), onSuccess: (record) => { setFollowUp(record.follow_up_date ?? ""); success(record); }, onError: (e) => setProblem(operationError(e)) });
   const busy = disabled || add.isPending || voidPayment.isPending || follow.isPending || reload.isPending;
-  const opening = invoice.opening_paid_amount ?? (invoice.payment_status === "Paid" ? invoice.totals.total : "0");
+  const opening = invoiceOpeningReceipt(invoice);
   return <section id="invoice-receipts" className={`${box} space-y-5`} data-testid="invoice-receipts"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Client Payments · {invoice.invoice_number}</h2><Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => reload.mutate()}>Reload payment record</Button></div><div className="grid grid-cols-2 gap-4"><div><p className="text-xs text-slate-500">Received</p><p className="mt-1 text-xl font-semibold">{rupees(invoicePaid(invoice))}</p></div><div><p className="text-xs text-slate-500">Remaining balance</p><p className="mt-1 text-xl font-semibold">{rupees(invoiceBalance(invoice))}</p></div></div><Problem text={problem} />
     {Number(opening) > 0 && <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">{rupees(opening)} was recorded through the earlier Paid status. It has no payment date or bank reference. Itemised receipts below are recorded separately.</p>}
     {disabled && <p className="text-sm text-amber-800">Save invoice changes before recording payments.</p>}

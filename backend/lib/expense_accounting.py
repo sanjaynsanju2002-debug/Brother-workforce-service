@@ -3,12 +3,14 @@ from decimal import Decimal
 
 from lib.expense_payments import active_expense_payments, expense_month_query, expense_recognition_date
 from lib.ledger import amount, money
+from lib.statutory import statutory_type
 
 BANK = 1010
 CASH = 1020
 PREPAYMENTS = 1060
 PAYMENT_REVIEW = 1065
 TRADE_PAYABLES = 2010
+STATUTORY_PAYABLES = {"ESIC": 2040, "GST": 2060}
 BANK_CHARGES = 6070
 BUSINESS_EXPENSES = 6100
 
@@ -33,6 +35,15 @@ def expense_postings(doc, cutoff):
     description = doc["description"]
     incurred = expense_recognition_date(doc)
     total = Decimal(doc["amount_paise"]) / 100
+    statutory_account = STATUTORY_PAYABLES.get(statutory_type(doc))
+    if statutory_account:
+        if not doc.get("payments_tracked") and doc["expense_date"] <= cutoff:
+            yield posting(source, doc["expense_date"], description, [(statutory_account, total)], [(PAYMENT_REVIEW, total)])
+        for payment in active_expense_payments(doc, cutoff):
+            paid = amount(payment["amount"])
+            yield posting(f"{source}:{payment['id']}", payment["payment_date"], description,
+                          [(statutory_account, paid)], [(payment_account(payment.get("method")), paid)])
+        return
     if not doc.get("payments_tracked"):
         if incurred <= cutoff:
             yield posting(source, incurred, description, [(BUSINESS_EXPENSES, total)], [(PAYMENT_REVIEW, total)])
@@ -58,7 +69,7 @@ async def business_expense_activity(db, cutoff, manual_references):
         criteria, {"payments.payment_date": {"$lte": cutoff}},
     ]}
     projection = {"_id": 0, "id": 1, "month": 1, "expense_date": 1, "description": 1,
-                  "amount_paise": 1, "payments_tracked": 1, "payments": 1}
+                  "amount_paise": 1, "payments_tracked": 1, "payments": 1, "statutory_type": 1}
     async for doc in db.expenses.find(query, projection):
         for row in expense_postings(doc, cutoff):
             if row["id"] not in manual_references:

@@ -114,3 +114,58 @@ async def test_current_month_preview_shows_business_activity_without_saving(stor
             "month": "2026-10", "source_fingerprint": result["source_fingerprint"], "balances": {},
         })).status_code == 422
         assert store.balance_sheets.records == []
+
+
+@pytest.mark.asyncio
+async def test_paid_invoice_view_and_balance_sheet_reconcile_at_the_requested_cutoff(store, monkeypatch):
+    monkeypatch.setattr("routers.finance.today", lambda: "2026-11-15")
+    monkeypatch.setattr("routers.balance_sheet.today", lambda: "2026-11-15")
+    invoice = {"service_month": "2026-10", "invoice_date": "2026-10-14", "invoice_number": "BWS-07",
+               "totals": {"subtotal": "1000.00", "total": "1180.00", "esi_amount": "30.00", "service_charge": "90.00"}}
+    store.invoices.records = [
+        {**invoice, "id": "settled", "opening_paid_amount": "0", "payments": [
+            {"payment_date": "2026-10-28", "amount": "500"}, {"payment_date": "2026-11-05", "amount": "680"}]},
+        {**invoice, "id": "partial", "payments": [
+            {"payment_date": "2026-11-02", "amount": "300"},
+            {"payment_date": "2026-11-03", "amount": "880", "voided_at": "2026-11-05T12:00:00Z"},
+            {"payment_date": "2026-11-20", "amount": "880"}]},
+        {**invoice, "id": "undated", "payment_status": "Paid"},
+    ]
+    store.expenses.records = [
+        {"id": "gst", "description": "State tax challan", "statutory_type": "GST", "expense_date": "2026-10-31",
+         "month": "2026-10", "amount_paise": 20000, "payments_tracked": True,
+         "payments": [{"payment_date": "2026-11-04", "amount": "170", "reference": "TX-1", "method": "Bank"},
+                      {"payment_date": "2026-11-06", "amount": "30", "voided_at": "2026-11-07T12:00:00Z"}]},
+        {"id": "esic", "description": "ESIC payment for October", "expense_date": "2026-11-02", "amount_paise": 2500},
+        {"id": "manual", "description": "GST filing fee", "expense_date": "2026-11-04", "amount_paise": 6700},
+        {"id": "future", "description": "Future expense", "expense_date": "2026-11-18", "amount_paise": 9900},
+    ]
+    store.bank_entries.records = [
+        {"id": "gst-recorded-twice", "category": "GST payment", "amount_paise": -17000, "status": "Active", "reference": "tx-1", "transaction_date": "2026-11-04", "month": "2026-11"},
+        {"id": "bank-esic", "category": "ESIC payment", "amount_paise": -800, "status": "Active", "transaction_date": "2026-11-04", "month": "2026-11"},
+    ]
+    store.payroll.records = [{"month": "2026-10", "company_id": "client", "company_name": "Client", "totals": {},
+                              "salary_payments": [{"payment_date": "2026-11-04", "amount": "700"}]}]
+    async with session() as client:
+        await login(client)
+        oct_report = await client.get("/api/admin/profit-loss?month=2026-10&include_management=true")
+        assert oct_report.status_code == 200, oct_report.text
+        assert oct_report.json()["management"]["fully_paid_invoices"] == "0.00"
+        response = await client.get("/api/admin/profit-loss?start_date=2026-11-01&end_date=2026-11-15&include_management=true")
+        assert response.status_code == 200, response.text
+        data = response.json()
+        result = data["management"]
+        assert result["fully_paid_invoices"] == "1180.00" and result["received_in_period"] == "980.00"
+        assert result["invoice_gst"] == "180.00" and result["invoice_esic"] == "30.00"
+        assert result["gst_paid"] == "170.00" and result["esic_paid"] == "33.00"
+        assert result["manual_expenses"] == "67.00" and result["salaries_paid"] == "700.00"
+        assert result["total_expenses"] == "970.00" and result["result"] == "210.00"
+        assert result["undated_paid_invoices"] == 1 and result["invoices"][0]["paid_on"] == "2026-11-05"
+        assert data["operating_expenses"] == "67.00"
+        closing = await client.get("/api/admin/balance-sheet?month=2026-11&preview=true&through_today=true&include_management=true")
+        assert closing.status_code == 200, closing.text
+        sheet = closing.json()
+        assert sheet["as_of"] == "2026-11-15"
+        assert sheet["invoice_balances"]["amount"] == sheet["totals"]["assets"] == "880.00"
+        assert sheet["management"]["gst_paid"] == "170.00" and sheet["management"]["manual_expenses"] == "67.00"
+        assert sheet["activity"]["revenue"] == "3000.00" and sheet["accumulated_profit"] == "2933.00"

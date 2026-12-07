@@ -61,11 +61,18 @@ class Payment(BaseModel):
     void_reason: str | None = None
 
 
-def received(invoice):
+def opening_receipt(invoice):
     opening = invoice.get("opening_paid_amount")
-    if opening is None:
-        opening = invoice["totals"]["total"] if invoice.get("payment_status") == "Paid" else "0"
-    return amount(opening) + sum((amount(p["amount"]) for p in invoice.get("payments", []) if not p.get("voided_at")), Decimal("0"))
+    if opening is not None:
+        return amount(opening)
+    # The legacy Paid flag represented a payment before itemised receipts existed.
+    if invoice.get("payment_status") == "Paid" and not invoice.get("payments"):
+        return amount(invoice["totals"]["total"])
+    return Decimal(0)
+
+
+def received(invoice):
+    return opening_receipt(invoice) + sum((amount(p["amount"]) for p in invoice.get("payments", []) if not p.get("voided_at")), Decimal(0))
 
 
 def salary_paid(payroll, assignment_id=None, *, as_of=None):
