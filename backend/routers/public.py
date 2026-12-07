@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, BackgroundTasks, File, HTTPException, Up
 from uuid import UUID
 from pymongo.errors import DuplicateKeyError
 from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import EmailStr
 
 from lib.auth import require_admin
 from lib.applications import worker_input, company_input
@@ -266,6 +267,7 @@ async def download_resume(worker_id: str):
 
 
 class CompanySubmission(CompanyRequestCreate):
+    email: EmailStr
     request_id: UUID | None = None
 
 

@@ -34,7 +34,7 @@ export interface CompanyRequestCreate {
   contact_person: string;
   designation?: string | null;
   mobile: string;
-  email?: string | null;
+  email: string;
   company_location: string;
   industry?: string | null;
   workforce_type?: string | null;
@@ -46,7 +46,8 @@ export interface CompanyRequestCreate {
   description?: string | null;
 }
 
-export interface CompanyRequest extends CompanyRequestCreate {
+export interface CompanyRequest extends Omit<CompanyRequestCreate, "email"> {
+  email?: string | null;
   reference?: string | null;
   id: string;
   status: string;

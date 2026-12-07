@@ -54,7 +54,14 @@ export default function CompanyForm() {
       setForm(EMPTY);
       toast.success("Manpower request submitted");
     },
-    onError: (error) => { const detail = error instanceof ApiError ? (error.body as { detail?: unknown })?.detail : null; toast.error(typeof detail === "string" ? detail : "Could not submit your request. Please try again."); },
+    onError: (error) => {
+      const detail = error instanceof ApiError ? (error.body as { detail?: unknown })?.detail : null;
+      if (Array.isArray(detail) && detail.some(issue => issue?.loc?.[1] === "email")) {
+        toast.error("Enter a valid email address.");
+        return;
+      }
+      toast.error(typeof detail === "string" ? detail : "Could not submit your request. Please try again.");
+    },
   });
 
   if (receipt) {
@@ -93,6 +100,7 @@ export default function CompanyForm() {
           "company_name",
           "contact_person",
           "mobile",
+          "email",
           "work_location",
           "job_role",
           "worker_count",
@@ -127,6 +135,16 @@ export default function CompanyForm() {
           value={form.mobile}
           onChange={(e) => set("mobile", e.target.value)}
           data-testid="company-input-mobile"
+        />
+      </Field>
+      <Field label="Email Address *">
+        <Input
+          type="email"
+          autoComplete="email"
+          required
+          value={form.email}
+          onChange={(e) => set("email", e.target.value)}
+          data-testid="company-input-email"
         />
       </Field>
       <Field label="Where will workers report in Mysore? *">
@@ -166,9 +184,6 @@ export default function CompanyForm() {
           </Field>
           <Field label="Designation">
             <Input value={form.designation ?? ""} onChange={(e) => set("designation", e.target.value)} data-testid="company-input-designation" />
-          </Field>
-          <Field label="Email">
-            <Input type="email" value={form.email ?? ""} onChange={(e) => set("email", e.target.value)} data-testid="company-input-email" />
           </Field>
           <Field label="Industry">
             <Select value={form.industry ?? ""} onValueChange={(v: string) => set("industry", v)}>
