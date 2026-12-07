@@ -81,3 +81,42 @@ it("retains unsaved closing balances after a source conflict and warns before sw
     expect((document.querySelector('[aria-label="Bank balances"]') as HTMLInputElement).value).toBe("25.50");
   } finally { act(() => root.unmount()); client.clear(); }
 });
+
+it("opens as an annual statement, collapses account groups and uses the selected journal cutoff", async () => {
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    requests.push(url);
+    const params = new URL(url, "https://example.invalid").searchParams;
+    if (url.includes("/accounting/reports")) return Response.json({
+      as_of: params.get("as_of"), voucher_count: 1,
+      balance: [{ group: "Current assets", items: [{ name: "Business bank", amount: "1500.00" }], subtotal: "1500.00" }],
+      balance_totals: { assets: "1500.00", liabilities_equity: "1500.00", difference: "0.00" },
+    });
+    const month = params.get("month")!;
+    return Response.json({ month, as_of: month + "-28", source_fingerprint: "a".repeat(64), saved: null,
+      recorded_capital: "0.00", accumulated_profit: "0.00", status: "Draft", warnings: [],
+      unassigned_invoice_count: 0, sources_changed: false });
+  }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  document.body.innerHTML = "<div id='root'></div>";
+  const root = createRoot(document.getElementById("root")!);
+  const button = (name: string) => Array.from(document.querySelectorAll("button")).find(b => b.textContent === name)!;
+  try {
+    act(() => root.render(<QueryClientProvider client={client}><BalanceSheet /></QueryClientProvider>));
+    await waitFor(() => expect(amountFor("Bank balances")).toContain("Unavailable"));
+    expect(button("Annual").getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector("[data-balance-statement] header")?.textContent).toContain("Brothers Workforce Solutions");
+    const cashGroup = button("Cash and receivables");
+    act(() => cashGroup.click());
+    expect(cashGroup.getAttribute("aria-expanded")).toBe("false");
+    expect(amountFor("Bank balances")).toBeUndefined();
+    expect(amountFor("Total assets")).toBe("₹0.00");
+    act(() => cashGroup.click());
+    expect(amountFor("Bank balances")).toContain("Unavailable");
+    const source = document.querySelector<HTMLSelectElement>('select[aria-label="Report source"]')!;
+    act(() => { source.value = "journal"; source.dispatchEvent(new Event("change", { bubbles: true })); });
+    await waitFor(() => expect(amountFor("Business bank")).toBe("₹1,500.00"));
+    expect(requests.at(-1)).toMatch(/\/api\/admin\/accounting\/reports\?as_of=\d{4}-03-31$/);
+    expect(document.querySelector("form")).toBeNull();
+  } finally { act(() => root.unmount()); client.clear(); }
+});

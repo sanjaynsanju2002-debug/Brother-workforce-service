@@ -35,6 +35,7 @@ import Expenses from "@/components/site/Expenses";
 import ProfitLoss from "@/components/site/ProfitLoss";
 import Banking from "@/components/site/Banking";
 import BalanceSheet from "@/components/site/BalanceSheet";
+import Accounting from "@/components/site/Accounting";
 import Payroll from "@/components/site/Payroll";
 import Staffing from "@/components/operations/Staffing";
 import Attendance from "@/components/operations/Attendance";
@@ -224,14 +225,15 @@ function Dashboard({
   const capitalPending = useRef({ dirty: false, busy: false });
   const bankPending = useRef({ dirty: false, busy: false });
   const expensePending = useRef({ dirty: false, busy: false });
+  const accountingPending = useRef({ dirty: false, busy: false });
   const balancePending = useRef({ dirty: false, busy: false });
   const workflowPending = useRef({ dirty: false, busy: false });
   const invoicePending = useRef({ dirty: false, busy: false });
   const [invoiceSeed, setInvoiceSeed] = useState<InvoiceDraftSeed>();
   const arnaPending = useRef({ dirty: false, busy: false });
   const leaveAttendance = () => {
-    if (!["attendance", "profit-loss", "balance-sheet", "banking", "expenses", "daily-work", "monthly-review", "quotations", "invoices", "cash-planning", "employee-services"].includes(activeTab)) return true;
-    const pending = ["daily-work", "monthly-review", "quotations", "cash-planning", "employee-services"].includes(activeTab) ? workflowPending.current : activeTab === "invoices" ? invoicePending.current : activeTab === "banking" ? bankPending.current : activeTab === "expenses" ? expensePending.current : activeTab === "attendance" ? attendancePending.current : activeTab === "balance-sheet" ? balancePending.current : capitalPending.current;
+    if (!["attendance", "profit-loss", "accounting", "balance-sheet", "banking", "expenses", "daily-work", "monthly-review", "quotations", "invoices", "cash-planning", "employee-services"].includes(activeTab)) return true;
+    const pending = activeTab === "accounting" ? accountingPending.current : ["daily-work", "monthly-review", "quotations", "cash-planning", "employee-services"].includes(activeTab) ? workflowPending.current : activeTab === "invoices" ? invoicePending.current : activeTab === "banking" ? bankPending.current : activeTab === "expenses" ? expensePending.current : activeTab === "attendance" ? attendancePending.current : activeTab === "balance-sheet" ? balancePending.current : capitalPending.current;
     if (pending.busy) { toast.info("Wait for the current save to finish before leaving."); return false; }
     return !pending.dirty || window.confirm("Discard unsaved changes before leaving this section?");
   };
@@ -1099,6 +1101,7 @@ function Dashboard({
           </AdminSection>
           <AdminSection activeTab={activeTab} value="expenses" className="mt-0"><Expenses onPendingChange={state => { expensePending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="banking" className="mt-0"><Banking onPendingChange={state => { bankPending.current = state; }} /></AdminSection>
+          <AdminSection activeTab={activeTab} value="accounting" className="mt-0">{account.data?.role === "owner" && <Accounting onPendingChange={state => { accountingPending.current = state; }} />}</AdminSection>
           <AdminSection activeTab={activeTab} value="balance-sheet" className="mt-0"><BalanceSheet onPendingChange={state => { balancePending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="profit-loss" className="mt-0"><ProfitLoss canManageCapital={account.data?.role === "owner"} onPendingChange={state => { capitalPending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="payroll" className="mt-0"><Payroll /></AdminSection>
