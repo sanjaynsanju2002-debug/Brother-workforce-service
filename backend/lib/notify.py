@@ -8,6 +8,8 @@ form submission NEVER fails because email is unconfigured.
 import asyncio
 import logging
 import os
+from email.utils import parseaddr
+from html import escape
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -81,3 +83,31 @@ async def send_notification(subject: str, html: str) -> None:
         logger.info("notification email sent (%s): %s", subject, email_id)
     except Exception as exc:  # a broken mailbox must never break a form submission
         logger.error("notification email failed (%s): %s", subject, exc)
+
+
+async def send_company_acknowledgement(recipient: str, contact_name: str, reference: str) -> None:
+    """Acknowledge a newly saved workforce enquiry using the configured sender."""
+    if not email_configured():
+        logger.warning("Workforce enquiry acknowledgement skipped for %s: email is not configured", reference)
+        return
+    try:
+        from lib.settings import get_email_settings
+
+        sender = (await get_email_settings())["sender"]
+        domain = parseaddr(sender)[1].rpartition("@")[2].lower()
+        if domain == "resend.dev":
+            logger.warning("Workforce enquiry acknowledgement skipped for %s: configure a verified sender domain", reference)
+            return
+
+        html = (
+            f"<p>Hello {escape(contact_name)},</p>"
+            "<p>Thank you for contacting Brothers Workforce Solutions. We’ve received your workforce enquiry "
+            "and would be happy to work with you.</p>"
+            "<p>Our team will review your requirements and get in touch to discuss the next steps.</p>"
+            f"<p><strong>Enquiry reference:</strong> {escape(reference)}</p>"
+            "<p>Kind regards,<br>Brothers Workforce Solutions</p>"
+        )
+        email_id = await send_email("We received your workforce enquiry | Brothers Workforce Solutions", html, sender, [recipient])
+        logger.info("Workforce enquiry acknowledgement sent for %s: %s", reference, email_id)
+    except Exception as exc:
+        logger.error("Workforce enquiry acknowledgement failed for %s (%s)", reference, type(exc).__name__)

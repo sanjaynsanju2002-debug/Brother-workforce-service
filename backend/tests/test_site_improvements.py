@@ -13,7 +13,7 @@ import pytest
 os.environ.setdefault("MONGO_URL", "mongodb://localhost:27017")
 os.environ.setdefault("DB_NAME", "bws_improvements_test")
 
-from lib import auth
+from lib import auth, notify, settings
 from lib.workforce import reconcile_companies, reconcile_workforce
 from models.bws import Worker
 from routers import admin, assignments, backups, clients, invoices, payroll, public, service_info, team, operations, payments
@@ -174,15 +174,34 @@ async def test_legacy_reconciliation_matches_name_and_phone_and_is_repeatable(bu
 
 
 @pytest.mark.asyncio
-async def test_employer_request_receipt_retry_and_payload_conflict(business):
+async def test_employer_request_receipt_retry_and_payload_conflict(business, monkeypatch):
+    emails = []
+    monkeypatch.setattr(notify, "email_configured", lambda: True)
+
+    async def email_settings():
+        return {"sender": "Brothers Workforce Solutions <enquiries@example.com>", "recipients": ["staff@example.com"]}
+
+    async def send_email(subject, html, sender, recipients):
+        assert len(business.company_requests.records) == 1
+        emails.append((subject, html, sender, recipients))
+        return "message-id"
+
+    monkeypatch.setattr(settings, "get_email_settings", email_settings)
+    monkeypatch.setattr(notify, "send_email", send_email)
     async with session() as client:
-        data = {"request_id": str(uuid4()), "company_name": "Example Factory", "contact_person": "Example Contact", "mobile": "9876543210", "email": "contact@example.com", "company_location": "Mysore", "job_role": "Assembler", "worker_count": "5"}
+        data = {"request_id": str(uuid4()), "company_name": "Example Factory", "contact_person": "Example & Contact", "mobile": "9876543210", "email": "contact@example.com", "company_location": "Mysore", "job_role": "Assembler", "worker_count": "5"}
         first = await client.post("/api/company-requests", json=data)
         assert first.status_code == 200, first.text
         assert first.json()["reference"].startswith("BWS-ENQ-")
         assert (await client.post("/api/company-requests", json=data)).json() == first.json()
         assert (await client.post("/api/company-requests", json={**data, "worker_count": "6"})).status_code == 409
         assert len(business.company_requests.records) == 1
+    assert len(emails) == 1
+    subject, html, sender, recipients = emails[0]
+    assert subject == "We received your workforce enquiry | Brothers Workforce Solutions"
+    assert recipients == ["contact@example.com"] and sender == "Brothers Workforce Solutions <enquiries@example.com>"
+    assert "Example &amp; Contact" in html and "would be happy to work with you" in html
+    assert first.json()["reference"] in html
 
 
 @pytest.mark.asyncio

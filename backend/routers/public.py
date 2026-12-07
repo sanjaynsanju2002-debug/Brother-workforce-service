@@ -25,7 +25,7 @@ from lib.applications import worker_input, company_input
 from lib.db import db
 from lib.submission_limits import limit_submission
 from lib.jobs import open_jobs_query
-from lib.notify import build_html, send_notification
+from lib.notify import build_html, send_company_acknowledgement, send_notification
 from models.bws import (
     CompanyRequest,
     CompanyRequestCreate,
@@ -286,7 +286,8 @@ async def create_company_request(
                 raise HTTPException(409, "This request was already saved. Use Submit another request for a new requirement.")
             return CompanyRequest(**existing)
     req = CompanyRequest(**data, **({"id": request_id} if request_id else {}))
-    req.reference = "BWS-ENQ-" + req.id.replace("-", "").upper()[:12]
+    reference = "BWS-ENQ-" + req.id.replace("-", "").upper()[:12]
+    req.reference = reference
     try:
         await db.company_requests.insert_one({"_id": req.id, **req.model_dump(), "submission_hash": fingerprint})
     except DuplicateKeyError:
@@ -317,6 +318,7 @@ async def create_company_request(
             ],
         ),
     )
+    background.add_task(send_company_acknowledgement, payload.email, req.contact_person, reference)
     return req
 
 
