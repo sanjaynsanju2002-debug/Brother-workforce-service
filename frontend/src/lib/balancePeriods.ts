@@ -1,7 +1,14 @@
-export const reportingModes = ["Annual", "Half-yearly", "Quarterly"] as const;
+export const reportingModes = ["Annual", "Half-yearly", "Quarterly", "Year to date"] as const;
 export type ReportingMode = typeof reportingModes[number];
 
 export function reportingPeriods(year: number, mode: ReportingMode, today: string) {
+  if (mode === "Year to date") {
+    const start = `${year}-04-01`;
+    const end = `${year + 1}-03-31`;
+    if (start > today) return [];
+    const cutoff = today < end ? today : end;
+    return [{ start, end: cutoff, month: cutoff.slice(0, 7), prefix: mode }];
+  }
   const length = mode === "Annual" ? 12 : mode === "Half-yearly" ? 6 : 3;
   const periods = [];
   for (let offset = 0; offset < 12; offset += length) {

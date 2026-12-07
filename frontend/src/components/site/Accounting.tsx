@@ -211,7 +211,7 @@ function Journal({ accounts, setPending }: { accounts: Account[]; setPending: (s
     <form className={panel} onSubmit={post}>
       <div><h2 className="text-lg font-semibold">Post a voucher</h2>
         <p className="mt-1 text-sm text-slate-600">Use a unique voucher number. For changes to a posted voucher, enter a correcting voucher and reference the original.</p>
-        <p className="mt-1 text-sm text-slate-600">Enter verified opening balances first. Post existing invoice, payroll or bank transactions once using their source reference.</p>
+        <p className="mt-1 text-sm text-slate-600">Enter verified opening balances first. Saved operating expenses, their payments and bank charges appear automatically in the ledger and statements.</p>
       </div>
       <fieldset disabled={busy} className="min-w-0 space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">

@@ -5,6 +5,7 @@ ACCOUNTS = (
     (1040, 'Unbilled staffing revenue', 'Current assets'),
     (1050, 'Employee advances', 'Current assets'),
     (1060, 'Supplier advances and prepayments', 'Current assets'),
+    (1065, 'Expense payments awaiting account allocation', 'Current assets'),
     (1070, 'GST input credit recoverable', 'Current assets'),
     (1080, 'TDS deducted by clients', 'Current assets'),
     (1090, 'Short-term deposits paid', 'Current assets'),
@@ -45,4 +46,5 @@ ACCOUNTS = (
     (6070, 'Bank charges and loan interest', 'Expenses'),
     (6080, 'Depreciation expense', 'Expenses'),
     (6090, 'Other operating expenses', 'Expenses'),
+    (6100, 'Saved business expenses', 'Expenses'),
 )

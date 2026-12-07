@@ -15,7 +15,7 @@ type Key = "bank" | "cash" | "receivables" | "fixed_assets" | "other_assets" | "
 type Balances = Record<Key, string | null>;
 type Pending = { dirty: boolean; busy: boolean };
 type Snapshot = { revision: number; balances: Balances; notes: string; reviewed: boolean; reviewed_by: string | null };
-type Report = { bank_balances?: { available: boolean; account_count: number; reconciled_count: number; bank_assets: string; overdrafts: string }; supplier_dues?: { amount: string; legacy_count: number }; month: string; as_of: string; source_fingerprint: string; saved: Snapshot | null; recorded_capital: string; accumulated_profit: string; status: string; sources_changed: boolean; warnings: string[]; unassigned_invoice_count: number };
+type Report = { add_tracked_expense_dues?: boolean; bank_balances?: { available: boolean; account_count: number; reconciled_count: number; bank_assets: string; overdrafts: string }; supplier_dues?: { amount: string; legacy_count: number }; month: string; as_of: string; source_fingerprint: string; saved: Snapshot | null; recorded_capital: string; accumulated_profit: string; status: string; sources_changed: boolean; warnings: string[]; unassigned_invoice_count: number };
 const groups: { id: "assets" | "liabilities" | "equity"; title: string; fields: [Key, string, string][] }[] = [
   { id: "assets", title: "Assets", fields: [["bank", "Bank balances", "Verified closing balances from bank statements. Exclude overdrafts; include them under loans."], ["cash", "Cash in hand", "Cash physically held at month-end."], ["receivables", "Customer receivables", "Unpaid customer balances, including applicable tax."], ["fixed_assets", "Fixed assets — net book value", "Assets after accumulated depreciation."], ["other_assets", "Other assets", "Deposits, prepaid expenses, input tax balances and other recoverable amounts."]] },
   { id: "liabilities", title: "Liabilities", fields: [["loans", "Loans and bank overdrafts", "Outstanding borrowing, including repayable funds received from individuals."], ["payables", "Salary and supplier payables", "Unpaid payroll and supplier costs at month-end."], ["tax_payable", "Taxes and statutory dues", "Outstanding GST, TDS, PF, ESI and other statutory dues."], ["other_liabilities", "Other liabilities / customer advances", "Amounts owed or received before earning the related income."]] },
@@ -36,13 +36,14 @@ export default function BalanceSheet({ onPendingChange }: { onPendingChange?: (s
   const periods = reportingPeriods(year, mode, today);
   const period = periods.find(item => item.month === selectedMonth) ?? periods[periods.length - 1];
   const month = period.month;
+  const reportSource = mode === "Year to date" ? "journal" : source;
   const label = (p: typeof period) => p.prefix + " · " + formatIndianDate(p.start) + " – " + formatIndianDate(p.end);
   const [pending, setPending] = useState<Pending>({ dirty: false, busy: false });
   const canSwitch = () => !pending.busy && (!pending.dirty || window.confirm("Discard unsaved balance sheet changes before switching reports?"));
-  const query = useQuery({ queryKey: ["balance-sheet", month], queryFn: () => apiGet<Report>(`/admin/balance-sheet?month=${month}`), refetchOnWindowFocus: false, refetchOnReconnect: false, enabled: source === "closing" });
-  const journal = useQuery({ queryKey: ["accounting", "reports", period.end], queryFn: () => apiGet<JournalStatement>(`/admin/accounting/reports?as_of=${period.end}`), enabled: source === "journal" });
+  const query = useQuery({ queryKey: ["balance-sheet", month], queryFn: () => apiGet<Report>(`/admin/balance-sheet?month=${month}`), refetchOnWindowFocus: false, refetchOnReconnect: false, enabled: reportSource === "closing" });
+  const journal = useQuery({ queryKey: ["accounting", "reports", period.end], queryFn: () => apiGet<JournalStatement>(`/admin/accounting/reports?as_of=${period.end}`), enabled: reportSource === "journal" });
   return <section className="space-y-5" data-testid="balance-sheet-panel">
-    <Heading title="Balance Sheet" text="Choose a completed reporting period. Assets, liabilities and equity are shown at its closing date." />
+    <Heading title="Balance Sheet" text="Choose a completed reporting period or view the journal through today." />
     <div className="space-y-4 rounded-xl border bg-white p-4 shadow-sm sm:p-5">
       <div role="group" aria-label="Report frequency" className="flex flex-wrap gap-2">
         {reportingModes.map(value => <Button key={value} type="button" aria-pressed={mode === value} variant={mode === value ? "default" : "outline"} disabled={pending.busy}
@@ -57,7 +58,7 @@ export default function BalanceSheet({ onPendingChange }: { onPendingChange?: (s
           onChange={e => { if (canSwitch()) setSelectedMonth(e.target.value); }}>
           {periods.map(p => <option key={p.month} value={p.month}>{label(p)}</option>)}
         </select></Field>
-        <Field label="Report source"><select aria-label="Report source" className="h-10 max-w-full rounded-md border bg-white px-2 text-sm" value={source} disabled={pending.busy}
+        <Field label="Report source"><select aria-label="Report source" className="h-10 max-w-full rounded-md border bg-white px-2 text-sm" value={reportSource} disabled={pending.busy || mode === "Year to date"}
           onChange={e => { if (canSwitch()) setSource(e.target.value === "journal" ? "journal" : "closing"); }}>
           <option value="closing">Closing balances</option><option value="journal">Posted journal</option>
         </select></Field>
@@ -67,7 +68,7 @@ export default function BalanceSheet({ onPendingChange }: { onPendingChange?: (s
         </dl>
       </div>
     </div>
-    {source === "closing" ? <>
+    {reportSource === "closing" ? <>
     <QueryStatus pending={query.isPending} error={query.error} retry={() => { if (!pending.busy && (!pending.dirty || window.confirm("Discard unsaved balances and reload?"))) void query.refetch(); }} />
     {query.data && !query.isFetching && <Editor key={`${month}:${query.dataUpdatedAt}`} report={query.data} onPendingChange={state => { setPending(state); onPendingChange?.(state); }} reload={() => query.refetch()} />}
     {query.isFetching && query.data && <p role="status">Refreshing source figures…</p>}
@@ -79,6 +80,7 @@ export default function BalanceSheet({ onPendingChange }: { onPendingChange?: (s
 }
 function Editor({ report, onPendingChange, reload }: { report: Report; onPendingChange: (state: Pending) => void; reload: () => unknown }) {
   const [balances, setBalances] = useState(() => startBalances(report.saved));
+  const [addExpenseDues, setAddExpenseDues] = useState(report.add_tracked_expense_dues ?? false);
   const [notes, setNotes] = useState(report.saved?.notes ?? "");
   const [reviewed, setReviewed] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -94,7 +96,9 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
   const recordedCapital = paise(report.recorded_capital);
   const accumulatedProfit = paise(report.accumulated_profit);
   const assets = get("bank") + get("cash") + get("receivables") + get("fixed_assets") + get("other_assets");
-  const liabilities = get("loans") + get("payables") + get("tax_payable") + get("other_liabilities");
+  const trackedExpenseDues = paise(report.supplier_dues?.amount ?? "0");
+  const liabilities = get("loans") + get("payables") + get("tax_payable") + get("other_liabilities") +
+    (addExpenseDues ? trackedExpenseDues : 0n);
   const equity = recordedCapital + accumulatedProfit + get("opening_capital") + get("opening_retained_earnings") - get("drawings");
   const difference = assets - liabilities - equity;
   const complete = keys.every(isEntered);
@@ -108,7 +112,7 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
     if (busy) return;
     setBusy(true); setProblem("");
     try {
-      await apiPut("/admin/balance-sheet", { month: report.month, revision: report.saved?.revision ?? null, source_fingerprint: report.source_fingerprint, balances: Object.fromEntries(keys.map(key => [key, balances[key] || null])), reviewed, notes });
+      await apiPut("/admin/balance-sheet", { month: report.month, revision: report.saved?.revision ?? null, source_fingerprint: report.source_fingerprint, balances: Object.fromEntries(keys.map(key => [key, balances[key] || null])), add_tracked_expense_dues: addExpenseDues, reviewed, notes });
       setDirty(false); listener.current({ dirty: false, busy: false }); void reload();
     } catch (error) { setProblem(operationError(error)); }
     finally { setBusy(false); }
@@ -124,7 +128,11 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
           lines.fixed_assets, lines.other_assets, { label: "Total assets", amount: display(assets), total: true },
         ] },
         { id: "liabilities", label: "Liabilities", amount: display(liabilities), children: [
-          lines.loans, { id: "operating-dues", label: "Operating and statutory balances", children: [lines.payables, lines.tax_payable, lines.other_liabilities] },
+          lines.loans, { id: "operating-dues", label: "Operating and statutory balances", children: [
+            addExpenseDues ? { ...lines.payables, label: "Other salary and supplier payables" } : lines.payables,
+            ...(addExpenseDues ? [{ label: "Unpaid business expenses from saved bills", amount: display(trackedExpenseDues) }] : []),
+            lines.tax_payable, lines.other_liabilities,
+          ] },
           { label: "Total liabilities", amount: display(liabilities), total: true },
         ] },
         { id: "equity", label: "Owner’s equity", amount: display(equity), children: [
@@ -143,6 +151,9 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
         : difference !== 0n ? "Review the difference between total assets and total liabilities plus equity."
           : "The accounting equation balances. Verify the underlying figures before marking reviewed."}
     </div>
+    {trackedExpenseDues > 0n && !addExpenseDues && <p className="rounded-xl border bg-white p-4 text-sm text-slate-700">
+      Saved unpaid business expenses total {display(trackedExpenseDues)}. This statement uses manual payables. Use Edit closing balances to show tracked supplier bills separately.
+    </p>}
     <details className="rounded-xl border bg-white p-4">
       <summary className="cursor-pointer font-semibold">Edit closing balances and review</summary>
       <div className="mt-4 space-y-4">
@@ -154,9 +165,14 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
           </Button>
           <p className="mt-2 text-xs text-slate-500">Available only after every tracked bank account is reconciled. Confirm all company bank accounts are included.</p>
         </div>}
-        {report.supplier_dues && <p className="rounded-xl border bg-slate-50 p-4 text-sm">
-          Tracked unpaid operating bills at month-end: {display(paise(report.supplier_dues.amount))}. Add unpaid payroll and other supplier obligations when entering Salary and supplier payables. {report.supplier_dues.legacy_count} legacy expense entries still need payment review.
-        </p>}
+        {report.supplier_dues && <div className="rounded-xl border bg-slate-50 p-4 text-sm">
+          <label className="flex items-start gap-3 font-medium">
+            <input type="checkbox" className="mt-1 size-4" checked={addExpenseDues} disabled={busy} onChange={event => { setAddExpenseDues(event.target.checked); edit(); }} />
+            <span>Add unpaid business expenses from saved bills ({display(trackedExpenseDues)})</span>
+          </label>
+          <p className="mt-2 text-slate-600">When enabled, enter only the remaining salary and supplier obligations in the manual payables field. If a saved statement already includes these bills in payables, subtract them from that field before enabling this option.</p>
+          {report.supplier_dues.legacy_count > 0 && <p className="mt-2 text-slate-600">{report.supplier_dues.legacy_count} older expenses still need payment review in Business Expenses.</p>}
+        </div>}
         <Problem text={problem} />
         <form onSubmit={event => { event.preventDefault(); void save(); }}>
           <fieldset disabled={busy} className="space-y-5">

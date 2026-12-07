@@ -1,9 +1,7 @@
 """Canonical bank movements projected from existing records, without duplicate postings."""
 import hashlib
 import json
-from decimal import Decimal
-from lib.ledger import amount, money
-from lib.expense_payments import expense_balance
+from lib.ledger import amount
 
 
 def digest(value):
@@ -40,9 +38,3 @@ async def book_sources(db, as_of):
         rows.append(source_row('bank:' + b['id'], b['transaction_date'], b['amount_paise'], b['description'], 'Bank',
                                b.get('reference', ''), b['account_id'], b['statement_id']))
     return sorted(rows, key=lambda r: (r['transaction_date'], r['source_ref']))
-
-
-async def supplier_dues(db, month, as_of):
-    rows = await db.expenses.find({'month': {'$lte': month}, 'cost_type': {'$ne': 'Payroll'}}, {'_id': 0, 'bill_data': 0}).to_list(None)
-    return {'amount': money(sum((expense_balance(r, as_of) for r in rows if r.get('payments_tracked')), Decimal('0'))),
-            'legacy_count': sum(not r.get('payments_tracked') for r in rows)}

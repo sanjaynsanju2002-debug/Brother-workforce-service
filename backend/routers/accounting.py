@@ -9,6 +9,7 @@ from pymongo.errors import DuplicateKeyError
 from lib.accounting_chart import ACCOUNTS
 from lib.auth import require_owner
 from lib.db import db
+from lib.expense_accounting import business_expense_activity
 from lib.ledger import amount, money, today
 from models.accounting import ACCOUNT_CODES, JournalVoucher, PostedVoucher
 
@@ -70,14 +71,13 @@ async def get_ledger(account_code: int, as_of: date, page: Annotated[int, Query(
     cutoff = check_cutoff(as_of)
     if account_code not in ACCOUNT_CODES:
         raise HTTPException(422, "Choose a listed account")
-    cursor = db.accounting_vouchers.find(
-        {"entry_date": {"$lte": cutoff}, "lines.account_code": account_code}, {"_id": 0}
-    ).sort(VOUCHER_ORDER)
+    manual, expenses = await accounting_activity(cutoff)
+    activity = sorted((*manual, *expenses), key=lambda row: (row["entry_date"], row.get("created_at", ""), row["id"]))
     running = Decimal(0)
     rows = []
     seen = 0
     start = (page - 1) * PAGE_SIZE
-    async for voucher in cursor:
+    for voucher in activity:
         for line_number, line in enumerate(voucher["lines"], start=1):
             if line["account_code"] != account_code:
                 continue
@@ -138,12 +138,20 @@ def report_values(vouchers, cutoff: str, start: str):
     }
 
 
+async def accounting_activity(cutoff):
+    manual = await db.accounting_vouchers.find(
+        {"entry_date": {"$lte": cutoff}},
+        {"_id": 0, "id": 1, "entry_date": 1, "created_at": 1, "description": 1, "reference": 1, "lines": 1},
+    ).to_list(None)
+    references = {row.get("reference") for row in manual if row.get("reference")}
+    expenses = [row async for row in business_expense_activity(db, cutoff, references)]
+    return manual, expenses
+
+
 @router.get("/reports")
 async def get_reports(as_of: date):
     cutoff = check_cutoff(as_of)
     year = as_of.year if as_of.month >= 4 else as_of.year - 1
     start = f"{year:04d}-04-01"
-    vouchers = await db.accounting_vouchers.find(
-        {"entry_date": {"$lte": cutoff}}, {"_id": 0, "entry_date": 1, "lines": 1},
-    ).to_list(None)
-    return report_values(vouchers, cutoff, start)
+    manual, expenses = await accounting_activity(cutoff)
+    return {**report_values((*manual, *expenses), cutoff, start), "expense_posting_count": len(expenses)}
