@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import BalanceSheet from "./BalanceSheet";
 import { allowedTab } from "@/lib/adminNavigation";
+import { indiaToday } from "@/lib/finance";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ""; });
 const waitFor = async (check: () => void) => vi.waitFor(async () => { await act(async () => {}); check(); });
@@ -118,5 +119,8 @@ it("opens as an annual statement, collapses account groups and uses the selected
     await waitFor(() => expect(amountFor("Business bank")).toBe("₹1,500.00"));
     expect(requests.at(-1)).toMatch(/\/api\/admin\/accounting\/reports\?as_of=\d{4}-03-31$/);
     expect(document.querySelector("form")).toBeNull();
+    act(() => button("Year to date").click());
+    await waitFor(() => expect(requests.at(-1)).toBe(`/api/admin/accounting/reports?as_of=${indiaToday()}`));
+    expect(button("Year to date").getAttribute("aria-pressed")).toBe("true");
   } finally { act(() => root.unmount()); client.clear(); }
 });

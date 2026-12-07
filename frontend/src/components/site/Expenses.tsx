@@ -43,6 +43,7 @@ export default function Expenses({ onPendingChange }: { onPendingChange?: (state
     void qc.invalidateQueries({ queryKey: ["ops"] });
     void qc.invalidateQueries({ queryKey: ["banking"] });
     void qc.invalidateQueries({ queryKey: ["balance-sheet"] });
+    void qc.invalidateQueries({ queryKey: ["accounting"] });
   };
   const reset = (nextMonth = month) => {
     setForm(blank(nextMonth)); setEditing(null); setBill(null);
@@ -89,7 +90,7 @@ export default function Expenses({ onPendingChange }: { onPendingChange?: (state
   return (
     <section className="space-y-6 text-[#0F2444]" data-testid="expenses-panel">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><h1 className="text-2xl font-bold">Expenses</h1><p className="mt-1 text-sm text-slate-600">Saved agency payroll appears automatically. Add other business expenses and their bills here.</p></div>
+        <div><h1 className="text-2xl font-bold">Business Expenses</h1><p className="mt-1 text-sm text-slate-600">Save operating expenses and bills here. They flow into Profit &amp; Loss and the Balance Sheet by service month.</p></div>
         <div><Label htmlFor="expenses-month" className="mb-2 block">Month</Label><DateInput id="expenses-month" type="month" value={month} disabled={busy} onValueChange={(next) => {
           if (!next) return false;
           if ((hasUnsavedChanges || paymentId) && !window.confirm("Discard unsaved expense or payment details and change month?")) return false;

@@ -1,5 +1,6 @@
 """Shared accrued-profit calculation; salary cash records never duplicate payroll costs."""
 from decimal import Decimal
+from lib.expense_payments import expense_month_query
 from lib.ledger import amount, money, received
 from lib.months import service_month
 
@@ -50,7 +51,7 @@ async def profit_report(db, month, *, through_month=False):
         r = row_for(p["company_id"], p["company_name"])
         r["payroll_registers"] += 1
         r["payroll_cost"] += payroll_cost(p)
-    async for e in db.expenses.find({"month": {"$lte": month} if through_month else month}, {"company_id": 1, "company_name": 1, "amount_paise": 1, "cost_type": 1}):
+    async for e in db.expenses.find(expense_month_query(month, through_month=through_month), {"company_id": 1, "company_name": 1, "amount_paise": 1, "cost_type": 1}):
         r = row_for(e.get("company_id"), e.get("company_name", "Company"))
         r["salary_cash_expenses" if e.get("cost_type") == "Payroll" else "operating_expenses"] += Decimal(e["amount_paise"]) / 100
         r["expense_count"] += 1

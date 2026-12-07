@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from lib.expense_payments import expense_paid, expense_balance, expense_status
+from lib.expense_payments import expense_month_query, expense_paid, expense_balance, expense_status
 from lib.ledger import Payment, PaymentInput, amount as decimal_amount, payment_record, today
 from lib.auth import require_admin
 from lib.db import db
@@ -75,7 +75,7 @@ def money(paise: int) -> str:
 
 
 def expense_record(doc: dict) -> Expense:
-    return Expense(**{**doc, "amount": money(doc["amount_paise"]), "month": doc.get("month", doc["expense_date"][:7]),
+    return Expense(**{**doc, "amount": money(doc["amount_paise"]), "month": doc.get("month") or doc["expense_date"][:7],
                      "paid_amount": decimal_money(expense_paid(doc)), "balance_due": decimal_money(expense_balance(doc)), "payment_status": expense_status(doc)})
 
 
@@ -162,7 +162,7 @@ async def expense_form(expense_date: str = Form(), description: str = Form(), am
 
 @router.get("", response_model=ExpensePage)
 async def list_expenses(month: str = Query(pattern=MONTH_PATTERN), page: int = Query(1, ge=1)):
-    docs = await db.expenses.find({"month": month}, {"_id": 0, "bill_data": 0}).to_list(None)
+    docs = await db.expenses.find(expense_month_query(month), {"_id": 0, "bill_data": 0}).to_list(None)
     payrolls = await db.payroll.find({"month": month, "cost_responsibility": {"$ne": "Client"}}, {
         "id": 1, "company_id": 1, "company_name": 1, "totals": 1, "revision": 1, "created_at": 1, "cost_responsibility": 1,
     }).to_list(None)
