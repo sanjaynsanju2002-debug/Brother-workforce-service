@@ -128,3 +128,23 @@ async def test_validation_and_failed_assignment_do_not_leave_orphan_profiles(wor
         await workforce_db.workers.insert_one(copy.deepcopy(original))
         assert (await client.post("/api/admin/assignments", json=employee(worker_id=original["id"]))).status_code == 500
         assert workforce_db.workers.records == [original]
+
+
+@pytest.mark.asyncio
+async def test_full_talent_bank_includes_records_beyond_picker_limit(workforce_db):
+    profile = Worker(
+        full_name="Example Candidate", mobile="9876543210", current_location="Mysuru",
+        skill_category="Skilled", gender="Female",
+    ).model_dump()
+    workforce_db.workers.records = [
+        {**profile, "id": f"candidate-{index}"} for index in range(1001)
+    ]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test.invalid") as client:
+        await client.post("/api/admin/login", json={"pin": "123456"})
+        picker = await client.get("/api/admin/talents")
+        bank = await client.get("/api/admin/talents?all_records=true")
+
+    assert picker.status_code == bank.status_code == 200
+    assert len(picker.json()) == 1000
+    assert len(bank.json()) == 1001
+    assert any(row["id"] == "candidate-1000" and row["gender"] == "Female" for row in bank.json())

@@ -232,8 +232,9 @@ async def delete_worker_application(worker_id: str) -> Ok:
 
 
 @router.get("/talents", response_model=list[Worker])
-async def list_talents() -> list[Worker]:
-    docs = await db.workers.find({}).sort("created_at", -1).to_list(1000)
+async def list_talents(all_records: bool = False) -> list[Worker]:
+    # Talent Bank filters its full list. Keep the existing limit for picker clients.
+    docs = await db.workers.find({}).sort("created_at", -1).to_list(None if all_records else 1000)
     return [Worker(**d) for d in docs]
 
 

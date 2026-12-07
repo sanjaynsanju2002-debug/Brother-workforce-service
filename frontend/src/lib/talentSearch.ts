@@ -46,12 +46,22 @@ export function matchesQualification(education: string | null | undefined, filte
   return qualificationPatterns[filter].test(value);
 }
 
-export function filterTalents(talents: Worker[], filters: { search: string; region: string; qualification: QualificationFilter }): Worker[] {
+export type GenderFilter = "" | "men" | "women";
+
+function matchesGender(gender: Worker["gender"], filter: GenderFilter): boolean {
+  if (!filter) return true;
+  const value = gender?.normalize("NFKC").trim().toLowerCase();
+  if (filter === "men") return ["male", "man", "men", "m", "ಪುರುಷ"].includes(value ?? "");
+  return ["female", "woman", "women", "f", "ಮಹಿಳೆ"].includes(value ?? "");
+}
+
+export function filterTalents(talents: Worker[], filters: { search: string; region: string; qualification: QualificationFilter; gender?: GenderFilter }): Worker[] {
   const search = normalized(filters.search);
   const region = normalized(filters.region);
   const phone = filters.search.replace(/\D/g, "");
   const phoneSearch = phone.length >= 4 && !/[\p{L}]/u.test(filters.search);
   return talents.filter((talent) =>
+    matchesGender(talent.gender, filters.gender ?? "") &&
     matchesQualification(talent.education, filters.qualification) &&
     normalized(`${talent.current_location} ${talent.preferred_location || ""}`).includes(region) &&
     (!search || normalized(`${talent.full_name} ${talent.mobile} ${talent.whatsapp || ""} ${talent.education || ""} ${talent.skills || ""} ${talent.skill_category} ${talent.experience || ""}`).includes(search) ||
