@@ -207,7 +207,8 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
       <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">{[
         ["Invoice receipts recorded", report.management.received_in_period],
         ["Fully paid invoices including GST", report.management.fully_paid_invoices],
-        ["GST paid", report.management.gst_paid], ["ESIC paid", report.management.esic_paid],
+        ["GST from fully paid invoices", report.management.invoice_gst], ["ESIC from fully paid invoices", report.management.invoice_esic],
+        ["GST actually paid", report.management.gst_paid], ["ESIC actually paid", report.management.esic_paid],
         ["Manual business expenses", report.management.manual_expenses], ["Salary payments", report.management.salaries_paid],
       ].map(([label, value]) => <div className="flex justify-between gap-2 border-b pb-2" key={label}><dt>{label}</dt><dd>{rupees(value)}</dd></div>)}</dl>
     </details>}
