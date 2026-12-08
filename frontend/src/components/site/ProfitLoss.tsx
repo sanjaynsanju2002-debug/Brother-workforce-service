@@ -17,29 +17,29 @@ function PaidInvoiceReport({ figures, busy, refresh }: { figures: ManagementActi
   return <>
     <BalanceStatement title="Profit & Loss · Paid-in-full view" asOf={figures.end_date}
       periodLabel={figures.start_date ? `${formatIndianDate(figures.start_date)} – ${formatIndianDate(figures.end_date)}` : undefined}
-      status="Invoices count on the date the final receipt is recorded" busy={busy} refresh={refresh}
+      status="Invoices count on the payment date of their final receipt" busy={busy} refresh={refresh}
       sections={[
         { id: "settled-income", label: "Revenue", children: [
           reportLine("Fully paid invoices including GST", figures.fully_paid_invoices, "settled-invoice-revenue"),
           reportLine("Bank interest and other income", figures.other_income),
           reportLine("Total revenue", figures.total_income, undefined, true),
         ] },
-        { id: "settled-expenses", label: "Expenses and payments", children: [
-          reportLine("GST paid", figures.gst_paid, "gst-paid"),
-          reportLine("ESIC paid", figures.esic_paid, "esic-paid"),
+        { id: "settled-expenses", label: "Expenses and deductions", children: [
+          reportLine("GST from fully paid invoices", figures.invoice_gst, "invoice-gst"),
+          reportLine("ESIC from fully paid invoices", figures.invoice_esic, "invoice-esic"),
           reportLine("Salary payments recorded in Payroll", figures.salaries_paid),
           reportLine("Manual business expenses", figures.manual_expenses),
           reportLine("Bank charges", figures.bank_charges),
-          reportLine("Total expenses and payments", figures.total_expenses, undefined, true),
+          reportLine("Total expenses and deductions", figures.total_expenses, undefined, true),
         ] },
-        { id: "invoice-comparison", label: "Invoice and receipt comparison", children: [
-          reportLine("GST shown on fully paid invoices", figures.invoice_gst),
-          reportLine("ESIC shown on fully paid invoices", figures.invoice_esic),
+        { id: "invoice-comparison", label: "Recorded payments for comparison", children: [
+          reportLine("GST actually paid", figures.gst_paid, "gst-paid"),
+          reportLine("ESIC actually paid", figures.esic_paid, "esic-paid"),
           reportLine("Receipts in this period, including part-payments", figures.received_in_period),
         ] },
       ]}
-      totals={[reportLine("Revenue less expenses and payments", figures.result, "settled-result", true)]} />
-    <p className="text-sm text-slate-600">GST, ESIC and salaries use recorded payment dates. Manual business expenses use their saved expense periods. Use the invoice comparison to see billed GST and ESIC alongside actual payments.</p>
+      totals={[reportLine("Revenue after expenses and deductions", figures.result, "settled-result", true)]} />
+    <p className="text-sm text-slate-600">The result deducts GST and ESIC at the amounts shown on the fully paid invoices. Actual remittances are shown for comparison. Salaries use payment dates and manual expenses use their saved expense periods.</p>
     {figures.fully_paid_count === 0 && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
       No dated receipts completed an invoice in this period. <a href="/admin?tab=invoices" className="font-semibold underline">Open Invoices</a> to check client payments.
     </p>}

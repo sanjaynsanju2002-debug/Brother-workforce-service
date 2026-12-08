@@ -15,8 +15,9 @@ def dated_invoice_receipts(invoice, cutoff):
 def invoice_value(invoice):
     totals = invoice["totals"]
     gross = amount(totals["total"])
-    subtotal = amount(totals["subtotal"])
-    return gross, gross - subtotal, amount(totals.get("esi_amount"))
+    saved_gst = totals.get("gst_amount")
+    gst = amount(saved_gst) if saved_gst is not None else gross - amount(totals["subtotal"])
+    return gross, gst, amount(totals.get("esi_amount"))
 
 
 def settled_invoices(invoices, start, end):
@@ -102,10 +103,11 @@ async def management_activity(db, start, end, *, include_invoices=True):
             salaries_paid += sum((amount(p["amount"]) for p in payroll.get("salary_payments", [])
                                   if not p.get("voided_at") and in_period(p.get("payment_date"))), Decimal(0))
     gross = sum((amount(entry["invoice_total"]) for entry in entries), Decimal(0))
-    expenses = statutory["GST"] + statutory["ESIC"] + manual_expenses + bank_charges + salaries_paid
+    invoice_gst = sum((amount(entry["gst_billed"]) for entry in entries), Decimal(0))
+    invoice_esic = sum((amount(entry["esic_billed"]) for entry in entries), Decimal(0))
+    expenses = invoice_gst + invoice_esic + manual_expenses + bank_charges + salaries_paid
     return {"start_date": start, "end_date": end, "fully_paid_invoices": money(gross), "fully_paid_count": len(entries),
-            "invoice_gst": money(sum((amount(entry["gst_billed"]) for entry in entries), Decimal(0))),
-            "invoice_esic": money(sum((amount(entry["esic_billed"]) for entry in entries), Decimal(0))),
+            "invoice_gst": money(invoice_gst), "invoice_esic": money(invoice_esic),
             "received_in_period": money(recorded_receipts), "other_income": money(other_income),
             "gst_paid": money(statutory["GST"]), "esic_paid": money(statutory["ESIC"]), "salaries_paid": money(salaries_paid),
             "manual_expenses": money(manual_expenses), "bank_charges": money(bank_charges), "total_income": money(gross + other_income),
