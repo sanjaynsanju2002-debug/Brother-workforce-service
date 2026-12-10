@@ -101,6 +101,7 @@ function AdminPage() {
   }, []);
 
   const [pin, setPin] = useState("");
+  const [showPin, setShowPin] = useState(false);
   const [username, setUsername] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
   const [loggedOut, setLoggedOut] = useState(false);
@@ -140,19 +141,35 @@ function AdminPage() {
               className="mt-6 space-y-4"
               onSubmit={(e) => {
                 e.preventDefault();
+                setShowPin(false);
                 login.mutate(pin);
               }}
             >
               <details><summary className="cursor-pointer text-sm text-slate-600">Staff account sign-in</summary><Label htmlFor="admin-username" className="mt-3 mb-2 block text-sm">Account name (leave blank for owner)</Label><Input id="admin-username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} /></details>
               <div>
                 <Label htmlFor="admin-security-pin" className="mb-2 block text-sm">Security PIN</Label>
-                <Input
-                  id="admin-security-pin" type="password" autoComplete="current-password" inputMode="numeric"
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value)}
-                  placeholder="••••••"
-                  data-testid="admin-pin-input"
-                />
+                <div className="flex gap-2">
+                  <Input
+                    id="admin-security-pin"
+                    type={showPin ? "text" : "password"}
+                    autoComplete="current-password"
+                    inputMode="numeric"
+                    spellCheck={false}
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value)}
+                    placeholder="••••••"
+                    data-testid="admin-pin-input"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-controls="admin-security-pin"
+                    aria-label={showPin ? "Hide security PIN" : "Show security PIN"}
+                    onClick={() => setShowPin((visible) => !visible)}
+                  >
+                    {showPin ? "Hide" : "Show"}
+                  </Button>
+                </div>
               </div>
               <Button
                 type="submit"
