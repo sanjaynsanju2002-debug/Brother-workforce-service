@@ -3,6 +3,7 @@ from uuid import uuid4
 import io
 import pytest
 from pypdf import PdfReader
+from openpyxl import load_workbook
 from tests.test_operations import store, session, login, company, person, bill
 from tests.test_invoices import payload as invoice_payload
 from models.bws import CompanyRequest
@@ -130,6 +131,76 @@ async def test_approved_quote_populates_draft_without_saving_invoice(workflow_st
         text = " ".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages)
         assert "41536" in text and "not proof of client acceptance" in text
         assert (await c.put(route, json=body)).status_code == 409
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "service_type, unit, rates, charges, fee, subtotal, total, label",
+    [
+        ("managed_staffing", "Person / month", ("16000", "18000"),
+         {"service_fee_per_worker": "3000.25", "esi_percentage": "3.25", "pf_percentage": "12"},
+         "9000.75", "66625.75", "78618.39", "Managed Staffing Services"),
+        ("one_time_recruitment", "Placement", ("5000", "6500"), {},
+         "16500.00", "16500.00", "19470.00", "One-Time Recruitment & Placement"),
+    ],
+)
+async def test_staffing_quote_keeps_estimate_pdf_and_invoice_aligned(
+    workflow_store, service_type, unit, rates, charges, fee, subtotal, total, label,
+):
+    async with session() as c:
+        await login(c)
+        co = await company(c)
+        roles = [
+            {"description": "Machine operator", "unit": unit, "quantity": "2", "rate": rates[0]},
+            {"description": "Shift lead", "unit": unit, "quantity": "1", "rate": rates[1]},
+        ]
+        inputs = dict(
+            status="Approved", service_type=service_type, contact_name="Factory Manager",
+            worksite="Hebbal, Mysuru", scope="Morning and afternoon shifts", lines=roles,
+            service_percentage="0", **charges,
+        )
+        body = quote_payload(co["id"], **inputs)
+        preview = await c.post(f"{ROOT}/quotations/preview", json=body)
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["total"] == total
+        assert not workflow_store.quotations.records and not workflow_store.invoices.records
+
+        fractional = {**body, "lines": [{**roles[0], "quantity": "1.5"}]}
+        assert (await c.post(f"{ROOT}/quotations/preview", json=fractional)).status_code == 422
+        invalid_fee = {**body, "service_percentage": "10"}
+        assert (await c.put(f"{ROOT}/quotations/{uuid4()}", json=invalid_fee)).status_code == 422
+
+        quote = await saved_quote(c, co, **inputs)
+        route = f"{ROOT}/quotations/{quote['id']}"
+        pdf = await c.get(route + "/download/pdf")
+        assert pdf.status_code == 200, pdf.text
+        pdf_text = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.content)).pages)
+        for expected in (label, "Hebbal, Mysuru", "Factory Manager", "Morning and afternoon shifts", total):
+            assert expected in pdf_text
+
+        draft = await c.get(route + "/invoice-draft?month=2026-11")
+        assert draft.status_code == 200, draft.text
+        assert not workflow_store.invoices.records
+        invoice_input = {**draft.json(), "request_id": str(uuid4()), "invoice_number": "QUOTE-QA"}
+        billing = await c.post("/api/admin/invoices", json=invoice_input)
+        assert billing.status_code in (200, 201), billing.text
+        invoice = billing.json()
+        totals = invoice["totals"]
+        assert (totals["service_charge"], totals["subtotal"], totals["total"]) == (fee, subtotal, total)
+
+        invoice_route = f"/api/admin/invoices/{invoice['id']}"
+        if service_type == "one_time_recruitment":
+            assert invoice["billing_mode"] == "placement_services"
+            assert totals["esi_amount"] == totals["pf_amount"] == "0.00"
+            history = await c.get("/api/admin/invoices?billing_mode=placement_services")
+            assert [item["id"] for item in history.json()["items"]] == [invoice["id"]]
+        else:
+            assert invoice["fixed_service_charge"] == fee
+        xlsx = await c.get(invoice_route + "/download/xlsx")
+        assert xlsx.status_code == 200, xlsx.text
+        sheet = load_workbook(io.BytesIO(xlsx.content), data_only=True).active
+        total_row = next(row for row in sheet if row[0].value == "TOTAL (INR)")
+        assert round(total_row[5].value, 2) == float(total)
+
 
 @pytest.mark.asyncio
 async def test_quote_validation_and_archived_company(workflow_store):

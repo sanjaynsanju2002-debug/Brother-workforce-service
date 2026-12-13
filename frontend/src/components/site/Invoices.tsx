@@ -22,7 +22,7 @@ type CompanyInput = { name: string; address: string; gstin: string };
 type Company = CompanyInput & { id: string; created_at: string };
 type PaymentStatus = "Pending" | "Partially Paid" | "Paid";
 type Line = InvoiceItem;
-type Form = { billing_mode: InvoiceBillingMode; company_id: string | null; invoice_number: string; client_name: string; client_address: string; client_gstin: string; invoice_date: string; due_date: string; service_month: string; billing_period: string; supplier: Profile; lines: Line[]; service_percentage: string; esi_percentage: string; pf_percentage: string; cgst_percentage: string | null; sgst_percentage: string | null; gst_amount: string; notes: string };
+type Form = { billing_mode: InvoiceBillingMode; company_id: string | null; invoice_number: string; client_name: string; client_address: string; client_gstin: string; invoice_date: string; due_date: string; service_month: string; billing_period: string; supplier: Profile; lines: Line[]; service_percentage: string; fixed_service_charge: string | null; esi_percentage: string; pf_percentage: string; cgst_percentage: string | null; sgst_percentage: string | null; gst_amount: string; notes: string };
 export type InvoiceDraftSeed = Partial<Form>;
 type Totals = { line_amounts: Record<string, string>; base_amount: string; service_charge: string; esi_amount: string; pf_amount: string; subtotal: string; cgst_amount: string; sgst_amount: string; gst_amount: string; total: string };
 type Invoice = Omit<Form, "due_date" | "service_month"> & { due_date: string | null; service_month: string | null; id: string; invoice_number: string; revision: number; totals: Totals; payment_status: PaymentStatus; opening_paid_amount?: string | null; payments?: PaymentEntry[]; follow_up_date?: string | null; created_at: string; updated_at: string };
@@ -37,16 +37,16 @@ const normalizedName = (name: string) => name.trim().replace(/\s+/g, " ").toLoca
 function emptyForm(supplier: Profile, company?: Company, billingMode: InvoiceBillingMode = "managed_services"): Form {
   const invoiceDate = today();
   const serviceMonth = previousMonth(invoiceDate);
-  return { billing_mode: billingMode, company_id: company?.id || null, invoice_number: "", client_name: company?.name || "", client_address: company?.address || "", client_gstin: company?.gstin || "", invoice_date: invoiceDate, due_date: "", service_month: serviceMonth, billing_period: monthLabel(serviceMonth), supplier: { ...supplier }, lines: [createInvoiceItem()], service_percentage: "", esi_percentage: "", pf_percentage: "", cgst_percentage: "", sgst_percentage: "", gst_amount: "0", notes: "" };
+  return { billing_mode: billingMode, company_id: company?.id || null, invoice_number: "", client_name: company?.name || "", client_address: company?.address || "", client_gstin: company?.gstin || "", invoice_date: invoiceDate, due_date: "", service_month: serviceMonth, billing_period: monthLabel(serviceMonth), supplier: { ...supplier }, lines: [createInvoiceItem()], service_percentage: "", fixed_service_charge: null, esi_percentage: "", pf_percentage: "", cgst_percentage: "", sgst_percentage: "", gst_amount: "0", notes: "" };
 }
 
 function formData(form: Form) {
-  return { ...form, due_date: form.due_date || null, service_month: form.service_month || null, service_percentage: form.service_percentage || "0", esi_percentage: form.esi_percentage || "0", pf_percentage: form.pf_percentage || "0", cgst_percentage: form.cgst_percentage === null ? null : form.cgst_percentage || "0", sgst_percentage: form.sgst_percentage === null ? null : form.sgst_percentage || "0", gst_amount: form.gst_amount || "0", lines: form.lines.map((line) => ({ ...line, quantity: line.quantity || "0", rate: line.rate || "0", amount: line.amount === "" ? "0" : line.amount })) };
+  return { ...form, due_date: form.due_date || null, service_month: form.service_month || null, service_percentage: form.service_percentage || "0", fixed_service_charge: form.fixed_service_charge === "" ? "0" : form.fixed_service_charge, esi_percentage: form.esi_percentage || "0", pf_percentage: form.pf_percentage || "0", cgst_percentage: form.cgst_percentage === null ? null : form.cgst_percentage || "0", sgst_percentage: form.sgst_percentage === null ? null : form.sgst_percentage || "0", gst_amount: form.gst_amount || "0", lines: form.lines.map((line) => ({ ...line, quantity: line.quantity || "0", rate: line.rate || "0", amount: line.amount === "" ? "0" : line.amount })) };
 }
 
 function fromInvoice(invoice: Invoice): Form {
-  const { company_id, invoice_number, client_name, client_address, client_gstin, invoice_date, due_date, service_month, billing_period, supplier, lines, service_percentage, esi_percentage = "0", pf_percentage = "0", cgst_percentage, sgst_percentage, gst_amount, notes } = invoice;
-  return { billing_mode: invoice.billing_mode || "managed_services", company_id: company_id || null, invoice_number, client_name, client_address, client_gstin, invoice_date, due_date: due_date || "", service_month: service_month || "", billing_period, supplier: { ...supplier }, lines: editableInvoiceItems(lines, invoice.totals.line_amounts), service_percentage, esi_percentage, pf_percentage, cgst_percentage: cgst_percentage ?? null, sgst_percentage: sgst_percentage ?? null, gst_amount, notes };
+  const { company_id, invoice_number, client_name, client_address, client_gstin, invoice_date, due_date, service_month, billing_period, supplier, lines, service_percentage, fixed_service_charge = null, esi_percentage = "0", pf_percentage = "0", cgst_percentage, sgst_percentage, gst_amount, notes } = invoice;
+  return { billing_mode: invoice.billing_mode || "managed_services", company_id: company_id || null, invoice_number, client_name, client_address, client_gstin, invoice_date, due_date: due_date || "", service_month: service_month || "", billing_period, supplier: { ...supplier }, lines: editableInvoiceItems(lines, invoice.totals.line_amounts), service_percentage, fixed_service_charge, esi_percentage, pf_percentage, cgst_percentage: cgst_percentage ?? null, sgst_percentage: sgst_percentage ?? null, gst_amount, notes };
 }
 
 function errorMessage(error: unknown) {
@@ -123,6 +123,7 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
   const edit = (change: Partial<Form>) => { setForm((current) => ({ ...current, ...change })); setDirty(true); setProblem(""); };
   const legacyGst = form.cgst_percentage === null && form.sgst_percentage === null;
   const servicesOnly = form.billing_mode === "services_only";
+  const placement = form.billing_mode === "placement_services";
   const editTax = (key: "cgst_percentage" | "sgst_percentage", value: string) => edit({ cgst_percentage: form.cgst_percentage ?? "0", sgst_percentage: form.sgst_percentage ?? "0", gst_amount: "0", [key]: value });
   const editLine = (key: string, field: Exclude<keyof Line, "key">, value: string) => edit({ lines: form.lines.map((line) => line.key === key ? { ...line, [field]: value, ...(field === "quantity" || field === "rate" ? { amount: null } : {}) } : line) });
   const editSupplier = (key: keyof Profile, value: string) => edit({ supplier: { ...form.supplier, [key]: value } });
@@ -307,8 +308,16 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
             </div>
             <div className="mt-5 grid gap-5 sm:grid-cols-2">
               <div className="space-y-4">
-                <div><Label htmlFor="invoice-service" className="mb-2 block">Service charge (%)</Label><Input className="text-center tabular-nums" id="invoice-service" type="number" inputMode="decimal" min="0" max="100" step="0.01" value={form.service_percentage} onChange={(e) => edit({ service_percentage: e.target.value })} data-testid="invoice-service" /><p className="mt-1 text-xs text-slate-500">{servicesOnly ? "Enter 10 for 10%. Applied to the wage reference subtotal." : "Enter 10 for 10%. Applied to the item subtotal before GST."}</p></div>
-                {!servicesOnly && <div>
+                {!placement && (form.fixed_service_charge !== null ? (
+                  <div>
+                    <Label htmlFor="invoice-fixed-fee" className="mb-2 block">Fixed service charge (₹)</Label>
+                    <Input required className="text-center tabular-nums" id="invoice-fixed-fee" type="number" inputMode="decimal" min="0" max="1000000000000000" step="0.01" value={form.fixed_service_charge} onChange={(e) => edit({ fixed_service_charge: e.target.value })} />
+                    <p className="mt-1 text-xs text-slate-500">Update this fee if the actual headcount or terms change.</p>
+                  </div>
+                ) : (
+                  <div><Label htmlFor="invoice-service" className="mb-2 block">Service charge (%)</Label><Input className="text-center tabular-nums" id="invoice-service" type="number" inputMode="decimal" min="0" max="100" step="0.01" value={form.service_percentage} onChange={(e) => edit({ service_percentage: e.target.value })} data-testid="invoice-service" /><p className="mt-1 text-xs text-slate-500">{servicesOnly ? "Enter 10 for 10%. Applied to the wage reference subtotal." : "Enter 10 for 10%. Applied to the item subtotal before GST."}</p></div>
+                ))}
+                {!servicesOnly && !placement && <div>
                   <div className="grid grid-cols-2 gap-3">
                     <div><Label htmlFor="invoice-esi" className="mb-2 block">ESI (%)</Label><Input className="text-center tabular-nums" id="invoice-esi" type="number" inputMode="decimal" min="0" max="100" step="0.01" value={form.esi_percentage} onChange={(e) => edit({ esi_percentage: e.target.value })} data-testid="invoice-esi" aria-describedby="invoice-statutory-help" /></div>
                     <div><Label htmlFor="invoice-pf" className="mb-2 block">PF (%)</Label><Input className="text-center tabular-nums" id="invoice-pf" type="number" inputMode="decimal" min="0" max="100" step="0.01" value={form.pf_percentage} onChange={(e) => edit({ pf_percentage: e.target.value })} data-testid="invoice-pf" aria-describedby="invoice-statutory-help" /></div>
@@ -320,16 +329,16 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
                     <div><Label htmlFor="invoice-cgst" className="mb-2 block">CGST (%)</Label><Input className="text-center tabular-nums" id="invoice-cgst" type="number" inputMode="decimal" min="0" max="100" step="0.01" value={form.cgst_percentage ?? ""} onChange={(e) => editTax("cgst_percentage", e.target.value)} data-testid="invoice-cgst" aria-describedby="invoice-tax-help" /></div>
                     <div><Label htmlFor="invoice-sgst" className="mb-2 block">SGST (%)</Label><Input className="text-center tabular-nums" id="invoice-sgst" type="number" inputMode="decimal" min="0" max="100" step="0.01" value={form.sgst_percentage ?? ""} onChange={(e) => editTax("sgst_percentage", e.target.value)} data-testid="invoice-sgst" aria-describedby="invoice-tax-help" /></div>
                   </div>
-                  <p id="invoice-tax-help" className="mt-2 text-xs text-slate-500">{servicesOnly ? "Each tax applies only to service charges. Wages are excluded from GST and the invoice total." : "Enter 9 for 9%. Each tax applies to the subtotal after adding service charges."}</p>
+                  <p id="invoice-tax-help" className="mt-2 text-xs text-slate-500">{servicesOnly ? "Each tax applies only to service charges. Wages are excluded from GST and the invoice total." : placement ? "Each tax applies to the placement fees." : "Enter 9 for 9%. Each tax applies to the subtotal after adding service charges."}</p>
                   {legacyGst && <p className="mt-2 text-xs text-amber-700">This saved invoice has a recorded GST amount of {money(form.gst_amount)}. Enter CGST and SGST percentages to recalculate it.</p>}
                 </div>
               </div>
               <div className="space-y-3 rounded-lg bg-slate-50 p-4 text-sm" aria-live="polite" data-testid="invoice-totals">
                 {!totals && <p className="text-slate-500">{preview.isError && previewCurrent ? errorMessage(preview.error) : "Calculating totals..."}</p>}
                 {([
-                  [servicesOnly ? "Wage subtotal (reference only)" : "Charges before ESI, PF and service fee", "base_amount"],
-                  ...(!servicesOnly ? [[`ESI (${form.esi_percentage || "0"}%)`, "esi_amount"] as const, [`PF (${form.pf_percentage || "0"}%)`, "pf_amount"] as const] : []),
-                  ["Service charge → Profit & Loss", "service_charge"], ...(!servicesOnly ? [["Subtotal before GST", "subtotal"] as const] : []),
+                  ...(!placement ? [[servicesOnly ? "Wage subtotal (reference only)" : "Charges before ESI, PF and service fee", "base_amount"] as const] : []),
+                  ...(!servicesOnly && !placement ? [[`ESI (${form.esi_percentage || "0"}%)`, "esi_amount"] as const, [`PF (${form.pf_percentage || "0"}%)`, "pf_amount"] as const] : []),
+                  [placement ? "Placement fees before GST" : "Service charge → Profit & Loss", "service_charge"], ...(!servicesOnly && !placement ? [["Subtotal before GST", "subtotal"] as const] : []),
                   ...(legacyGst ? [["GST (recorded amount)", "gst_amount"] as const] : [[`CGST (${form.cgst_percentage || "0"}%)`, "cgst_amount"] as const, [`SGST (${form.sgst_percentage || "0"}%)`, "sgst_amount"] as const]),
                   ["Total", "total"],
                 ] as const).map(([label, key]) => <div key={key} className={`grid grid-cols-[minmax(0,1fr)_minmax(7rem,auto)] items-center gap-3 ${key === "total" ? "border-t border-slate-200 pt-3 text-lg font-bold text-[#0F2444]" : ""}`}><span>{label}</span><span className="text-center tabular-nums" data-testid={`invoice-${key}`}>{totals ? money(totals[key]) : "—"}</span></div>)}

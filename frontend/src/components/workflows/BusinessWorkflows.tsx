@@ -1,19 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarCheck, CheckCircle2, ClipboardList, FileText, Plus } from "lucide-react";
+import { CalendarCheck, CheckCircle2, ClipboardList } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DateInput } from "@/components/ui/date-input";
 import { Field, Heading, Problem, QueryStatus } from "@/components/operations/Common";
 import { apiGet, apiPut } from "@/lib/api";
-import { getCompanies, operationError, selectClass } from "@/lib/operations";
-import { indiaToday, monthLabel, previousMonth, rupees } from "@/lib/finance";
-import type { InvoiceDraftSeed } from "@/components/site/Invoices";
-import type { InvoiceBillingMode } from "@/lib/invoice";
+import { operationError, selectClass } from "@/lib/operations";
+import { indiaToday, monthLabel, previousMonth } from "@/lib/finance";
 
 const ROOT = "/admin/workflows";
-type Pending = { dirty: boolean; busy: boolean };
+export type Pending = { dirty: boolean; busy: boolean };
 type Navigation = { onNavigate: (tab: string, action?: string) => void; onPendingChange?: (state: Pending) => void };
 const box = "rounded-xl border border-slate-200 bg-white p-4 sm:p-5";
 export function usePending(dirty: boolean, busy: boolean, listener?: (state: Pending) => void) {
@@ -96,46 +94,5 @@ export function MonthlyReview({ onNavigate, onPendingChange }: Navigation) {
         </> : <Button variant="outline" onClick={() => onNavigate(step.tab)}>Open related records</Button>}<Button disabled={save.isPending || query.isFetching || (notes[step.id]?.trim().length ?? 0) < 5} onClick={() => save.mutate(step)}>Confirm reviewed</Button></div>
       </article>)}
     </>}
-  </section>;
-}
-
-type QuoteLine = { description: string; unit: string; quantity: string; rate: string };
-type QuoteForm = { company_id: string; title: string; status: string; quote_date: string; valid_until: string; contract_start: string | null; contract_end: string | null; payment_days: number; billing_mode: InvoiceBillingMode; lines: QuoteLine[]; service_percentage: string; esi_percentage: string; pf_percentage: string; cgst_percentage: string; sgst_percentage: string; terms: string; revision: number | null };
-type Quote = QuoteForm & { id: string; number: string; company_name: string; updated_at: string; created_at: string };
-const blankQuote = (): QuoteForm => ({ company_id: "", title: "Workforce services quotation", status: "Draft", quote_date: indiaToday(), valid_until: indiaToday(), contract_start: null, contract_end: null, payment_days: 30, billing_mode: "managed_services", lines: [{ description: "", unit: "Person / month", quantity: "1", rate: "" }], service_percentage: "0", esi_percentage: "0", pf_percentage: "0", cgst_percentage: "0", sgst_percentage: "0", terms: "", revision: null });
-export function Quotations({ onInvoiceDraft, onPendingChange }: { onInvoiceDraft: (seed: InvoiceDraftSeed) => void; onPendingChange?: (state: Pending) => void }) {
-  const [form, setForm] = useState(blankQuote);
-  const [id, setId] = useState<string>(() => crypto.randomUUID());
-  const [dirty, setDirty] = useState(false);
-  const [problem, setProblem] = useState("");
-  const [month, setMonth] = useState(previousMonth(indiaToday()));
-  const companies = useQuery({ queryKey: ["ops", "companies"], queryFn: getCompanies });
-  const query = useQuery({ queryKey: ["workflows", "quotations"], queryFn: () => apiGet<Quote[]>(ROOT + "/quotations") });
-  const reset = () => { setForm(blankQuote()); setId(crypto.randomUUID()); setDirty(false); setProblem(""); };
-  const save = useMutation({ mutationFn: () => apiPut<Quote>(`${ROOT}/quotations/${id}`, form), onSuccess: data => { const { id: savedId, number: _n, company_name: _c, created_at: _a, updated_at: _b, ...input } = data; setId(savedId); setForm(input); setDirty(false); setProblem(""); void query.refetch(); }, onError: error => setProblem(operationError(error)) });
-  const prepare = useMutation({ mutationFn: (quote: Quote) => apiGet<InvoiceDraftSeed>(`${ROOT}/quotations/${quote.id}/invoice-draft?month=${month}`), onSuccess: seed => { setProblem(""); onInvoiceDraft(seed); }, onError: error => setProblem(operationError(error)) });
-  const busy = save.isPending || prepare.isPending;
-  usePending(dirty, busy, onPendingChange);
-  const edit = (change: Partial<QuoteForm>) => { setForm(old => ({ ...old, ...change, status: old.status === "Approved" && !("status" in change) ? "Draft" : change.status ?? old.status })); setDirty(true); };
-  return <section className="space-y-5" data-testid="quotations-panel"><Heading title="Quotations & commercial terms" text="Record client pricing, service dates and payment terms. Approved terms can prepare an invoice for your review; no invoice is saved or message sent automatically."><Button disabled={busy} variant="outline" onClick={() => { if (!dirty || window.confirm("Discard unsaved quotation changes?")) reset(); }}><Plus className="size-4" />New quotation</Button></Heading>
-    <form className={`${box} space-y-4`} onSubmit={event => { event.preventDefault(); if (form.status === "Approved" && !window.confirm("Record these quotation terms as approved for reuse? This records your decision only; it does not send an offer or prove client acceptance.")) return; save.mutate(); }}><Problem text={problem} />
-      <fieldset disabled={busy} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><Field label="Company"><select required aria-label="Quotation company" className={selectClass} value={form.company_id} onChange={e => edit({ company_id: e.target.value })}><option value="">Select company</option>{companies.data?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field><Field label="Quotation title"><Input required maxLength={150} aria-label="Quotation title" value={form.title} onChange={e => edit({ title: e.target.value })} /></Field>
-        <Field label="Issue date"><DateInput required aria-label="Quotation date" value={form.quote_date} onValueChange={v => edit({ quote_date: v })} /></Field><Field label="Valid until"><DateInput required aria-label="Quotation valid until" value={form.valid_until} min={form.quote_date} onValueChange={v => edit({ valid_until: v })} /></Field>
-        <Field label="Service starts (optional)"><DateInput aria-label="Quotation service start" value={form.contract_start ?? ""} onValueChange={v => edit({ contract_start: v || null })} /></Field><Field label="Service ends (optional)"><DateInput aria-label="Quotation service end" value={form.contract_end ?? ""} min={form.contract_start ?? undefined} onValueChange={v => edit({ contract_end: v || null })} /></Field>
-        <Field label="Payment due after invoice (days)"><Input required type="number" min={0} max={365} step={1} aria-label="Quotation payment days" value={form.payment_days} onChange={e => edit({ payment_days: Number(e.target.value) })} /></Field><Field label="Recorded status"><select aria-label="Quotation status" className={selectClass} value={form.status} onChange={e => edit({ status: e.target.value })}>{["Draft", "Sent", "Approved", "Declined"].map(s => <option key={s}>{s}</option>)}</select></Field>
-        <Field label="Billing model"><select aria-label="Quotation billing model" className={selectClass} value={form.billing_mode} onChange={e => edit({ billing_mode: e.target.value as InvoiceBillingMode })}><option value="managed_services">Managed services · wages and charges</option><option value="services_only">Services only · service charges</option></select></Field></div>
-        <QueryStatus pending={companies.isPending} error={companies.error} retry={() => companies.refetch()} />
-        <h2 className="text-lg font-semibold">Estimated quantities and agreed rates</h2>{form.lines.map((line, index) => <div key={index} className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-2 xl:grid-cols-5"><div className="xl:col-span-2"><Field label="Role / service"><Input required maxLength={300} aria-label={`Quotation item ${index + 1} description`} value={line.description} onChange={e => edit({ lines: form.lines.map((r, i) => i === index ? { ...r, description: e.target.value } : r) })} /></Field></div><Field label="Unit"><select aria-label={`Quotation item ${index + 1} unit`} className={selectClass} value={line.unit} onChange={e => edit({ lines: form.lines.map((r, i) => i === index ? { ...r, unit: e.target.value } : r) })}>{["Person / month", "Person / day", "Hour", "Fixed amount"].map(u => <option key={u}>{u}</option>)}</select></Field><Field label="Quantity"><Input required type="number" step="0.01" min="0.01" max="1000000" aria-label={`Quotation item ${index + 1} quantity`} value={line.quantity} onChange={e => edit({ lines: form.lines.map((r, i) => i === index ? { ...r, quantity: e.target.value } : r) })} /></Field><Field label="Rate (₹)"><Input required type="number" step="0.01" min="0.01" max="1000000000" aria-label={`Quotation item ${index + 1} rate`} value={line.rate} onChange={e => edit({ lines: form.lines.map((r, i) => i === index ? { ...r, rate: e.target.value } : r) })} /></Field>{form.lines.length > 1 && <Button type="button" variant="outline" onClick={() => edit({ lines: form.lines.filter((_, i) => i !== index) })}>Remove item {index + 1}</Button>}</div>)}
-        <Button type="button" variant="outline" disabled={form.lines.length >= 30} onClick={() => edit({ lines: [...form.lines, { description: "", unit: "Person / month", quantity: "1", rate: "" }] })}>Add pricing item</Button>
-        <div className="grid gap-3 sm:grid-cols-3">{([["service_percentage", "Service charge (%)"], ["esi_percentage", "ESI charge (%)"], ["pf_percentage", "PF charge (%)"], ["cgst_percentage", "CGST (%)"], ["sgst_percentage", "SGST (%)"]] as const).map(([key, label]) => <Field key={key} label={label}><Input required type="number" min={0} max={100} step="0.01" aria-label={`Quotation ${label}`} value={form[key]} onChange={e => edit({ [key]: e.target.value })} /></Field>)}</div>
-        <p className="text-sm text-slate-500">Enter the rates and charge basis agreed with the client. Services-only billing uses the line amounts as a service-charge reference and excludes wage reimbursement, ESI and PF from the receivable. Editing approved pricing returns it to Draft.</p>
-        <Field label="Commercial terms / approval reference"><Textarea maxLength={1000} aria-label="Quotation terms" value={form.terms} onChange={e => edit({ terms: e.target.value })} placeholder="Billing basis, partial periods, approval reference and other agreed terms." /></Field>
-        <Button type="submit" disabled={companies.isError || companies.isPending}>{save.isPending ? "Saving…" : "Save quotation"}</Button>
-      </fieldset><p className="text-sm text-slate-500">“Sent” and “Approved” record actions handled outside the website. Attach signed agreements through Documents & Reminders. This screen does not create a signed contract.</p>
-    </form>
-    <div className={`${box} space-y-3`}><h2 className="text-lg font-semibold">Saved quotations</h2><Field label="Service month for invoice draft"><DateInput required type="month" aria-label="Quotation invoice service month" value={month} disabled={busy} onValueChange={v => { if (v) setMonth(v); }} /></Field><QueryStatus pending={query.isPending} error={query.error} retry={() => query.refetch()} />
-      {query.data?.map(q => <article key={q.id} className="space-y-3 rounded-lg border border-slate-200 p-4"><h3 className="font-semibold">{q.company_name} · {q.title}</h3><p className="break-all text-sm text-slate-500">{q.number}</p><p className="text-sm">{q.status} · Valid until {q.valid_until} · {q.lines.length} pricing items</p><p className="text-sm text-slate-600">{q.lines.map(l => `${l.description}: ${l.quantity} × ${rupees(l.rate)} / ${l.unit}`).join("; ")}</p><div className="flex flex-wrap gap-3"><Button variant="outline" disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved quotation changes?")) { const { id: nextId, number: _n, company_name: _c, created_at: _a, updated_at: _b, ...input } = q; setId(nextId); setForm(input); setDirty(false); setProblem(""); } }}>Review / edit</Button><a className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold" href={`/api${ROOT}/quotations/${q.id}/download/pdf`} target="_blank" rel="noopener noreferrer"><FileText className="size-4" />Download quotation</a><Button disabled={busy || q.status !== "Approved" || q.valid_until < indiaToday()} onClick={() => { if ((!dirty || window.confirm("Discard unsaved quotation changes before opening the invoice draft?"))) { setDirty(false); prepare.mutate(q); } }}>Prepare invoice draft</Button></div></article>)}
-      {query.data?.length === 0 && <p className="text-sm text-slate-500">No quotations saved yet.</p>}
-    </div>
   </section>;
 }

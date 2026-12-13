@@ -3,7 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
-import { DailyWork, MonthlyReview, Quotations } from "./BusinessWorkflows";
+import { DailyWork, MonthlyReview } from "./BusinessWorkflows";
+import { Quotations } from "./Quotations";
 import Invoices from "@/components/site/Invoices";
 import { allowedTab } from "@/lib/adminNavigation";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -118,4 +119,55 @@ it("keeps new financial workflows owner-only", () => {
     expect(allowedTab("owner", tab)).toBe(true);
     for (const role of [undefined, "finance", "attendance", "operator", "recruiter", "viewer"]) expect(allowedTab(role, tab)).toBe(false);
   }
+});
+
+it("quotes multiple recruitment requirements and previews fees before saving", async () => {
+  const writes: { url: string; body: unknown }[] = [];
+  const directory: { id: string; name: string }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      writes.push({ url, body: JSON.parse(String(init.body)) });
+      if (url.endsWith("/companies")) {
+        const company = { id: "new", name: "New Factory" };
+        directory.push(company);
+        return Response.json(company);
+      }
+      return Response.json({ service_charge: "16500", subtotal: "16500", cgst_amount: "0", sgst_amount: "0", total: "16500" });
+    }
+    return Response.json(url.includes("attendance-companies") ? directory : []);
+  }));
+  const cleanup = mount(<Quotations onInvoiceDraft={vi.fn()} />);
+  try {
+    await wait(() => expect(document.body.textContent).toContain("No quotations saved yet."));
+    click("Add company");
+    enter("New company name", "New Factory");
+    click("Save company");
+    await wait(() => expect(document.querySelector<HTMLSelectElement>('[aria-label="Quotation company"]')?.value).toBe("new"));
+
+    const placement = [...document.querySelectorAll("label")].find(label => label.textContent?.includes("One-Time Recruitment & Placement"))!;
+    act(() => placement.querySelector("input")!.click());
+    enter("Quotation item 1 description", "Machine operator");
+    enter("Quotation item 1 quantity", "2");
+    enter("Quotation item 1 rate", "5000");
+    click("Add role");
+    enter("Quotation item 2 description", "Shift lead");
+    enter("Quotation item 2 rate", "6500");
+    expect(document.body.textContent).toContain("3 expected placements");
+    expect(document.querySelector('[aria-label="Quotation ESI charge (%)"]')).toBeNull();
+
+    // Happy DOM checks decimal steps with floating-point remainder, which rejects valid rupee amounts.
+    vi.spyOn(HTMLFormElement.prototype, "reportValidity").mockReturnValue(true);
+    click("Calculate estimate");
+    await wait(() => expect(document.body.textContent).toContain("₹16,500.00"));
+    expect(writes.at(-1)).toMatchObject({
+      url: "/api/admin/workflows/quotations/preview",
+      body: { company_id: "new", service_type: "one_time_recruitment", lines: [
+        { description: "Machine operator", quantity: "2", rate: "5000", unit: "Placement" },
+        { description: "Shift lead", quantity: "1", rate: "6500", unit: "Placement" },
+      ] },
+    });
+    expect(writes).toHaveLength(2);
+    enter("Quotation item 2 rate", "6000");
+    expect(document.body.textContent).not.toContain("₹16,500.00");
+  } finally { cleanup(); }
 });

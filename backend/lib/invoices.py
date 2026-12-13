@@ -13,7 +13,7 @@ Money = Annotated[Decimal, Field(ge=0, le=1_000_000_000, decimal_places=2, allow
 Quantity = Annotated[Decimal, Field(ge=0, le=1_000_000, decimal_places=2, allow_inf_nan=False)]
 Percentage = Annotated[Decimal, Field(ge=0, le=100, decimal_places=2, allow_inf_nan=False)]
 InvoiceNumber = Annotated[str, Field(min_length=1, max_length=16, pattern=r"^[A-Za-z0-9/-]+$")]
-BillingMode = Literal["managed_services", "services_only"]
+BillingMode = Literal["managed_services", "services_only", "placement_services"]
 LineKey = Literal["skilled_men", "skilled_women", "semi_men", "semi_women", "unskilled_men", "unskilled_women", "overtime", "other", "men", "women"] | Annotated[str, Field(pattern=r"^item_[A-Za-z0-9_-]{1,64}$")]
 LineAmount = Annotated[Decimal, Field(ge=0, le=1_000_000_000_000_000, decimal_places=2, allow_inf_nan=False)]
 LINE_LABELS = {
@@ -27,7 +27,7 @@ LINE_LABELS = {
     "other": ("Other charges", "N/A"),
 }
 SERVICE_LINE_LABELS = {"men": ("Manpower supply", "Men"), "women": ("Manpower supply", "Women")}
-BILLING_LABELS = {"managed_services": "Managed services", "services_only": "Services only"}
+BILLING_LABELS = {"managed_services": "Managed services", "services_only": "Services only", "placement_services": "One-Time Recruitment & Placement"}
 
 
 class InvoiceModel(BaseModel):
@@ -112,6 +112,7 @@ class InvoiceInput(InvoiceModel):
     supplier: InvoiceProfile = Field(default_factory=InvoiceProfile)
     lines: list[InvoiceLine] = Field(default_factory=default_lines, min_length=1, max_length=50)
     service_percentage: Percentage = Decimal("0")
+    fixed_service_charge: LineAmount | None = None
     # Statutory contribution percentages are editable because the applicable
     # rate and wage basis can differ between client agreements.
     esi_percentage: Percentage = Decimal("0")
@@ -148,7 +149,15 @@ class InvoiceInput(InvoiceModel):
         # A stable order keeps saved invoices and both exports aligned with the template.
         if not any(custom):
             self.lines.sort(key=lambda line: list(self.line_labels).index(line.key))
-        if self.billing_mode == "services_only":
+        if self.fixed_service_charge is not None and (
+            self.billing_mode != "managed_services" or not all(custom) or self.service_percentage
+        ):
+            raise ValueError("Use a fixed service charge with custom managed-service items and no service percentage")
+        if self.billing_mode == "placement_services":
+            if not all(custom):
+                raise ValueError("Enter placement fees as custom invoice items")
+            self.service_percentage = Decimal("0")
+        if self.billing_mode != "managed_services":
             # Wages are only a service-charge reference in this mode, so wage
             # reimbursements and statutory contributions are not receivable.
             self.esi_percentage = Decimal("0")
@@ -202,10 +211,14 @@ def calculate_invoice(invoice: InvoiceInput) -> InvoiceTotals:
     amounts = {line.key: round_money(line.amount if line.is_custom and line.amount is not None else line.quantity * line.rate) for line in invoice.lines}
     base = sum(amounts.values(), Decimal("0.00"))
     service = round_money(base * invoice.service_percentage / Decimal("100"))
+    if invoice.billing_mode == "placement_services":
+        service = base
+    elif invoice.fixed_service_charge is not None:
+        service = invoice.fixed_service_charge
     esi = round_money(base * invoice.esi_percentage / Decimal("100"))
     pf = round_money(base * invoice.pf_percentage / Decimal("100"))
     # Services-only wages are a calculation reference, never an amount receivable.
-    subtotal = service if invoice.billing_mode == "services_only" else base + esi + pf + service
+    subtotal = base + esi + pf + service if invoice.billing_mode == "managed_services" else service
     cgst = round_money(subtotal * (invoice.cgst_percentage or Decimal("0")) / Decimal("100"))
     sgst = round_money(subtotal * (invoice.sgst_percentage or Decimal("0")) / Decimal("100"))
     gst = cgst + sgst if invoice.uses_gst_percentages else invoice.gst_amount
