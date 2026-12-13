@@ -93,6 +93,8 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
   const profile = useQuery({ queryKey: ["invoice-profile"], queryFn: () => apiGet<Profile>("/admin/invoices/profile"), staleTime: Infinity });
   const companies = useQuery({ queryKey: ["invoice-companies"], queryFn: () => apiGet<Company[]>("/admin/invoices/companies") });
   const selectedCompany = companies.data?.find((company) => company.id === companyId);
+  const needsDraftCompany = !form.company_id && !saved && Boolean(form.client_name);
+  const showInvoice = Boolean(selectedCompany || saved || needsDraftCompany);
   const history = useQuery({ queryKey: ["invoices", billingMode, companyId, search, statusFilter, page], queryFn: () => apiGet<InvoicePage>(`/admin/invoices?page=${page}&q=${encodeURIComponent(search)}${billingMode ? `&billing_mode=${billingMode}` : ""}${companyId ? `&company_id=${companyId}` : ""}${statusFilter ? `&payment_status=${statusFilter}` : ""}`) });
 
   useEffect(() => {
@@ -117,7 +119,7 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  const preview = useQuery({ queryKey: ["invoice-preview", previewInput], queryFn: () => apiPost<Totals>("/admin/invoices/preview", previewInput), retry: false, enabled: !!selectedCompany || !!saved });
+  const preview = useQuery({ queryKey: ["invoice-preview", previewInput], queryFn: () => apiPost<Totals>("/admin/invoices/preview", previewInput), retry: false, enabled: showInvoice });
   const previewCurrent = JSON.stringify(previewInput) === JSON.stringify(formData(form));
   const totals = previewCurrent ? preview.data : undefined;
   const edit = (change: Partial<Form>) => { setForm((current) => ({ ...current, ...change })); setDirty(true); setProblem(""); };
@@ -162,11 +164,12 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
     onSuccess: (company) => {
       qc.setQueryData<Company[]>(["invoice-companies"], (current) => [...(current || []), company].sort((a, b) => a.name.localeCompare(b.name)));
       refreshCompanyQueries(qc);
-      startForCompany(company);
+      if (needsDraftCompany) linkDraftCompany(company);
+      else startForCompany(company);
       setShowCompanyForm(false);
       setCompanyForm({ name: "", address: "", gstin: "" });
       setCompanyProblem("");
-      toast.success(`${company.name} added. The invoice template is ready.`);
+      toast.success(`${company.name} added.`);
     },
     onError: (error) => { const message = errorMessage(error); setCompanyProblem(message); toast.error(message); },
   });
@@ -212,7 +215,13 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
     setStatusFilter("");
     setPage(1);
   }
+  function linkDraftCompany(company: Company) {
+    setCompanyId(company.id);
+    setPage(1);
+    edit({ company_id: company.id, client_name: company.name, client_address: company.address, client_gstin: company.gstin });
+  }
   const saveAs = (format?: "pdf" | "xlsx") => {
+    if (needsDraftCompany) return;
     if (!(format && saved && !dirty) && !formRef.current?.reportValidity()) return;
     setProblem("");
     save.mutate(format);
@@ -252,14 +261,26 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
       {!!billingMode && <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
         <h2 className="mb-4 font-semibold text-[#0F2444]">2. Select company for {invoiceBillingLabel(billingMode).toLowerCase()}</h2>
         <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-1 basis-64"><Label htmlFor="invoice-company" className="mb-2 flex items-center gap-2 font-semibold text-[#0F2444]"><Building2 className="h-4 w-4 text-[#C2410C]" /> Company</Label><select id="invoice-company" className={selectStyle} value={companyId} disabled={busy} data-testid="invoice-company" onChange={(event) => { if (discardChanges()) startForCompany(companies.data?.find((company) => company.id === event.target.value)); }}><option value="">Select a company</option>{companies.data.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}</select></div>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => { setShowCompanyForm(!showCompanyForm); setCompanyProblem(""); }} data-testid="invoice-add-company"><Plus className="mr-2 h-4 w-4" /> Add company</Button>
+          <div className="min-w-0 flex-1 basis-64"><Label htmlFor="invoice-company" className="mb-2 flex items-center gap-2 font-semibold text-[#0F2444]"><Building2 className="h-4 w-4 text-[#C2410C]" /> Company</Label><select id="invoice-company" className={selectStyle} value={companyId} disabled={busy} data-testid="invoice-company" onChange={(event) => {
+            const company = companies.data?.find((item) => item.id === event.target.value);
+            if (needsDraftCompany) {
+              if (company) linkDraftCompany(company);
+              return;
+            }
+            if (discardChanges()) startForCompany(company);
+          }}><option value="">Select a company</option>{companies.data.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}</select></div>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => {
+            if (!showCompanyForm && needsDraftCompany) setCompanyForm(current => ({ ...current, name: current.name || form.client_name }));
+            setShowCompanyForm(!showCompanyForm);
+            setCompanyProblem("");
+          }} data-testid="invoice-add-company"><Plus className="mr-2 h-4 w-4" /> Add company</Button>
           <Button type="button" variant="outline" disabled={busy || !selectedCompany} className="border-red-200 text-red-700" data-testid="invoice-delete-company" onClick={() => {
             if (selectedCompany && discardChanges() && window.confirm(`Delete ${selectedCompany.name} from the active Workforce, Payroll and Invoice company lists? Saved invoices, payroll, employee profiles and assignments are kept. You can restore this company below.`)) removeCompany.mutate(selectedCompany);
           }}><Trash2 className="mr-2 h-4 w-4" /> Delete company</Button>
         </div>
         <p className="mt-2 text-xs text-slate-500">Companies are shared with Company Workforce and Payroll. Selecting a company fills its billing details and shows its saved invoices below.</p>
-        {showCompanyForm && <form className="mt-5 space-y-4 border-t border-slate-200 pt-5" onSubmit={(event) => { event.preventDefault(); if (discardChanges()) addCompany.mutate(); }} data-testid="invoice-company-form">
+        {needsDraftCompany && <p className="mt-2 text-sm text-slate-700">Select or add a company to save this invoice draft for <strong>{form.client_name}</strong>.</p>}
+        {showCompanyForm && <form className="mt-5 space-y-4 border-t border-slate-200 pt-5" onSubmit={(event) => { event.preventDefault(); if (needsDraftCompany || discardChanges()) addCompany.mutate(); }} data-testid="invoice-company-form">
           <fieldset disabled={busy} className="grid min-w-0 gap-4 sm:grid-cols-2">
             <div><Label htmlFor="invoice-company-name" className="mb-2 block">Company name *</Label><Input id="invoice-company-name" required maxLength={150} value={companyForm.name} onChange={(event) => setCompanyForm({ ...companyForm, name: event.target.value })} /></div>
             <div><Label htmlFor="invoice-company-gstin" className="mb-2 block">Company GSTIN</Label><Input id="invoice-company-gstin" maxLength={30} value={companyForm.gstin} onChange={(event) => setCompanyForm({ ...companyForm, gstin: event.target.value })} /></div>
@@ -270,8 +291,8 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
         </form>}
       </div>}
       {!!billingMode && <CompanyDirectory />}
-      {!selectedCompany && !saved && <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">{!billingMode ? "Choose Managed services or Services only above to select a company." : companies.data.length ? "Select a company above to open the invoice template." : "Add your first company above, then enter quantities, wages and percentages in its invoice template."}</div>}
-      {(!!selectedCompany || !!saved) && <form ref={formRef} onSubmit={(event) => { event.preventDefault(); saveAs(); }} className="space-y-6">
+      {!showInvoice && <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">{!billingMode ? "Choose Managed services or Services only above to select a company." : companies.data.length ? "Select a company above to open the invoice template." : "Add your first company above, then enter quantities, wages and percentages in its invoice template."}</div>}
+      {showInvoice && <form ref={formRef} onSubmit={(event) => { event.preventDefault(); saveAs(); }} className="space-y-6">
         <fieldset disabled={busy} className="min-w-0 space-y-6">
           <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
             <h2 className="mb-2 flex items-center justify-center gap-2 text-center font-semibold text-[#0F2444]" data-testid="invoice-heading"><FileText className="h-4 w-4 shrink-0 text-[#C2410C]" /><span className="min-w-0 break-words">{form.invoice_number || "New invoice"}</span></h2>
@@ -280,7 +301,7 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
             {saved?.lines.some((line) => !line.key.startsWith("item_")) && <p className="mb-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-950">This saved invoice has been opened as editable items with its recorded row amounts. Review the descriptions. Saving or downloading applies the new item layout.</p>}
             <div className="grid gap-4 sm:grid-cols-2">
               <div><Label htmlFor="invoice-number" className="mb-2 block">Invoice number *</Label><Input id="invoice-number" required maxLength={16} pattern={"[A-Za-z0-9\\/\\-]+"} value={form.invoice_number} onChange={(e) => edit({ invoice_number: e.target.value })} aria-describedby="invoice-number-help" data-testid="invoice-number" /><p id="invoice-number-help" className="mt-1 text-xs text-slate-500">Enter your own invoice number. Use up to 16 letters, numbers, / or -.</p></div>
-              <div><Label htmlFor="invoice-client" className="mb-2 block">Client / company name *</Label><Input id="invoice-client" value={form.client_name} readOnly={!!form.company_id} required maxLength={150} onChange={(e) => edit({ client_name: e.target.value })} data-testid="invoice-client" /></div>
+              <div><Label htmlFor="invoice-client" className="mb-2 block">Client / company name *</Label><Input id="invoice-client" value={form.client_name} readOnly={!!form.company_id || needsDraftCompany} required maxLength={150} onChange={(e) => edit({ client_name: e.target.value })} data-testid="invoice-client" /></div>
               <div><Label htmlFor="invoice-service-month" className="mb-2 block">Service month *</Label><DateInput id="invoice-service-month" type="month" required value={form.service_month} onValueChange={(value) => edit({ service_month: value, billing_period: value ? monthLabel(value) : "" })} data-testid="invoice-service-month" /><p className="mt-1 text-xs text-slate-500">Choose the month the work was done. October services billed in November count as October revenue.</p></div>
               <div><Label htmlFor="invoice-date" className="mb-2 block">Invoice date *</Label><DateInput id="invoice-date" required value={form.invoice_date} onValueChange={(invoiceDate) => {
                 if (!saved && invoiceDate && form.service_month === previousMonth(form.invoice_date)) { const serviceMonth = previousMonth(invoiceDate); edit({ invoice_date: invoiceDate, service_month: serviceMonth, billing_period: monthLabel(serviceMonth) }); }
@@ -358,9 +379,9 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
           <div><Label htmlFor="invoice-notes" className="mb-2 block">Notes / payment terms</Label><Textarea id="invoice-notes" value={form.notes} maxLength={1000} onChange={(e) => edit({ notes: e.target.value })} /></div>
           {problem && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{problem}</p>}
           <div className="flex flex-wrap gap-3">
-            <Button type="submit" className="bg-[#C2410C] text-white hover:bg-[#9A3412]" data-testid="invoice-save">{save.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />} Save invoice</Button>
-            <Button type="button" variant="outline" onClick={() => saveAs("pdf")} data-testid="invoice-download-pdf"><Download className="mr-2 h-4 w-4" /> Download PDF</Button>
-            <Button type="button" variant="outline" onClick={() => saveAs("xlsx")} data-testid="invoice-download-xlsx"><Download className="mr-2 h-4 w-4" /> Download Excel</Button>
+            <Button type="submit" className="bg-[#C2410C] text-white hover:bg-[#9A3412]" disabled={needsDraftCompany} data-testid="invoice-save">{save.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />} Save invoice</Button>
+            <Button type="button" variant="outline" onClick={() => saveAs("pdf")} disabled={needsDraftCompany} data-testid="invoice-download-pdf"><Download className="mr-2 h-4 w-4" /> Download PDF</Button>
+            <Button type="button" variant="outline" onClick={() => saveAs("xlsx")} disabled={needsDraftCompany} data-testid="invoice-download-xlsx"><Download className="mr-2 h-4 w-4" /> Download Excel</Button>
             {saved && <Button type="button" variant="outline" className="border-red-200 text-red-700 hover:bg-red-50" onClick={() => confirmDelete(saved)} data-testid="invoice-delete-current"><Trash2 className="mr-2 h-4 w-4" /> Delete invoice</Button>}
           </div>
           <p className="text-xs text-slate-500">Downloads use the saved invoice and save any changes first. Excel keeps editable formulas and your original template.</p>

@@ -185,15 +185,21 @@ async def quotations():
     return await db.quotations.find({}, {"_id": 0}).sort("updated_at", -1).to_list(2000)
 
 
+async def quotation_client(payload: QuoteInput):
+    if payload.company_name:
+        return {"name": payload.company_name}
+    return await operations.company(payload.company_id)
+
+
 @router.post("/quotations/preview", response_model=InvoiceTotals)
 async def preview_quotation(payload: QuoteInput):
-    c = await operations.company(payload.company_id)
+    c = await quotation_client(payload)
     return calculate_invoice(quote_invoice(payload, c, payload.quote_date.isoformat()[:7]))
 
 
 @router.put("/quotations/{quote_id}", response_model=Quote)
 async def save_quotation(quote_id: UUID, payload: QuoteInput):
-    c = await operations.company(payload.company_id)
+    c = await quotation_client(payload)
     # Validate every saved pricing combination with the existing invoice engine.
     calculate_invoice(quote_invoice(payload, c, payload.quote_date.isoformat()[:7]))
     return await write("quotations", str(quote_id), {**payload.model_dump(mode="json", exclude={"revision"}),
@@ -211,7 +217,7 @@ async def quotation_invoice(quote_id: UUID, month: str = Query(pattern=MONTH_PAT
     last = f"{month}-{calendar.monthrange(int(month[:4]), int(month[5:]))[1]:02d}"
     if (q.get("contract_start") and q["contract_start"] > last) or (q.get("contract_end") and q["contract_end"] < first):
         raise HTTPException(422, "The service month is outside the recorded contract dates")
-    c = await operations.company(q["company_id"])
+    c = await operations.company(q["company_id"]) if q.get("company_id") else {"name": q["company_name"]}
     profile = await db.settings.find_one({"id": "invoice_profile"})
     pricing = QuoteInput.model_validate({k: v for k, v in q.items() if k in QuoteInput.model_fields})
     draft = quote_invoice(pricing, c, month, InvoiceProfile(**profile["profile"]) if profile else None)

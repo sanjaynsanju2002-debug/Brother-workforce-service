@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { FileText, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,9 +8,8 @@ import { DateInput } from "@/components/ui/date-input";
 import { Field, Heading, Problem, QueryStatus } from "@/components/operations/Common";
 import type { InvoiceDraftSeed } from "@/components/site/Invoices";
 import { apiGet, apiPost, apiPut } from "@/lib/api";
-import { refreshCompanyQueries } from "@/lib/companyQueries";
 import { indiaToday, previousMonth, rupees } from "@/lib/finance";
-import { getCompanies, operationError, selectClass } from "@/lib/operations";
+import { operationError, selectClass } from "@/lib/operations";
 import { usePending, type Pending } from "./BusinessWorkflows";
 
 const ROOT = "/admin/workflows/quotations";
@@ -23,7 +22,8 @@ const serviceNames = {
 type ServiceType = keyof typeof serviceNames;
 type QuoteLine = { description: string; unit: string; quantity: string; rate: string };
 type QuoteForm = {
-  company_id: string;
+  company_id: string | null;
+  company_name: string;
   title: string;
   status: string;
   quote_date: string;
@@ -46,7 +46,7 @@ type QuoteForm = {
   terms: string;
   revision: number | null;
 };
-type Quote = QuoteForm & { id: string; number: string; company_name: string; updated_at: string; created_at: string };
+type Quote = QuoteForm & { id: string; number: string; updated_at: string; created_at: string };
 type Estimate = {
   base_amount: string; service_charge: string; esi_amount: string; pf_amount: string;
   subtotal: string; cgst_amount: string; sgst_amount: string; total: string;
@@ -60,7 +60,7 @@ function blankQuote(): QuoteForm {
   const validUntil = new Date(issueDate);
   validUntil.setUTCDate(validUntil.getUTCDate() + 30);
   return {
-    company_id: "", title: "Workforce services quotation", status: "Draft",
+    company_id: null, company_name: "", title: "Workforce services quotation", status: "Draft",
     quote_date: issueDate, valid_until: validUntil.toISOString().slice(0, 10),
     contract_start: null, contract_end: null, payment_days: 30, service_type: "managed_staffing",
     billing_mode: "managed_services", worksite: "Mysuru, Karnataka",
@@ -74,27 +74,21 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
   onInvoiceDraft: (seed: InvoiceDraftSeed) => void;
   onPendingChange?: (state: Pending) => void;
 }) {
-  const qc = useQueryClient();
   const [form, setForm] = useState(blankQuote);
   const [id, setId] = useState<string>(() => crypto.randomUUID());
   const [dirty, setDirty] = useState(false);
   const [problem, setProblem] = useState("");
   const [month, setMonth] = useState(previousMonth(indiaToday()));
-  const [addingCompany, setAddingCompany] = useState(false);
-  const [companyName, setCompanyName] = useState("");
   const [notice, setNotice] = useState("");
-  const companies = useQuery({ queryKey: ["ops", "companies"], queryFn: getCompanies });
   const quotes = useQuery({ queryKey: ["workflows", "quotations"], queryFn: () => apiGet<Quote[]>(ROOT) });
   const onError = (error: unknown) => setProblem(operationError(error));
 
   const preview = useMutation({ mutationFn: () => apiPost<Estimate>(ROOT + "/preview", form), onError });
-  const loadQuote = ({ id: nextId, number: _n, company_name: _c, created_at: _a, updated_at: _b, ...input }: Quote) => {
+  const loadQuote = ({ id: nextId, number: _n, created_at: _a, updated_at: _b, ...input }: Quote) => {
     setId(nextId);
     setForm(input);
     setDirty(false);
     setProblem("");
-    setAddingCompany(false);
-    setCompanyName("");
     preview.reset();
   };
   const save = useMutation({
@@ -110,30 +104,13 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
     mutationFn: (quote: Quote) => apiGet<InvoiceDraftSeed>(`${ROOT}/${quote.id}/invoice-draft?month=${month}`),
     onSuccess: seed => {
       setDirty(false);
-      setCompanyName("");
       setProblem("");
       onInvoiceDraft(seed);
     },
     onError,
   });
-  const addCompany = useMutation({
-    mutationFn: () => apiPost<{ id: string; name: string }>("/admin/invoices/companies", { name: companyName.trim() }),
-    onSuccess: company => {
-      qc.setQueryData<Awaited<ReturnType<typeof getCompanies>>>(["ops", "companies"], current =>
-        current?.some(item => item.id === company.id) ? current : [...(current ?? []), company].sort((a, b) => a.name.localeCompare(b.name)),
-      );
-      refreshCompanyQueries(qc);
-      edit({ company_id: company.id });
-      setAddingCompany(false);
-      setCompanyName("");
-      setNotice(`${company.name} added to the company directory.`);
-    },
-    onError,
-  });
-
-  const busy = save.isPending || prepare.isPending || preview.isPending || addCompany.isPending;
-  const unsaved = dirty || Boolean(companyName.trim());
-  usePending(unsaved, busy, onPendingChange);
+  const busy = save.isPending || prepare.isPending || preview.isPending;
+  usePending(dirty, busy, onPendingChange);
 
   const edit = (change: Partial<QuoteForm>) => {
     setForm(old => ({ ...old, ...change, status: change.status ?? (old.status === "Approved" ? "Draft" : old.status) }));
@@ -155,7 +132,7 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
       service_fee_per_worker: null, service_percentage: "0", esi_percentage: "0", pf_percentage: "0",
     });
   };
-  const confirmDiscard = () => !unsaved || window.confirm("Discard unsaved quotation changes?");
+  const confirmDiscard = () => !dirty || window.confirm("Discard unsaved quotation changes?");
   const reset = () => {
     if (!confirmDiscard()) return;
     setForm(blankQuote());
@@ -163,8 +140,6 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
     setDirty(false);
     setProblem("");
     setNotice("");
-    setAddingCompany(false);
-    setCompanyName("");
     preview.reset();
   };
 
@@ -200,30 +175,11 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
         <h2 className="text-lg font-semibold">Company and requirements</h2>
         <div className={grid}>
           <Field label="Company name">
-            <div className="flex flex-wrap items-center gap-2">
-              <select required aria-label="Quotation company" className={`${selectClass} min-w-44 flex-1`} value={form.company_id} onChange={e => edit({ company_id: e.target.value })}>
-                <option value="">Select company</option>
-                {companies.data?.map(company => <option key={company.id} value={company.id}>{company.name}</option>)}
-              </select>
-              <Button type="button" variant="outline" onClick={() => {
-                setAddingCompany(!addingCompany);
-                setCompanyName("");
-                setProblem("");
-              }}>{addingCompany ? "Cancel" : "Add company"}</Button>
-            </div>
+            <Input required maxLength={150} aria-label="Company name" value={form.company_name}
+              onChange={e => edit({ company_name: e.target.value, company_id: null })} />
           </Field>
           <Field label="Contact person (optional)"><Input maxLength={150} aria-label="Quotation contact person" value={form.contact_name ?? ""} onChange={e => edit({ contact_name: e.target.value })} /></Field>
-          {addingCompany && <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
-            <Field label="New company name"><Input maxLength={150} aria-label="New company name" value={companyName} onChange={e => setCompanyName(e.target.value)} onKeyDown={e => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (companyName.trim()) addCompany.mutate();
-              }
-            }} /></Field>
-            <Button type="button" variant="outline" disabled={!companyName.trim()} onClick={() => addCompany.mutate()}>{addCompany.isPending ? "Adding…" : "Save company"}</Button>
-          </div>}
         </div>
-        <QueryStatus pending={companies.isPending} error={companies.error} retry={() => companies.refetch()} />
         <div className={grid}>
           <Field label="Quotation title"><Input required maxLength={150} aria-label="Quotation title" value={form.title} onChange={e => edit({ title: e.target.value })} /></Field>
           <Field label="Worksite"><Input maxLength={200} aria-label="Quotation worksite" value={form.worksite ?? ""} onChange={e => edit({ worksite: e.target.value })} /></Field>
@@ -311,8 +267,8 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
           {notice && <p className="text-sm text-green-800">{notice}</p>}
         </div>
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" disabled={companies.isError || companies.isPending}>{save.isPending ? "Saving…" : "Save quotation"}</Button>
-          <Button type="button" variant="outline" disabled={companies.isError || companies.isPending} onClick={event => {
+          <Button type="submit" disabled={!form.company_name.trim()}>{save.isPending ? "Saving…" : "Save quotation"}</Button>
+          <Button type="button" variant="outline" disabled={!form.company_name.trim()} onClick={event => {
             if (!event.currentTarget.form?.reportValidity()) return;
             setProblem("");
             setNotice("");

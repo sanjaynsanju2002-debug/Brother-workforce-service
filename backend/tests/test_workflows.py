@@ -133,6 +133,38 @@ async def test_approved_quote_populates_draft_without_saving_invoice(workflow_st
         assert (await c.put(route, json=body)).status_code == 409
 
 @pytest.mark.asyncio
+async def test_quotation_uses_a_typed_company_name_without_registering_it(workflow_store):
+    async with session() as c:
+        await login(c)
+        path = f"{ROOT}/quotations"
+        route = f"{path}/{uuid4()}"
+        body = quote_payload(None, company_name="  Prospect Machine Works  ", status="Approved")
+        invalid = await c.put(route, json={**body, "company_name": " "})
+        assert invalid.status_code == 422
+        preview = await c.post(path + "/preview", json=body)
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["total"] == "41536.00"
+
+        saved = await c.put(route, json=body)
+        assert saved.status_code == 200, saved.text
+        quote = saved.json()
+        assert quote["company_name"] == "Prospect Machine Works" and quote["company_id"] is None
+        listing = await c.get(path)
+        assert listing.json()[0]["company_name"] == "Prospect Machine Works"
+
+        pdf = await c.get(route + "/download/pdf")
+        assert pdf.status_code == 200, pdf.text
+        text = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.content)).pages)
+        assert "Prospect Machine Works" in text
+
+        draft = await c.get(route + "/invoice-draft?month=2026-11")
+        assert draft.status_code == 200, draft.text
+        assert draft.json()["client_name"] == "Prospect Machine Works" and draft.json()["company_id"] is None
+        assert not workflow_store.clients.records and not workflow_store.invoice_companies.records
+        assert not workflow_store.invoices.records
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "service_type, unit, rates, charges, fee, subtotal, total, label",
     [
