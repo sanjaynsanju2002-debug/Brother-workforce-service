@@ -13,10 +13,11 @@ from starlette.concurrency import run_in_threadpool
 from lib.auth import require_owner
 from lib.db import db
 from lib.enquiries import due_enquiries
-from lib.invoices import BILLING_LABELS, InvoiceInput, InvoiceLine, InvoiceProfile, InvoiceTotals, calculate_invoice
+from lib.invoices import InvoiceInput, InvoiceLine, InvoiceProfile, InvoiceTotals, calculate_invoice
 from lib.ledger import amount, money, received, salary_paid, today
 from lib.months import MONTH_PATTERN, month_label
-from models.workflows import WorkTaskInput, WorkTask, ReviewInput, MonthReview, QuoteInput, Quote, QUOTATION_LABELS
+from lib.quotation_exports import export_quotation_pdf
+from models.workflows import WorkTaskInput, WorkTask, ReviewInput, MonthReview, QuoteInput, Quote
 from routers import operations
 
 router = APIRouter(prefix="/admin/workflows", dependencies=[Depends(require_owner)])
@@ -232,60 +233,10 @@ async def quotation_invoice(quote_id: UUID, month: str = Query(pattern=MONTH_PAT
 
 @router.get("/quotations/{quote_id}/download/pdf")
 async def quotation_pdf(quote_id: UUID):
-    from routers.payments import pdf_document
     q = await db.quotations.find_one({"id": str(quote_id)})
     if not q:
         raise HTTPException(404, "Quotation not found")
-    pricing = QuoteInput.model_validate({k: v for k, v in q.items() if k in QuoteInput.model_fields})
-    totals = calculate_invoice(quote_invoice(pricing, {"name": q["company_name"]}, q["quote_date"][:7]))
-    placement = pricing.service_type == "one_time_recruitment"
-    entries = [
-        ("Quotation", q["number"]), ("Subject", q["title"]), ("Company", q["company_name"]),
-        ("Service", QUOTATION_LABELS[pricing.service_type] if pricing.service_type else BILLING_LABELS[pricing.billing_mode]),
-        ("Issued", q["quote_date"]), ("Valid until", q["valid_until"]),
-    ]
-    if pricing.contact_name:
-        entries.append(("Attention", pricing.contact_name))
-    if pricing.worksite:
-        entries.append(("Worksite", pricing.worksite))
-    if pricing.scope:
-        entries.append(("Scope and shifts", pricing.scope))
-    if pricing.service_type:
-        entries.append(("Total requirements", f"{sum(line.quantity for line in pricing.lines):.0f} {'expected placements' if placement else 'workers'}"))
-    else:
-        entries.append(("Recorded status", f"{q['status']} (internal record; not proof of client acceptance)"))
-    for i, line in enumerate(pricing.lines):
-        entries.append((
-            line.description,
-            f"{line.quantity:g} × INR {money(line.rate)} per {line.unit.lower()} = INR {money(totals.line_amounts[f'item_quote_{i}'])}",
-        ))
-    if placement:
-        entries.append(("Placement fees", f"INR {money(totals.service_charge)}"))
-    else:
-        reference_only = not pricing.service_type and pricing.billing_mode == "services_only"
-        entries.append(("Wage reference" if reference_only else "Staffing charges", f"INR {money(totals.base_amount)}"))
-        if not reference_only:
-            entries.extend([
-                (f"ESI ({pricing.esi_percentage:g}%)", f"INR {money(totals.esi_amount)}"),
-                (f"PF ({pricing.pf_percentage:g}%)", f"INR {money(totals.pf_amount)}"),
-            ])
-        fee_basis = (f"INR {money(pricing.service_fee_per_worker)} per worker per month"
-                     if pricing.service_fee_per_worker is not None else f"{pricing.service_percentage:g}%")
-        entries.append((f"Service charge ({fee_basis})", f"INR {money(totals.service_charge)}"))
-    entries.extend([
-        ("Subtotal before GST", f"INR {money(totals.subtotal)}"),
-        (f"CGST ({pricing.cgst_percentage:g}%)", f"INR {money(totals.cgst_amount)}"),
-        (f"SGST ({pricing.sgst_percentage:g}%)", f"INR {money(totals.sgst_amount)}"),
-        ("Estimated monthly total" if pricing.service_type == "managed_staffing" else "Estimated total", f"INR {money(totals.total)}"),
-        ("Payment due", f"{pricing.payment_days} days from the invoice date"),
-    ])
-    if pricing.contract_start:
-        entries.append(("Service starts", pricing.contract_start.isoformat()))
-    if pricing.contract_end:
-        entries.append(("Service ends", pricing.contract_end.isoformat()))
-    if pricing.terms:
-        entries.append(("Commercial terms", pricing.terms))
-    entries.append(("Billing basis", "Fees apply to successful placements under the agreed terms." if placement
-                    else "Invoices are based on actual quantities and the agreed billing terms."))
-    content = await run_in_threadpool(pdf_document, "Workforce quotation", entries)
+    quote = Quote.model_validate({k: v for k, v in q.items() if k in Quote.model_fields})
+    totals = calculate_invoice(quote_invoice(quote, {"name": quote.company_name}, quote.quote_date.isoformat()[:7]))
+    content = await run_in_threadpool(export_quotation_pdf, quote, totals)
     return Response(content, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{q["number"]}.pdf"', "Cache-Control": "private, no-store"})
