@@ -194,7 +194,7 @@ async def list_invoices(
 ):
     filters = []
     if billing_mode:
-        filters.append({"billing_mode": {"$in": [None, "managed_services"]} if billing_mode == "managed_services" else "services_only"})
+        filters.append({"billing_mode": {"$in": [None, "managed_services"]} if billing_mode == "managed_services" else billing_mode})
     if company_id:
         company = await find_company(company_id)
         # Include earlier invoices for the same bill-to name without altering their

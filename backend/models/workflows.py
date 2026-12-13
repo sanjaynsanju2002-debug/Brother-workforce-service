@@ -40,9 +40,16 @@ class MonthReview(ReviewInput):
     updated_at: datetime
 
 
+QuotationType = Literal["managed_staffing", "one_time_recruitment"]
+QUOTATION_LABELS = {
+    "managed_staffing": "Managed Staffing Services",
+    "one_time_recruitment": "One-Time Recruitment & Placement",
+}
+
+
 class QuoteLine(InvoiceModel):
     description: str = Field(min_length=1, max_length=300)
-    unit: Literal["Person / month", "Person / day", "Hour", "Fixed amount"] = "Person / month"
+    unit: Literal["Person / month", "Person / day", "Hour", "Fixed amount", "Placement"] = "Person / month"
     quantity: Quantity = Field(gt=0)
     rate: Money = Field(gt=0)
 
@@ -56,7 +63,12 @@ class QuoteInput(InvoiceModel):
     contract_start: date | None = None
     contract_end: date | None = None
     payment_days: int = Field(default=30, ge=0, le=365)
+    service_type: QuotationType | None = None
     billing_mode: BillingMode = "managed_services"
+    contact_name: str = Field(default="", max_length=150)
+    worksite: str = Field(default="", max_length=200)
+    scope: str = Field(default="", max_length=1000)
+    service_fee_per_worker: Money | None = None
     lines: list[QuoteLine] = Field(min_length=1, max_length=30)
     service_percentage: Percentage = Decimal("0")
     esi_percentage: Percentage = Decimal("0")
@@ -67,11 +79,27 @@ class QuoteInput(InvoiceModel):
     revision: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
-    def dates(self):
+    def validate_terms(self):
         if self.valid_until < self.quote_date:
             raise ValueError("Quotation validity cannot end before its issue date")
         if self.contract_start and self.contract_end and self.contract_end < self.contract_start:
             raise ValueError("Contract end cannot be before its start")
+        if self.service_type:
+            unit = "Placement" if self.service_type == "one_time_recruitment" else "Person / month"
+            if any(line.unit != unit or line.quantity != line.quantity.to_integral_value() for line in self.lines):
+                raise ValueError(f"Enter a whole number of workers for each role using the {unit} unit")
+            if self.service_type == "one_time_recruitment":
+                if self.service_fee_per_worker is not None or any((self.service_percentage, self.esi_percentage, self.pf_percentage)):
+                    raise ValueError("Enter recruitment fees on the placement rows")
+            elif self.service_fee_per_worker is not None:
+                if self.service_percentage:
+                    raise ValueError("Choose either a fixed or percentage service charge")
+                if self.service_fee_per_worker * sum(line.quantity for line in self.lines) > 1_000_000_000_000_000:
+                    raise ValueError("Total service charge exceeds the supported amount")
+        elif self.service_fee_per_worker is not None:
+            raise ValueError("Select managed staffing to enter a fixed fee per worker")
+        if self.billing_mode == "placement_services":
+            raise ValueError("Select the quotation service type for recruitment pricing")
         return self
 
 

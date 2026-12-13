@@ -1,8 +1,9 @@
-export type InvoiceBillingMode = "managed_services" | "services_only";
+export type InvoiceBillingMode = "managed_services" | "services_only" | "placement_services";
 
 export const INVOICE_BILLING_OPTIONS = [
   { value: "managed_services", label: "Managed services", description: "Manage wages and payroll. Invoice wages, ESI, PF, service charges and GST." },
   { value: "services_only", label: "Services only", description: "Use the entered wage amounts to calculate service charges. Invoice service charges and GST only." },
+  { value: "placement_services", label: "One-Time Recruitment & Placement", description: "Invoice the agreed fee for successful placements and any GST." },
 ] as const;
 
 const MANAGED_ROWS = [

@@ -4,7 +4,8 @@ import { DashboardTheme, DashboardThemeToggle } from "@/components/dashboard/Das
 import AdminNotificationCenter from "@/components/dashboard/AdminNotificationCenter";
 import CashPlanning from "@/components/workflows/CashPlanning";
 import EmployeeServicesAdmin from "@/components/workflows/EmployeeServices";
-import { DailyWork, MonthlyReview, Quotations } from "@/components/workflows/BusinessWorkflows";
+import { DailyWork, MonthlyReview } from "@/components/workflows/BusinessWorkflows";
+import { Quotations } from "@/components/workflows/Quotations";
 import type { InvoiceDraftSeed } from "@/components/site/Invoices";
 import ArnaChat from "@/components/dashboard/ArnaChat";
 import { jobSaveError, jobValidationError } from "@/lib/jobValidation";

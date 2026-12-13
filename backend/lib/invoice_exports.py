@@ -264,13 +264,22 @@ def export_custom_xlsx(invoice: Invoice) -> bytes:
 
         totals = invoice.totals
         services_only = invoice.billing_mode == "services_only"
-        base = summary("Wage subtotal (reference only)" if services_only else "Charges before ESI, PF and service fee", totals.base_amount, f"SUM(F18:F{number - 1})")
-        components = [base]
-        if not services_only:
-            for label, percentage, value in (("ESI (%)", invoice.esi_percentage, totals.esi_amount), ("PF (%)", invoice.pf_percentage, totals.pf_amount)):
-                components.append(summary(label, value, f"ROUND({base}*E{number}/100,2)", percentage))
-        service = summary("Service charge (%)", totals.service_charge, f"ROUND({base}*E{number}/100,2)", invoice.service_percentage)
-        subtotal = service if services_only else summary("Subtotal before GST", totals.subtotal, f'SUM({",".join([*components, service])})')
+        placement = invoice.billing_mode == "placement_services"
+        item_sum = f"SUM(F18:F{number - 1})"
+        if placement:
+            subtotal = summary("Placement fees before GST", totals.subtotal, item_sum)
+        else:
+            base = summary("Wage subtotal (reference only)" if services_only else "Charges before ESI, PF and service fee",
+                           totals.base_amount, item_sum)
+            components = [base]
+            if not services_only:
+                for label, percentage, value in (("ESI (%)", invoice.esi_percentage, totals.esi_amount), ("PF (%)", invoice.pf_percentage, totals.pf_amount)):
+                    components.append(summary(label, value, f"ROUND({base}*E{number}/100,2)", percentage))
+            if invoice.fixed_service_charge is None:
+                service = summary("Service charge (%)", totals.service_charge, f"ROUND({base}*E{number}/100,2)", invoice.service_percentage)
+            else:
+                service = summary("Fixed service charge", totals.service_charge)
+            subtotal = service if services_only else summary("Subtotal before GST", totals.subtotal, f'SUM({",".join([*components, service])})')
         tax_refs = []
         if invoice.uses_gst_percentages:
             for label, percentage, value in (("CGST (%)", invoice.cgst_percentage, totals.cgst_amount), ("SGST (%)", invoice.sgst_percentage, totals.sgst_amount)):
@@ -431,14 +440,18 @@ def export_pdf(invoice: Invoice) -> bytes:
     ]))
     story.extend([items, Spacer(1, 13)])
     totals = invoice.totals
-    wages = totals.base_amount - totals.line_amounts.get("overtime", 0) - totals.line_amounts.get("other", 0)
-    entries = [("Wage subtotal (reference only)" if services_only else "Item subtotal" if custom else "Total wages", wages)]
-    entries.extend((LINE_LABELS[key][0], totals.line_amounts[key]) for key in ("overtime", "other") if totals.line_amounts.get(key))
-    if not services_only:
-        entries.extend([(f"ESI ({invoice.esi_percentage:g}%)", totals.esi_amount), (f"PF ({invoice.pf_percentage:g}%)", totals.pf_amount)])
-    entries.append((f"Service charge ({invoice.service_percentage:g}%)", totals.service_charge))
-    if not services_only:
-        entries.append(("Subtotal before GST", totals.subtotal))
+    if invoice.billing_mode == "placement_services":
+        entries = [("Placement fees before GST", totals.subtotal)]
+    else:
+        wages = totals.base_amount - totals.line_amounts.get("overtime", 0) - totals.line_amounts.get("other", 0)
+        entries = [("Wage subtotal (reference only)" if services_only else "Item subtotal" if custom else "Total wages", wages)]
+        entries.extend((LINE_LABELS[key][0], totals.line_amounts[key]) for key in ("overtime", "other") if totals.line_amounts.get(key))
+        if not services_only:
+            entries.extend([(f"ESI ({invoice.esi_percentage:g}%)", totals.esi_amount), (f"PF ({invoice.pf_percentage:g}%)", totals.pf_amount)])
+        service_label = f"Service charge ({invoice.service_percentage:g}%)" if invoice.fixed_service_charge is None else "Fixed service charge"
+        entries.append((service_label, totals.service_charge))
+        if not services_only:
+            entries.append(("Subtotal before GST", totals.subtotal))
     entries.extend([(f"CGST ({invoice.cgst_percentage:g}%)", totals.cgst_amount), (f"SGST ({invoice.sgst_percentage:g}%)", totals.sgst_amount)]
                    if invoice.uses_gst_percentages else [("GST (recorded amount)", totals.gst_amount)])
     summary_width = doc.width * .53
