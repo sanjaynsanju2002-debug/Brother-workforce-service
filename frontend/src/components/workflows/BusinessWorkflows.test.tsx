@@ -80,7 +80,6 @@ it("hands an approved quotation to an unsaved invoice and returns edited approve
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method && init.method !== "GET") writes.push(url);
     if (url.includes("invoice-draft")) return Response.json(seed);
-    if (url.includes("attendance-companies")) return Response.json([{ id: "example", name: "Example Factory" }]);
     return Response.json([quote]);
   }));
   const cleanup = mount(<Quotations onInvoiceDraft={draft} />);
@@ -114,6 +113,38 @@ it("loads the quotation seed into the invoice editor without saving an invoice",
   } finally { cleanup(); }
 });
 
+it("links a company to a quotation invoice draft and keeps the pricing", async () => {
+  const writes: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      writes.push(url);
+      return Response.json({ line_amounts: {}, subtotal: "35200", total: "41536" });
+    }
+    if (url.includes("/admin/clients")) return Response.json([]);
+    if (url.endsWith("/profile")) return Response.json(profile);
+    if (url.endsWith("/companies")) return Response.json([{ id: "example", name: "Example Factory", address: "Mysuru", gstin: "" }]);
+    return Response.json({ items: [], total: 0, page: 1, page_size: 20 });
+  }));
+  const cleanup = mount(<Invoices initialDraft={{ ...seed, company_id: null }} />);
+  try {
+    await wait(() => expect(document.querySelector('[data-testid="invoice-lines"]')).toBeTruthy());
+    const save = document.querySelector<HTMLButtonElement>('[data-testid="invoice-save"]')!;
+    expect(save.disabled).toBe(true);
+    click("Add company");
+    expect(document.querySelector<HTMLInputElement>("#invoice-company-name")?.value).toBe("Example Factory");
+    click("Cancel");
+    act(() => {
+      const select = document.querySelector<HTMLSelectElement>("#invoice-company")!;
+      select.value = "example";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(document.querySelector<HTMLInputElement>('input[value="16000"]')).toBeTruthy();
+    expect(document.querySelector<HTMLTextAreaElement>("#invoice-notes")?.value).toContain("Quotation QA");
+    expect(save.disabled).toBe(false);
+    expect(writes.every(url => url.endsWith("/preview"))).toBe(true);
+  } finally { cleanup(); }
+});
+
 it("keeps new financial workflows owner-only", () => {
   for (const tab of ["daily-work", "monthly-review", "quotations"]) {
     expect(allowedTab("owner", tab)).toBe(true);
@@ -121,28 +152,23 @@ it("keeps new financial workflows owner-only", () => {
   }
 });
 
-it("quotes multiple recruitment requirements and previews fees before saving", async () => {
+it("previews and saves a recruitment quotation for a typed company name", async () => {
   const writes: { url: string; body: unknown }[] = [];
-  const directory: { id: string; name: string }[] = [];
+  const companyLookups: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    if (init?.method === "POST") {
-      writes.push({ url, body: JSON.parse(String(init.body)) });
-      if (url.endsWith("/companies")) {
-        const company = { id: "new", name: "New Factory" };
-        directory.push(company);
-        return Response.json(company);
-      }
+    if (url.endsWith("/companies") || url.endsWith("/attendance-companies")) companyLookups.push(url);
+    if (init?.method === "POST" || init?.method === "PUT") {
+      const body = JSON.parse(String(init.body));
+      writes.push({ url, body });
+      if (init.method === "PUT") return Response.json({ ...body, id: url.split("/").at(-1), number: "BWS-Q-QA", revision: 1 });
       return Response.json({ service_charge: "16500", subtotal: "16500", cgst_amount: "0", sgst_amount: "0", total: "16500" });
     }
-    return Response.json(url.includes("attendance-companies") ? directory : []);
+    return Response.json([]);
   }));
   const cleanup = mount(<Quotations onInvoiceDraft={vi.fn()} />);
   try {
     await wait(() => expect(document.body.textContent).toContain("No quotations saved yet."));
-    click("Add company");
-    enter("New company name", "New Factory");
-    click("Save company");
-    await wait(() => expect(document.querySelector<HTMLSelectElement>('[aria-label="Quotation company"]')?.value).toBe("new"));
+    enter("Company name", "New Factory");
 
     const placement = [...document.querySelectorAll("label")].find(label => label.textContent?.includes("One-Time Recruitment & Placement"))!;
     act(() => placement.querySelector("input")!.click());
@@ -161,13 +187,18 @@ it("quotes multiple recruitment requirements and previews fees before saving", a
     await wait(() => expect(document.body.textContent).toContain("₹16,500.00"));
     expect(writes.at(-1)).toMatchObject({
       url: "/api/admin/workflows/quotations/preview",
-      body: { company_id: "new", service_type: "one_time_recruitment", lines: [
+      body: { company_id: null, company_name: "New Factory", service_type: "one_time_recruitment", lines: [
         { description: "Machine operator", quantity: "2", rate: "5000", unit: "Placement" },
         { description: "Shift lead", quantity: "1", rate: "6500", unit: "Placement" },
       ] },
     });
-    expect(writes).toHaveLength(2);
+    expect(writes).toHaveLength(1);
     enter("Quotation item 2 rate", "6000");
     expect(document.body.textContent).not.toContain("₹16,500.00");
+    act(() => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await wait(() => expect(document.body.textContent).toContain("Quotation saved."));
+    expect(writes).toHaveLength(2);
+    expect(writes[1].body).toMatchObject({ company_name: "New Factory", company_id: null });
+    expect(companyLookups).toEqual([]);
   } finally { cleanup(); }
 });

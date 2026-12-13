@@ -55,7 +55,8 @@ class QuoteLine(InvoiceModel):
 
 
 class QuoteInput(InvoiceModel):
-    company_id: Identifier
+    company_id: Identifier | None = None
+    company_name: str = Field(default="", max_length=150)
     title: str = Field(min_length=1, max_length=150)
     status: Literal["Draft", "Sent", "Approved", "Declined"] = "Draft"
     quote_date: date
@@ -80,6 +81,8 @@ class QuoteInput(InvoiceModel):
 
     @model_validator(mode="after")
     def validate_terms(self):
+        if not self.company_name and self.company_id is None:
+            raise ValueError("Enter the company name")
         if self.valid_until < self.quote_date:
             raise ValueError("Quotation validity cannot end before its issue date")
         if self.contract_start and self.contract_end and self.contract_end < self.contract_start:
@@ -106,6 +109,6 @@ class QuoteInput(InvoiceModel):
 class Quote(QuoteInput):
     id: Identifier
     number: str
-    company_name: str
+    company_name: str = Field(min_length=1, max_length=150)
     created_at: datetime
     updated_at: datetime
