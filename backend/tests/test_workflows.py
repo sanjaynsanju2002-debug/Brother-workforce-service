@@ -129,7 +129,7 @@ async def test_approved_quote_populates_draft_without_saving_invoice(workflow_st
         assert (await c.get(route + "/invoice-draft?month=2026-10")).status_code == 422
         pdf = await c.get(route + "/download/pdf"); assert pdf.status_code == 200, pdf.text
         text = " ".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages)
-        assert "41536" in text and "not proof of client acceptance" in text
+        assert "₹41,536.00" in text and "not proof of client acceptance" in text
         assert (await c.put(route, json=body)).status_code == 409
 
 @pytest.mark.asyncio
@@ -206,8 +206,10 @@ async def test_staffing_quote_keeps_estimate_pdf_and_invoice_aligned(
         pdf = await c.get(route + "/download/pdf")
         assert pdf.status_code == 200, pdf.text
         pdf_text = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf.content)).pages)
-        for expected in (label, "Hebbal, Mysuru", "Factory Manager", "Morning and afternoon shifts", total):
+        for expected in (label, "Hebbal, Mysuru", "Factory Manager", "Morning and afternoon shifts"):
             assert expected in pdf_text
+
+        assert total in pdf_text.replace(",", "")
 
         draft = await c.get(route + "/invoice-draft?month=2026-11")
         assert draft.status_code == 200, draft.text
@@ -232,6 +234,40 @@ async def test_staffing_quote_keeps_estimate_pdf_and_invoice_aligned(
         sheet = load_workbook(io.BytesIO(xlsx.content), data_only=True).active
         total_row = next(row for row in sheet if row[0].value == "TOTAL (INR)")
         assert round(total_row[5].value, 2) == float(total)
+
+
+@pytest.mark.asyncio
+async def test_long_quotation_pdf_repeats_role_headers_and_keeps_totals(workflow_store):
+    async with session() as c:
+        await login(c)
+        roles = [
+            {
+                "description": f"Operator {index:02d} " + "Machine setup, production checks and shift handover. " * 4,
+                "unit": "Person / month",
+                "quantity": "1",
+                "rate": "18000",
+            }
+            for index in range(1, 31)
+        ]
+        body = quote_payload(
+            None, company_name="A & B Manufacturing", title="Multi-role staffing",
+            service_type="managed_staffing", service_percentage="0", service_fee_per_worker="2500",
+            lines=roles, scope="First shift\nSecond shift", terms="Final quantities are confirmed at month-end.",
+        )
+        route = f"{ROOT}/quotations/{uuid4()}"
+        saved = await c.put(route, json=body)
+        assert saved.status_code == 200, saved.text
+        result = await c.get(route + "/download/pdf")
+        assert result.status_code == 200, result.text
+        assert result.headers["cache-control"] == "private, no-store"
+        assert saved.json()["number"] in result.headers["content-disposition"]
+        pages = [page.extract_text() for page in PdfReader(io.BytesIO(result.content)).pages]
+        assert len(pages) > 1
+        assert sum("Role or service" in page for page in pages) > 1
+        text = " ".join(pages)
+        assert all(f"Operator {index:02d}" in text for index in range(1, 31))
+        for expected in ("A & B Manufacturing", "₹7,25,700.00", "First shift", "Second shift", "month-end"):
+            assert expected in text
 
 
 @pytest.mark.asyncio
