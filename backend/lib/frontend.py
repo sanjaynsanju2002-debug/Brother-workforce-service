@@ -1,4 +1,6 @@
 """Serve known browser routes without turning missing API/assets into HTML."""
+from base64 import b64encode
+from hashlib import sha256
 import json
 import re
 from pathlib import Path
@@ -13,6 +15,44 @@ from lib.jobs import open_jobs_query
 
 
 DOMAIN = "https://brothersworkforcesolutions.in"
+
+
+DEFAULT_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; "
+    "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+)
+
+# Match the deployed Google Tag Manager container. Advertising and user-provided
+# data consent stays denied even when the Google tag's settings allow those features.
+GOOGLE_TAG_ID = "GTM-TSKPD5DN"
+GOOGLE_TAG_ORIGIN = "https://www.googletagmanager.com"
+GOOGLE_TAG_INIT = """window.dataLayer = window.dataLayer || [];
+function gtag() { window.dataLayer.push(arguments); }
+gtag('consent', 'default', {
+    ad_storage: 'denied',
+    ad_user_data: 'denied',
+    ad_personalization: 'denied'
+});
+gtag('set', { allow_google_signals: false, allow_ad_personalization_signals: false });
+gtag('js', new Date());"""
+GOOGLE_TAG_HASH = b64encode(sha256(GOOGLE_TAG_INIT.encode()).digest()).decode()
+PUBLIC_ANALYTICS_CSP = DEFAULT_CSP.replace(
+    "script-src 'self'", f"script-src 'self' 'sha256-{GOOGLE_TAG_HASH}' {GOOGLE_TAG_ORIGIN}"
+).replace(
+    "connect-src 'self'", f"connect-src 'self' {GOOGLE_TAG_ORIGIN} https://*.google-analytics.com https://*.google.com"
+)
+
+
+def _public_page(html: str, cache_control: str = "no-store") -> HTMLResponse:
+    snippet = (
+        f"<script>{GOOGLE_TAG_INIT}</script>\n"
+        f'<script async src="{GOOGLE_TAG_ORIGIN}/gtm.js?id={GOOGLE_TAG_ID}"></script>'
+    )
+    return HTMLResponse(
+        html.replace("<head>", f"<head>\n{snippet}", 1),
+        headers={"Cache-Control": cache_control, "Content-Security-Policy": PUBLIC_ANALYTICS_CSP},
+    )
 
 
 def _job_schema(job: dict, url: str) -> str:
@@ -94,12 +134,13 @@ def mount_frontend(app: FastAPI, directory: Path) -> None:
         xml = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + "".join(urls) + "</urlset>"
         return Response(xml, media_type="application/xml", headers={"Cache-Control": "public, max-age=300"})
 
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+    async def home_page():
+        return _public_page((directory / "index.html").read_text(encoding="utf-8"))
+
     @app.api_route("/privacy", methods=["GET", "HEAD"], include_in_schema=False)
     async def privacy_page():
-        return HTMLResponse(
-            page_html("Privacy Notice | Brothers Workforce Solutions", "https://brothersworkforcesolutions.in/privacy"),
-            headers={"Cache-Control": "no-store"},
-        )
+        return _public_page(page_html("Privacy Notice | Brothers Workforce Solutions", f"{DOMAIN}/privacy"))
 
     @app.api_route("/jobs/{job_id}", methods=["GET", "HEAD"], include_in_schema=False)
     async def job_page(job_id: str):
@@ -118,7 +159,9 @@ def mount_frontend(app: FastAPI, directory: Path) -> None:
                 'content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"',
                 'content="noindex, follow"',
             )
-        return HTMLResponse(html, status_code=200 if job else 404, headers={"Cache-Control": "no-store"})
+        if job:
+            return _public_page(html)
+        return HTMLResponse(html, status_code=404, headers={"Cache-Control": "no-store"})
 
     @app.api_route("/admin", methods=["GET", "HEAD"], include_in_schema=False)
     @app.api_route("/admin/", methods=["GET", "HEAD"], include_in_schema=False)
@@ -129,6 +172,6 @@ def mount_frontend(app: FastAPI, directory: Path) -> None:
     @app.api_route("/app", methods=["GET", "HEAD"], include_in_schema=False)
     @app.api_route("/app/", methods=["GET", "HEAD"], include_in_schema=False)
     async def app_page():
-        return FileResponse(directory / "app.html", headers={"Cache-Control": "no-cache"})
+        return _public_page((directory / "app.html").read_text(encoding="utf-8"), cache_control="no-cache")
 
     app.mount("/", WebsiteFiles(directory=directory, html=True), name="frontend")
