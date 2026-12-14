@@ -25,6 +25,8 @@ function mount(node: React.ReactNode) {
 const profile = { name: "Example Supplier", address: "", phone: "", email: "", website: "", gstin: "", payment_details: "" };
 const seed = { company_id: "example", billing_mode: "managed_services" as const, client_name: "Example Factory", client_address: "Mysuru", client_gstin: "", invoice_date: "2026-12-02", due_date: "2026-12-17", service_month: "2026-11", billing_period: "November 2026", invoice_number: "", supplier: profile, lines: [{ key: "item_quote_0", category: "Workforce services", description: "Packing staff (Person / month)", quantity: "2", rate: "16000", amount: null }], service_percentage: "10", esi_percentage: "0", pf_percentage: "0", cgst_percentage: "9", sgst_percentage: "9", gst_amount: "0", notes: "Quotation QA revision 2. Review actual quantities." };
 
+const exampleQuote = { id: "quote", number: "BWS-Q-QA", company_name: "Example Factory", company_id: "example", title: "Packing support", status: "Approved", quote_date: "2026-12-01", valid_until: "2099-12-31", contract_start: null, contract_end: null, payment_days: 15, billing_mode: "managed_services", lines: [{ description: "Packing", unit: "Person / month", quantity: "2", rate: "16000" }], service_percentage: "10", esi_percentage: "0", pf_percentage: "0", cgst_percentage: "9", sgst_percentage: "9", terms: "Approved reference", revision: 2, created_at: "2026-12-01", updated_at: "2026-12-01" };
+
 it("opens live actions without writing records and saves follow-ups only on submit", async () => {
   const requests: { url: string; method: string; body: any }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -76,11 +78,10 @@ it("shows stale monthly evidence and requires findings before a review confirmat
 
 it("hands an approved quotation to an unsaved invoice and returns edited approved terms to draft", async () => {
   const writes: string[] = []; const draft = vi.fn();
-  const quote = { id: "quote", number: "BWS-Q-QA", company_name: "Example Factory", company_id: "example", title: "Packing support", status: "Approved", quote_date: "2026-12-01", valid_until: "2099-12-31", contract_start: null, contract_end: null, payment_days: 15, billing_mode: "managed_services", lines: [{ description: "Packing", unit: "Person / month", quantity: "2", rate: "16000" }], service_percentage: "10", esi_percentage: "0", pf_percentage: "0", cgst_percentage: "9", sgst_percentage: "9", terms: "Approved reference", revision: 2, created_at: "2026-12-01", updated_at: "2026-12-01" };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method && init.method !== "GET") writes.push(url);
     if (url.includes("invoice-draft")) return Response.json(seed);
-    return Response.json([quote]);
+    return Response.json([exampleQuote]);
   }));
   const cleanup = mount(<Quotations onInvoiceDraft={draft} />);
   try {
@@ -90,6 +91,37 @@ it("hands an approved quotation to an unsaved invoice and returns edited approve
     expect(document.querySelector<HTMLSelectElement>('[aria-label="Quotation status"]')!.value).toBe("Approved");
     enter("Quotation item 1 rate", "17000");
     expect(document.querySelector<HTMLSelectElement>('[aria-label="Quotation status"]')!.value).toBe("Draft");
+  } finally { cleanup(); }
+});
+
+it("deletes the selected revision only after confirmation and clears its editor", async () => {
+  const deleted: string[] = [];
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal("confirm", confirm);
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "DELETE") {
+      deleted.push(url);
+      return new Response(null, { status: 204 });
+    }
+    return Response.json(deleted.length ? [] : [exampleQuote]);
+  }));
+  const cleanup = mount(<Quotations onInvoiceDraft={vi.fn()} />);
+  try {
+    await wait(() => expect(document.body.textContent).toContain("BWS-Q-QA"));
+    click("Review / edit");
+    enter("Quotation title", "Unsaved change");
+
+    click("Delete quotation");
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("BWS-Q-QA for Example Factory"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Unsaved edits"));
+    expect(deleted).toEqual([]);
+    expect(document.querySelector<HTMLInputElement>('[aria-label="Quotation title"]')?.value).toBe("Unsaved change");
+
+    click("Delete quotation");
+    await wait(() => expect(document.body.textContent).toContain("Quotation deleted."));
+    expect(deleted).toEqual(["/api/admin/workflows/quotations/quote?revision=2"]);
+    expect(document.body.textContent).toContain("No quotations saved yet.");
+    expect(document.querySelector<HTMLInputElement>('[aria-label="Quotation title"]')?.value).toBe("Workforce services quotation");
   } finally { cleanup(); }
 });
 

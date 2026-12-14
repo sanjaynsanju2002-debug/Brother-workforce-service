@@ -133,6 +133,35 @@ async def test_approved_quote_populates_draft_without_saving_invoice(workflow_st
         assert (await c.put(route, json=body)).status_code == 409
 
 @pytest.mark.asyncio
+async def test_delete_quotation_checks_revision_and_preserves_the_invoice(workflow_store):
+    async with session() as c:
+        await login(c)
+        co = await company(c)
+        quote = await saved_quote(c, co, status="Approved")
+        other = await saved_quote(c, co)
+        route = f"{ROOT}/quotations/{quote['id']}"
+        draft = await c.get(route + "/invoice-draft?month=2026-11")
+        assert draft.status_code == 200, draft.text
+        invoice = await c.post("/api/admin/invoices", json={
+            **draft.json(), "request_id": str(uuid4()), "invoice_number": "QDELETE-QA",
+        })
+        assert invoice.status_code in (200, 201), invoice.text
+
+        edited = await c.put(route, json=quote_payload(co["id"], revision=1, title="Edited quotation", status="Approved"))
+        assert edited.status_code == 200, edited.text
+        assert (await c.delete(route)).status_code == 422
+        assert (await c.delete(route + "?revision=1")).status_code == 409
+        assert (await c.delete(route + "?revision=2")).status_code == 204
+
+        listed = await c.get(f"{ROOT}/quotations")
+        assert [item["id"] for item in listed.json()] == [other["id"]]
+        assert (await c.get(route + "/download/pdf")).status_code == 404
+        assert (await c.get(route + "/invoice-draft?month=2026-11")).status_code == 404
+        assert (await c.delete(route + "?revision=2")).status_code == 404
+        assert (await c.get(f"/api/admin/invoices/{invoice.json()['id']}")).status_code == 200
+
+
+@pytest.mark.asyncio
 async def test_quotation_uses_a_typed_company_name_without_registering_it(workflow_store):
     async with session() as c:
         await login(c)
@@ -288,12 +317,15 @@ async def test_workflows_owner_only_and_included_in_backup(workflow_store):
     async with session() as owner, session() as viewer:
         for endpoint in ("daily", "tasks", "quotations", "month-review?month=2026-11"):
             assert (await viewer.get(ROOT + "/" + endpoint)).status_code == 401
+        delete_route = f"{ROOT}/quotations/{uuid4()}?revision=1"
+        assert (await viewer.delete(delete_route)).status_code == 401
         await login(owner)
         r = await owner.post("/api/admin/team", json={"name": "QA Viewer", "username": "qa.viewer", "pin": "12345678", "role": "viewer"}); assert r.status_code == 200
         await viewer.post("/api/admin/login", json={"username": "qa.viewer", "pin": "12345678"})
         for endpoint in ("daily", "tasks", "quotations", "month-review?month=2026-11"):
             assert (await viewer.get(ROOT + "/" + endpoint)).status_code == 403
         assert (await viewer.put(f"{ROOT}/tasks/{uuid4()}", json={"title": "Private", "due_date": "2026-12-03"})).status_code == 403
+        assert (await viewer.delete(delete_route)).status_code == 403
         from routers.backups import COLLECTIONS, MODELS
         assert {"work_tasks", "month_reviews", "quotations"} <= set(COLLECTIONS)
         assert all(k in MODELS for k in ("work_tasks", "month_reviews", "quotations"))
