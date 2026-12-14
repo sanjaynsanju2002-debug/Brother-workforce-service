@@ -21,7 +21,7 @@ export default function Privacy() {
       <main className="mx-auto max-w-3xl px-5 py-12">
         <p className="text-xs font-bold uppercase tracking-widest text-[#C2410C]">Your information</p>
         <h1 className="mt-2 text-4xl font-bold">Privacy Notice</h1>
-        <p className="mt-3 text-sm text-slate-500">Updated 5 November 2026</p>
+        <p className="mt-3 text-sm text-slate-500">Updated 14 December 2026</p>
         <div className="mt-8 space-y-8 rounded-xl border border-slate-200 bg-white p-6 leading-relaxed text-slate-700 sm:p-10">
           <section>
             <h2 className="text-xl font-semibold text-[#0F2444]">Information you give us</h2>
@@ -34,6 +34,7 @@ export default function Privacy() {
           <section>
             <h2 className="text-xl font-semibold text-[#0F2444]">Website activity</h2>
             <p className="mt-2">We count anonymous website visits to understand activity. A browser session flag prevents repeat counts in the same session. Admin sign-in uses a secure session cookie. The visit counter does not store your name or phone number. We also count basic form and contact actions to understand which journeys are useful; event records do not contain form answers or resumes. Request limits use short-lived, hashed network identifiers to reduce spam.</p>
+            <p className="mt-2">On public pages, Google Analytics measures visits and how visitors use the website. It may use cookies and browser or device information. The analytics setup keeps advertising consent denied and does not load in Admin or employee attendance.</p>
           </section>
           <section>
             <h2 className="text-xl font-semibold text-[#0F2444]">Storage and removal</h2>

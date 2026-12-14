@@ -18,6 +18,7 @@ load_dotenv(ROOT_DIR / '.env')
 # MongoDB connection
 from lib.db import client, db, ensure_indexes
 from lib.jobs import correct_mysore_opening
+from lib.frontend import DEFAULT_CSP, mount_frontend
 
 
 # Startup runs before the yield, shutdown after it. Add your own setup/teardown here.
@@ -48,7 +49,7 @@ async def response_headers(request, call_next):
     from lib.audit import log_admin_change
     await log_admin_change(request, response.status_code)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
+    response.headers.setdefault("Content-Security-Policy", DEFAULT_CSP)
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     if request.url.path == "/admin" or request.url.path.startswith(("/admin/", "/api/admin/", "/api/employee-attendance", "/api/workers")):
@@ -160,6 +161,4 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
-from lib.frontend import mount_frontend
-
 mount_frontend(app, ROOT_DIR.parent / "frontend" / "dist")
