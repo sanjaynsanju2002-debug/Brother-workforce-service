@@ -207,6 +207,17 @@ async def save_quotation(quote_id: UUID, payload: QuoteInput):
         "company_name": c["name"], "number": "BWS-Q-" + str(quote_id).replace("-", "").upper()}, payload.revision)
 
 
+@router.delete("/quotations/{quote_id}", status_code=204)
+async def delete_quotation(quote_id: UUID, revision: int = Query(ge=1)):
+    record_id = str(quote_id)
+    result = await db.quotations.delete_one({"id": record_id, "revision": revision})
+    if not result.deleted_count:
+        if not await db.quotations.find_one({"id": record_id}, {"_id": 1}):
+            raise HTTPException(404, "Quotation not found")
+        raise HTTPException(409, "This quotation changed in another session. Review the current version before deleting it.")
+    return Response(status_code=204)
+
+
 @router.get("/quotations/{quote_id}/invoice-draft")
 async def quotation_invoice(quote_id: UUID, month: str = Query(pattern=MONTH_PATTERN)):
     q = await db.quotations.find_one({"id": str(quote_id)})

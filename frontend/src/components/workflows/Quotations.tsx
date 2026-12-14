@@ -1,18 +1,19 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { FileText, Plus } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FileText, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DateInput } from "@/components/ui/date-input";
 import { Field, Heading, Problem, QueryStatus } from "@/components/operations/Common";
 import type { InvoiceDraftSeed } from "@/components/site/Invoices";
-import { apiGet, apiPost, apiPut } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
 import { indiaToday, previousMonth, rupees } from "@/lib/finance";
 import { operationError, selectClass } from "@/lib/operations";
 import { usePending, type Pending } from "./BusinessWorkflows";
 
 const ROOT = "/admin/workflows/quotations";
+const quotesKey = ["workflows", "quotations"];
 const panel = "min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5";
 const grid = "grid gap-4 sm:grid-cols-2";
 const serviceNames = {
@@ -46,7 +47,7 @@ type QuoteForm = {
   terms: string;
   revision: number | null;
 };
-type Quote = QuoteForm & { id: string; number: string; updated_at: string; created_at: string };
+type Quote = QuoteForm & { id: string; number: string; updated_at: string; created_at: string; revision: number };
 type Estimate = {
   base_amount: string; service_charge: string; esi_amount: string; pf_amount: string;
   subtotal: string; cgst_amount: string; sgst_amount: string; total: string;
@@ -74,13 +75,14 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
   onInvoiceDraft: (seed: InvoiceDraftSeed) => void;
   onPendingChange?: (state: Pending) => void;
 }) {
+  const qc = useQueryClient();
   const [form, setForm] = useState(blankQuote);
   const [id, setId] = useState<string>(() => crypto.randomUUID());
   const [dirty, setDirty] = useState(false);
   const [problem, setProblem] = useState("");
   const [month, setMonth] = useState(previousMonth(indiaToday()));
   const [notice, setNotice] = useState("");
-  const quotes = useQuery({ queryKey: ["workflows", "quotations"], queryFn: () => apiGet<Quote[]>(ROOT) });
+  const quotes = useQuery({ queryKey: quotesKey, queryFn: () => apiGet<Quote[]>(ROOT) });
   const onError = (error: unknown) => setProblem(operationError(error));
 
   const preview = useMutation({ mutationFn: () => apiPost<Estimate>(ROOT + "/preview", form), onError });
@@ -109,7 +111,15 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
     },
     onError,
   });
-  const busy = save.isPending || prepare.isPending || preview.isPending;
+  const remove = useMutation({
+    mutationFn: (quote: Quote) => apiDelete<void>(`${ROOT}/${quote.id}?revision=${quote.revision}`),
+    onSuccess: (_, quote) => {
+      if (quote.id === id) clearForm();
+      qc.setQueryData<Quote[]>(quotesKey, current => current?.filter(item => item.id !== quote.id));
+    },
+    onSettled: () => { void quotes.refetch(); },
+  });
+  const busy = save.isPending || prepare.isPending || preview.isPending || remove.isPending;
   usePending(dirty, busy, onPendingChange);
 
   const edit = (change: Partial<QuoteForm>) => {
@@ -133,15 +143,14 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
     });
   };
   const confirmDiscard = () => !dirty || window.confirm("Discard unsaved quotation changes?");
-  const reset = () => {
-    if (!confirmDiscard()) return;
+  function clearForm() {
     setForm(blankQuote());
     setId(crypto.randomUUID());
     setDirty(false);
     setProblem("");
     setNotice("");
     preview.reset();
-  };
+  }
 
   const placement = form.service_type === "one_time_recruitment";
   const managed = form.service_type === "managed_staffing";
@@ -160,7 +169,7 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
 
   return <section className="space-y-5" data-testid="quotations-panel">
     <Heading title="Quotations & commercial terms" text="Set client rates, download a quotation PDF, or use an approved quotation to prepare an invoice.">
-      <Button disabled={busy} variant="outline" onClick={reset}><Plus className="size-4" />New quotation</Button>
+      <Button disabled={busy} variant="outline" onClick={() => { if (confirmDiscard()) clearForm(); }}><Plus className="size-4" />New quotation</Button>
     </Heading>
 
     <form className="space-y-4" onSubmit={event => {
@@ -280,6 +289,8 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
 
     <div className={panel}>
       <h2 className="text-lg font-semibold">Saved quotations</h2>
+      {remove.isError && <Problem text={operationError(remove.error)} />}
+      {remove.isSuccess && <p role="status" className="text-sm text-green-800">Quotation deleted.</p>}
       {quotes.data?.some(quote => quote.status === "Approved") && <div className="max-w-xs"><Field label="Service month for invoice draft">
         <DateInput required type="month" aria-label="Quotation invoice service month" value={month} disabled={busy} onValueChange={v => { if (v) setMonth(v); }} />
       </Field></div>}
@@ -301,6 +312,14 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
           <Button disabled={busy || quote.status !== "Approved" || quote.valid_until < indiaToday()} onClick={() => {
             if (confirmDiscard()) prepare.mutate(quote);
           }}>Prepare invoice draft</Button>
+          <Button type="button" variant="outline" className="border-red-200 text-red-700 hover:bg-red-50" disabled={busy}
+            aria-label={`Delete quotation ${quote.number}`} onClick={() => {
+              const unsaved = dirty && quote.id === id ? "\nUnsaved edits to this quotation will also be discarded." : "";
+              if (window.confirm(`Permanently delete quotation ${quote.number} for ${quote.company_name}?${unsaved}`)) remove.mutate(quote);
+            }}>
+            <Trash2 className="size-4" />{remove.isPending && remove.variables?.id === quote.id ? "Deleting…" : "Delete quotation"}
+          </Button>
+
         </div>
       </article>)}
       {quotes.data?.length === 0 && <p className="text-sm text-slate-500">No quotations saved yet.</p>}
