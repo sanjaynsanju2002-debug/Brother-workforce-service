@@ -764,7 +764,7 @@ function Dashboard({
           <div className="mt-4 flex flex-wrap items-center gap-3"><Button variant="outline" disabled={workerPage === 1 || workers.isFetching} onClick={() => setWorkerPage((n) => n - 1)}>Previous</Button><span className="text-sm">Page {workerPage} · {workers.data?.total ?? 0} records</span><Button variant="outline" disabled={workers.isFetching || workerPage * 50 >= (workers.data?.total ?? 0)} onClick={() => setWorkerPage((n) => n + 1)}>Next</Button></div>
           </AdminSection>
 
-          <AdminSection activeTab={activeTab} value="talents" className="mt-6">
+          <AdminSection activeTab={activeTab} value="talents" className="mt-0">
             <TalentBank pin={pin} />
           </AdminSection>
 

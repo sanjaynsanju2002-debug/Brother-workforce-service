@@ -55,18 +55,12 @@ describe("candidate qualifications", () => {
   });
 });
 
-it("combines the gender view with qualification, region and search filters", () => {
+it("finds candidates with any saved gender by the remaining filters", () => {
   const talents = [
-    candidate("operator", "PUC", { gender: " Male " }),
-    candidate("assembler", "PUC", { gender: "female" }),
-    candidate("welder", "ITI", { gender: "F" }),
-    candidate("helper", "SSLC", { gender: "ಮಹಿಳೆ", current_location: "Mandya" }),
-    candidate("other", "PUC", { gender: "Other" }),
-    candidate("unknown", "PUC"),
+    candidate("operator", "PUC", { gender: "Male" }),
+    candidate("assembler", "PUC", { gender: "Female" }),
+    candidate("helper", "PUC"),
   ];
 
-  expect(filterTalents(talents, { ...empty, gender: "men" }).map(talent => talent.id)).toEqual(["operator"]);
-  expect(filterTalents(talents, { ...empty, gender: "women" }).map(talent => talent.id)).toEqual(["assembler", "welder", "helper"]);
-  expect(filterTalents(talents, { search: "assembler", region: "mysuru", qualification: "puc", gender: "women" }).map(talent => talent.id)).toEqual(["assembler"]);
-  expect(filterTalents(talents, empty)).toEqual(talents);
+  expect(filterTalents(talents, { ...empty, qualification: "puc" })).toEqual(talents);
 });

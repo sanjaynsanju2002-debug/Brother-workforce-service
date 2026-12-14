@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Loader2, MessageSquare, Plus, Trash2, Upload } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Loader2, MessageSquare, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -24,7 +25,7 @@ import {
 } from "@/components/ui/table";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { AVAILABILITY, SKILL_CATEGORIES } from "@/lib/brand";
-import { filterTalents, QUALIFICATION_FILTERS, QUALIFICATION_SUGGESTIONS, type GenderFilter, type QualificationFilter } from "@/lib/talentSearch";
+import { filterTalents, QUALIFICATION_FILTERS, QUALIFICATION_SUGGESTIONS, type QualificationFilter } from "@/lib/talentSearch";
 import { waLink, workerMessage } from "@/lib/wa";
 import type { Ok, Worker, WorkerCreate } from "@/types";
 
@@ -38,11 +39,10 @@ type TalentImportResult = {
 
 import { MAX_RESUME_SIZE } from "@/lib/uploads";
 const talentError = (e: unknown) => e instanceof ApiError && typeof (e.body as { detail?: string })?.detail === "string" ? (e.body as { detail: string }).detail : "Could not update the talent profile";
-const GENDER_VIEWS: { value: GenderFilter; label: string }[] = [
-  { value: "", label: "All candidates" },
-  { value: "men", label: "Men" },
-  { value: "women", label: "Women" },
-];
+const PAGE_SIZE = 6;
+const compactCell = "block min-w-0 whitespace-normal px-2 py-1.5 @min-[725px]/talent-bank:table-cell";
+const compactAction = "inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-orange-700";
+const mobileHeading = "mb-0.5 block text-[11px] font-medium text-slate-500 @min-[725px]/talent-bank:hidden";
 const TALENT_STATUS = ["Available", "Contacted", "Shortlisted", "Deployed", "Archived"];
 
 const EMPTY_TALENT: WorkerCreate = {
@@ -82,10 +82,13 @@ export default function TalentBank({ pin }: { pin: string }) {
   const [lastImport, setLastImport] = useState<TalentImportResult | null>(null);
   const [regionQuery, setRegionQuery] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [genderFilter, setGenderFilter] = useState<GenderFilter>("");
+  const [page, setPage] = useState(1);
+  const [openTool, setOpenTool] = useState<"add" | "import" | null>(null);
+  const [selectedCandidate, setSelectedCandidate] = useState<Worker | null>(null);
   const [qualificationFilter, setQualificationFilter] = useState<QualificationFilter>("");
-  const [editingQualification, setEditingQualification] = useState<{ id: string; name: string; education: string } | null>(null);
+  const [editingQualification, setEditingQualification] = useState<{ id: string; education: string } | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const resumeInputRef = useRef<HTMLInputElement>(null);
 
   const talents = useQuery({
     queryKey: ["admin-talents", pin, "full-list"],
@@ -96,14 +99,17 @@ export default function TalentBank({ pin }: { pin: string }) {
     search: searchQuery,
     region: regionQuery,
     qualification: qualificationFilter,
-    gender: genderFilter,
   });
-  const hasFilters = searchQuery || regionQuery || qualificationFilter || genderFilter;
+  const pageCount = Math.max(1, Math.ceil(filteredTalents.length / PAGE_SIZE));
+  const visiblePage = Math.min(page, pageCount);
+  const pageStart = (visiblePage - 1) * PAGE_SIZE;
+  const pageTalents = filteredTalents.slice(pageStart, pageStart + PAGE_SIZE);
+  const hasFilters = searchQuery || regionQuery || qualificationFilter;
   const clearFilters = () => {
     setSearchQuery("");
     setRegionQuery("");
     setQualificationFilter("");
-    setGenderFilter("");
+    setPage(1);
   };
   const saveQualification = useMutation({
     mutationFn: ({ id, education }: { id: string; education: string }) => apiPatch<Worker>(`/admin/talents/${id}/qualification`, { education }),
@@ -133,6 +139,9 @@ export default function TalentBank({ pin }: { pin: string }) {
       qc.invalidateQueries({ queryKey: ["admin-stats", pin] });
       setForm({ ...EMPTY_TALENT });
       setResume(null);
+      if (resumeInputRef.current) resumeInputRef.current.value = "";
+      setPage(1);
+      setOpenTool(null);
       if (resumeUploaded) {
         toast.success("Talent added to the Talent Bank");
       } else {
@@ -219,7 +228,28 @@ export default function TalentBank({ pin }: { pin: string }) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="@container/talent-bank min-w-0 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-lg font-semibold text-[#0F2444]">Talent Bank</h3>
+          {talents.isSuccess && <p className="text-xs text-slate-600">{talents.data.length} candidates saved</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" aria-controls="talent-add-panel" aria-expanded={openTool === "add"}
+            onClick={() => setOpenTool(openTool === "add" ? null : "add")}>
+            <Plus className="size-4" />Add Talent
+          </Button>
+          <Button type="button" size="sm" variant="outline" aria-controls="talent-import-panel" aria-expanded={openTool === "import"}
+            onClick={() => setOpenTool(openTool === "import" ? null : "import")}>
+            <Upload className="size-4" />Bulk import
+          </Button>
+          <a href={`/api/admin/export/talents.csv${q}`}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-[#0F2444] hover:bg-slate-100">
+            <Download className="size-3.5" />Download CSV
+          </a>
+        </div>
+      </div>
+      <div id="talent-add-panel" hidden={openTool !== "add"}>
       <Card className="border-slate-200 bg-white">
         <CardContent className="p-4 sm:p-6">
           <div className="mb-5">
@@ -362,6 +392,7 @@ export default function TalentBank({ pin }: { pin: string }) {
                 Resume <span className="font-normal text-slate-500">(PDF/DOC/image, maximum 2 MB)</span>
               </Label>
               <Input
+                ref={resumeInputRef}
                 type="file"
                 accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
                 onChange={(e) => {
@@ -398,7 +429,9 @@ export default function TalentBank({ pin }: { pin: string }) {
           </form>
         </CardContent>
       </Card>
+      </div>
 
+      <div id="talent-import-panel" hidden={openTool !== "import"}>
       <Card className="border-slate-200 bg-white">
         <CardContent className="p-4 sm:p-6">
           <h3 className="text-base font-semibold text-[#0F2444]">Bulk Import Talents</h3>
@@ -457,199 +490,182 @@ export default function TalentBank({ pin }: { pin: string }) {
           </div>
         </CardContent>
       </Card>
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h3 className="text-lg font-semibold text-[#0F2444]">Talent Bank</h3>
-          <p className="text-sm text-slate-500">
-            {talents.data?.length ?? 0} candidate{(talents.data?.length ?? 0) === 1 ? "" : "s"} saved
-          </p>
-        </div>
-        <a
-          href={`/api/admin/export/talents.csv${q}`}
-          className="inline-flex items-center justify-center gap-2 rounded-md bg-[#0F2444] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0A172C]"
-        >
-          <Download className="h-4 w-4" /> Download all candidates
-        </a>
       </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5" aria-label="Candidate filters">
-        <div role="group" aria-label="Filter by gender" className="mb-4 flex flex-wrap gap-2">
-          {GENDER_VIEWS.map(view => (
-            <Button key={view.value} type="button"
-              variant={genderFilter === view.value ? "default" : "outline"}
-              aria-pressed={genderFilter === view.value}
-              onClick={() => setGenderFilter(view.value)}>
-              {view.label}
-            </Button>
-          ))}
+      <section className="grid gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-3" aria-label="Candidate filters">
+        <div className="min-w-0">
+          <Label htmlFor="talent-search" className="mb-1 block text-xs font-medium text-[#0F2444]">Search candidates</Label>
+          <Input id="talent-search" className="h-8" placeholder="Name, phone or skills" value={searchQuery}
+            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }} />
         </div>
-        <div className="grid gap-4 md:grid-cols-3">
-          <div><Label htmlFor="talent-search" className="mb-2 block text-sm font-medium text-[#0F2444]">Search candidates</Label><Input id="talent-search" placeholder="Name, phone, qualification or skills" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} /></div>
-          <div><Label htmlFor="talent-qualification-filter" className="mb-2 block text-sm font-medium text-[#0F2444]">Filter by qualification</Label><select id="talent-qualification-filter" className="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm" value={qualificationFilter} onChange={(e) => setQualificationFilter(e.target.value as QualificationFilter)} data-testid="talent-qualification-filter"><option value="">All qualifications</option>{QUALIFICATION_FILTERS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>
-          <div><Label htmlFor="talent-region" className="mb-2 block text-sm font-medium text-[#0F2444]">Filter by region</Label><Input id="talent-region" placeholder="City, district or state" value={regionQuery} onChange={(e) => setRegionQuery(e.target.value)} /></div>
+        <div className="min-w-0">
+          <Label htmlFor="talent-qualification-filter" className="mb-1 block text-xs font-medium text-[#0F2444]">Qualification</Label>
+          <select id="talent-qualification-filter" className="h-8 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
+            value={qualificationFilter} onChange={(e) => { setQualificationFilter(e.target.value as QualificationFilter); setPage(1); }}
+            data-testid="talent-qualification-filter">
+            <option value="">All qualifications</option>
+            {QUALIFICATION_FILTERS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          {talents.isSuccess && <span className="text-sm text-slate-500" role="status">
-            Showing {filteredTalents.length} of {talents.data.length} candidates
-          </span>}
-          {hasFilters && <Button type="button" size="sm" variant="outline" onClick={clearFilters}>Clear filters</Button>}
+        <div className="min-w-0">
+          <Label htmlFor="talent-region" className="mb-1 block text-xs font-medium text-[#0F2444]">Region</Label>
+          <Input id="talent-region" className="h-8" placeholder="City, district or state" value={regionQuery}
+            onChange={(e) => { setRegionQuery(e.target.value); setPage(1); }} />
         </div>
+        {hasFilters && <Button type="button" size="sm" variant="ghost" className="justify-self-start sm:col-span-3" onClick={clearFilters}>Clear filters</Button>}
       </section>
 
-      <Card className="border-slate-200 bg-white">
-        <CardContent className="p-0">
-          <Table className="min-w-[1000px]" data-testid="talent-bank-table">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Gender</TableHead>
-                <TableHead>Contact</TableHead>
-                <TableHead>Qualification</TableHead>
-                <TableHead>Skills</TableHead>
-                <TableHead>Location</TableHead>
-                <TableHead>Resume</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {talents.isLoading && (
-                <TableRow>
-                  <TableCell colSpan={9} className="py-10 text-center text-slate-500">
-                    Loading talents...
-                  </TableCell>
-                </TableRow>
-              )}
-              {!talents.isLoading && !talents.isError && (talents.data ?? []).length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={9} className="py-10 text-center text-slate-500">
-                    No talents added yet.
-                  </TableCell>
-                </TableRow>
-              )}
-              {!talents.isLoading && !talents.isError && (talents.data ?? []).length > 0 && filteredTalents.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={9} className="py-10 text-center text-slate-500">
-                    No candidates match these filters.
-                  </TableCell>
-                </TableRow>
-              )}
-              {talents.isError && <TableRow><TableCell colSpan={9} className="py-10 text-center text-red-700">Could not load candidates. <Button type="button" variant="outline" className="ml-3" onClick={() => void talents.refetch()}>Retry</Button></TableCell></TableRow>}
-              {filteredTalents.map((talent) => (
-                <TableRow key={talent.id}>
-                  <TableCell className="font-medium text-[#0F2444]">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <Table className="block table-fixed text-xs @min-[725px]/talent-bank:table" data-testid="talent-bank-table">
+          <TableHeader className="sr-only bg-slate-50 @min-[725px]/talent-bank:not-sr-only">
+            <TableRow>
+              <TableHead className="h-8 w-[22%]">Candidate & contact</TableHead>
+              <TableHead className="h-8 w-[17%]">Qualification</TableHead>
+              <TableHead className="h-8 w-[18%]">Skills</TableHead>
+              <TableHead className="h-8 w-[13%]">Location</TableHead>
+              <TableHead className="h-8 w-[14%]">Status</TableHead>
+              <TableHead className="h-8 w-[16%]">Resume & actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody className="block @min-[725px]/talent-bank:table-row-group">
+            {talents.isLoading && <TableRow className="block @min-[725px]/talent-bank:table-row">
+              <TableCell colSpan={6} className={compactCell + " py-6 text-center text-slate-500"}>Loading candidates…</TableCell>
+            </TableRow>}
+            {talents.isSuccess && pageTalents.length === 0 && <TableRow className="block @min-[725px]/talent-bank:table-row">
+              <TableCell colSpan={6} className={compactCell + " py-6 text-center text-slate-500"}>
+                {talents.data.length === 0 ? "No candidates added yet." : "No candidates match these filters."}
+              </TableCell>
+            </TableRow>}
+            {talents.isError && <TableRow className="block @min-[725px]/talent-bank:table-row">
+              <TableCell colSpan={6} className={compactCell + " py-6 text-center text-red-700"}>
+                Could not load candidates. <Button type="button" variant="outline" size="sm" className="ml-2" onClick={() => void talents.refetch()}>Retry</Button>
+              </TableCell>
+            </TableRow>}
+            {pageTalents.map((talent) => (
+              <TableRow key={talent.id} className="grid grid-cols-2 px-1 py-2 @min-[725px]/talent-bank:table-row @min-[725px]/talent-bank:p-0">
+                <TableCell className={compactCell + " col-span-2"}>
+                  <button type="button" className="block max-w-full truncate text-left text-sm font-semibold text-[#0F2444] underline-offset-2 hover:underline"
+                    onClick={() => setSelectedCandidate(talent)} title="Open full candidate details">
                     {talent.full_name}
-                    {talent.experience && (
-                      <span className="block text-xs font-normal text-slate-500">{talent.experience}</span>
-                    )}
-                  </TableCell>
-                  <TableCell>{talent.gender?.trim() || <span className="text-slate-400">Not provided</span>}</TableCell>
-                  <TableCell>
-                    {talent.mobile || <span className="text-slate-400">No mobile</span>}
-                    {talent.email && (
-                      <span className="block text-xs text-slate-500">{talent.email}</span>
-                    )}
-                    {talent.whatsapp && talent.whatsapp !== talent.mobile && (
-                      <span className="block text-xs text-slate-500">WA: {talent.whatsapp}</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="max-w-[280px] align-top">
-                    {editingQualification?.id === talent.id ? <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); saveQualification.mutate(editingQualification); }}>
-                      <Label htmlFor={`talent-qualification-${talent.id}`} className="sr-only">Qualification for {talent.full_name}</Label>
-                      <Input id={`talent-qualification-${talent.id}`} list="talent-qualification-options" maxLength={500} className="min-w-48" value={editingQualification.education} onChange={(e) => setEditingQualification({ ...editingQualification, education: e.target.value })} disabled={saveQualification.isPending} autoFocus />
-                      <div className="flex gap-2"><Button type="submit" size="sm" disabled={saveQualification.isPending}>{saveQualification.isPending ? "Saving…" : "Save"}</Button><Button type="button" size="sm" variant="outline" disabled={saveQualification.isPending} onClick={() => setEditingQualification(null)}>Cancel</Button></div>
-                    </form> : <><p className="whitespace-pre-line break-words text-sm" data-testid={`talent-qualification-${talent.id}`}>{talent.education?.trim() || <span className="text-slate-400">Not provided</span>}</p><Button type="button" size="sm" variant="outline" className="mt-2" aria-label={`Edit qualification for ${talent.full_name}`} disabled={saveQualification.isPending} onClick={() => setEditingQualification({ id: talent.id, name: talent.full_name, education: talent.education || "" })}>Edit qualification</Button></>}
-                  </TableCell>
-                  <TableCell>
-                    {talent.skills || talent.skill_category}
-                    <span className="block text-xs text-slate-500">{talent.skill_category}</span>
-                  </TableCell>
-                  <TableCell>
-                    {talent.current_location}
-                    {talent.preferred_location && (
-                      <span className="block text-xs text-slate-500">Preferred: {talent.preferred_location}</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {talent.resume_filename ? (
-                        <a
-                          href={`/api/workers/${talent.id}/resume${q}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-sm font-medium text-[#C2410C] underline"
-                        >
-                          Download
-                        </a>
-                      ) : (
-                        <span className="text-sm text-slate-400">No resume</span>
-                      )}
-                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50">
-                        <Upload className="h-3.5 w-3.5" />
-                        {talent.resume_filename ? "Replace" : "Upload"}
-                        <input
-                          type="file"
-                          className="hidden"
-                          accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0] ?? null;
-                            void replaceResume(talent.id, file);
-                            e.currentTarget.value = "";
-                          }}
-                        />
-                      </label>
+                  </button>
+                  <p className="truncate text-slate-600">
+                    {talent.mobile || "No mobile"}{talent.experience && ` · ${talent.experience}`}
+                  </p>
+                  {talent.email && <p className="truncate text-slate-500">{talent.email}</p>}
+                  {talent.whatsapp && talent.whatsapp !== talent.mobile && <p className="truncate text-slate-500">WA {talent.whatsapp}</p>}
+                </TableCell>
+                <TableCell className={compactCell}>
+                  <span className={mobileHeading} aria-hidden="true">Qualification</span>
+                  {editingQualification?.id === talent.id ? <form className="space-y-1.5" onSubmit={(e) => { e.preventDefault(); saveQualification.mutate(editingQualification); }}>
+                    <Label htmlFor={`talent-qualification-${talent.id}`} className="sr-only">Qualification for {talent.full_name}</Label>
+                    <Input id={`talent-qualification-${talent.id}`} list="talent-qualification-options" maxLength={500} className="h-8 w-full min-w-0 px-1.5 text-xs"
+                      value={editingQualification.education} onChange={(e) => setEditingQualification({ ...editingQualification, education: e.target.value })}
+                      disabled={saveQualification.isPending} autoFocus />
+                    <div className="flex flex-wrap gap-1">
+                      <Button type="submit" size="xs" disabled={saveQualification.isPending}>{saveQualification.isPending ? "Saving…" : "Save"}</Button>
+                      <Button type="button" size="xs" variant="outline" disabled={saveQualification.isPending} onClick={() => setEditingQualification(null)}>Cancel</Button>
                     </div>
-                  </TableCell>
-                  <TableCell>
-                    <Select
-                      value={talent.status}
-                      onValueChange={(status: string) => updateStatus.mutate({ id: talent.id, status })}
-                    >
-                      <SelectTrigger size="sm" className="min-w-[125px]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {TALENT_STATUS.map((status) => (
-                          <SelectItem key={status} value={status}>
-                            {status}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-2">
-                      <a
-                        href={waLink(talent.whatsapp || talent.mobile, workerMessage(talent.full_name))}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-md bg-[#16A34A] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#15803D]"
-                      >
-                        <MessageSquare className="h-3.5 w-3.5" /> WhatsApp
-                      </a>
-                      <Button
-                        type="button"
-                        size="icon-xs"
-                        variant="destructive"
-                        disabled={deleteTalent.isPending}
-                        onClick={() => {
-                          if (window.confirm(`Remove ${talent.full_name} from the Talent Bank?`)) {
-                            deleteTalent.mutate(talent.id);
-                          }
-                        }}
-                        aria-label={`Delete ${talent.full_name}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+                  </form> : <>
+                    <p className="truncate text-slate-700" data-testid={`talent-qualification-${talent.id}`}>{talent.education?.trim() || "Not provided"}</p>
+                    <Button type="button" size="xs" variant="link" className="h-auto px-0 text-xs" aria-label={`Edit qualification for ${talent.full_name}`}
+                      disabled={saveQualification.isPending} onClick={() => setEditingQualification({ id: talent.id, education: talent.education || "" })}>Edit</Button>
+                  </>}
+                </TableCell>
+                <TableCell className={compactCell}>
+                  <span className={mobileHeading} aria-hidden="true">Skills</span>
+                  {talent.skills?.trim() && <p className="line-clamp-2 wrap-anywhere text-xs leading-4 text-slate-700" data-testid="talent-skill-preview">{talent.skills}</p>}
+                  <span className="mt-0.5 inline-block max-w-full truncate rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium leading-tight text-slate-600">
+                    {talent.skill_category}
+                  </span>
+                </TableCell>
+                <TableCell className={compactCell}>
+                  <span className={mobileHeading} aria-hidden="true">Location</span>
+                  <p className="truncate">{talent.current_location}</p>
+                  {talent.preferred_location && <p className="truncate text-slate-500">Prefers {talent.preferred_location}</p>}
+                </TableCell>
+                <TableCell className={compactCell}>
+                  <span className={mobileHeading} aria-hidden="true">Status</span>
+                  <Select value={talent.status} onValueChange={(status: string) => updateStatus.mutate({ id: talent.id, status })}>
+                    <SelectTrigger size="sm" className="w-full min-w-0 gap-1 px-1.5 text-xs [&_svg]:size-3" aria-label={`Status for ${talent.full_name}`}>
+                      <SelectValue className="min-w-0" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TALENT_STATUS.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </TableCell>
+                <TableCell className={compactCell + " col-span-2"}>
+                  <span className={mobileHeading} aria-hidden="true">Resume & actions</span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {talent.resume_filename && <a href={`/api/workers/${talent.id}/resume${q}`} target="_blank" rel="noreferrer"
+                      className={compactAction} title="Download resume" aria-label={`Download resume for ${talent.full_name}`}>
+                      <Download className="size-3.5" />
+                    </a>}
+                    <label className={compactAction + " cursor-pointer focus-within:outline-2 focus-within:outline-orange-700"}
+                      title={talent.resume_filename ? "Replace resume" : "Upload resume"}>
+                      <Upload className="size-3.5" />
+                      <input type="file" className="sr-only" accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                        aria-label={`${talent.resume_filename ? "Replace" : "Upload"} resume for ${talent.full_name}`} onChange={(e) => {
+                          void replaceResume(talent.id, e.target.files?.[0] ?? null);
+                          e.currentTarget.value = "";
+                        }} />
+                    </label>
+                    {(talent.whatsapp || talent.mobile) && <a
+                      href={waLink(talent.whatsapp || talent.mobile, workerMessage(talent.full_name))}
+                      target="_blank" rel="noreferrer" className={compactAction + " text-green-700"}
+                      title="Open WhatsApp" aria-label={`WhatsApp ${talent.full_name}`}>
+                      <MessageSquare className="size-3.5" />
+                    </a>}
+                    <Button type="button" size="icon-xs" variant="ghost" className="text-red-700 hover:bg-red-50" disabled={deleteTalent.isPending}
+                      title="Delete candidate" aria-label={`Delete ${talent.full_name}`} onClick={() => {
+                        if (window.confirm(`Remove ${talent.full_name} from the Talent Bank?`)) deleteTalent.mutate(talent.id);
+                      }}>
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {talents.isSuccess && filteredTalents.length > 0 && <nav aria-label="Candidate pages" className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-3 py-2">
+          <p role="status" className="text-xs text-slate-600">{pageStart + 1}–{pageStart + pageTalents.length} of {filteredTalents.length} candidates</p>
+          <div className="flex items-center gap-2">
+            <Button type="button" size="sm" variant="outline" aria-label="Previous candidate page" disabled={visiblePage === 1}
+              onClick={() => setPage(visiblePage - 1)}><ChevronLeft className="size-3.5" /></Button>
+            <span className="text-xs text-slate-600">Page {visiblePage} of {pageCount}</span>
+            <Button type="button" size="sm" variant="outline" aria-label="Next candidate page" disabled={visiblePage === pageCount}
+              onClick={() => setPage(visiblePage + 1)}><ChevronRight className="size-3.5" /></Button>
+          </div>
+        </nav>}
+      </div>
+
+      <Dialog open={selectedCandidate !== null} onOpenChange={(open) => { if (!open) setSelectedCandidate(null); }}>
+        {selectedCandidate && <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <div className="space-y-1 pr-8">
+            <DialogTitle className="wrap-anywhere">{selectedCandidate.full_name}</DialogTitle>
+            <DialogDescription>Candidate details</DialogDescription>
+          </div>
+          <dl className="space-y-2 wrap-anywhere">
+            {([
+              ["Mobile", selectedCandidate.mobile],
+              ["Email", selectedCandidate.email],
+              ["WhatsApp", selectedCandidate.whatsapp],
+              ["Qualification", selectedCandidate.education],
+              ["Skill category", selectedCandidate.skill_category],
+              ["Skills", selectedCandidate.skills],
+              ["Experience", selectedCandidate.experience],
+              ["Location", selectedCandidate.current_location],
+              ["Preferred location", selectedCandidate.preferred_location],
+            ] as const).filter(([, value]) => value?.trim()).map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs font-semibold text-slate-600">{label}</dt>
+                <dd className="whitespace-pre-line">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </DialogContent>}
+      </Dialog>
     </div>
   );
 }
