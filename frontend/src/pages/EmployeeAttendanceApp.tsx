@@ -31,9 +31,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EmployeeServicesPanel } from "@/components/workflows/EmployeeServices";
 import { BRAND } from "@/lib/brand";
+import { workingShifts, type ShiftName, type WorkingShift } from "@/lib/shifts";
 
-const SHIFTS = ["General", "Morning", "Afternoon", "Night"] as const;
-type ShiftName = (typeof SHIFTS)[number];
 type AttendanceState = "not_checked_in" | "checked_in" | "completed";
 
 type AttendanceItem = {
@@ -141,7 +140,7 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
   const [signedIn, setSignedIn] = useState(hasEmployeeAttendanceToken);
   const [employeeId, setEmployeeId] = useState("");
   const [pin, setPin] = useState("");
-  const [shift, setShift] = useState<ShiftName>("General");
+  const [shift, setShift] = useState<WorkingShift | "">("");
 
   useEffect(() => {
     const expired = () => { sessionEpoch.current++; clearEmployeeQueries(); setSignedIn(false); };
@@ -157,8 +156,9 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
   });
 
   useEffect(() => {
-    if (dashboard.data?.employee.assigned_shift && dashboard.data.today.state === "not_checked_in") {
-      setShift(dashboard.data.employee.assigned_shift);
+    const defaultShift = dashboard.data?.employee.assigned_shift;
+    if (defaultShift && dashboard.data?.today.state === "not_checked_in") {
+      setShift(defaultShift === "Rotational" ? "" : defaultShift);
     }
   }, [dashboard.data?.employee.assigned_shift, dashboard.data?.today.state]);
 
@@ -254,8 +254,11 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
 
             {current.state === "not_checked_in" && <div className="mt-7">
               <Label htmlFor="employee-shift" className="mb-2 block">Select today’s shift</Label>
-              <select id="employee-shift" value={shift} onChange={(event) => setShift(event.target.value as ShiftName)} className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base font-medium sm:max-w-sm">{SHIFTS.map((item) => <option key={item}>{item}</option>)}</select>
-              <Button type="button" disabled={action.isPending} onClick={() => action.mutate("check-in")} className="mt-5 h-12 w-full bg-[#EA580C] text-base text-white hover:bg-[#C2410C] sm:max-w-sm">{action.isPending ? <Loader2 className="h-5 w-5 animate-spin" /> : <LogIn className="h-5 w-5" />}Check in now</Button>
+              <select id="employee-shift" value={shift} onChange={(event) => setShift(event.target.value as WorkingShift)} className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base font-medium sm:max-w-sm">
+                <option value="" disabled>Select a shift</option>
+                {workingShifts.map((item) => <option key={item}>{item}</option>)}
+              </select>
+              <Button type="button" disabled={!shift || action.isPending} onClick={() => action.mutate("check-in")} className="mt-5 h-12 w-full bg-[#EA580C] text-base text-white hover:bg-[#C2410C] sm:max-w-sm">{action.isPending ? <Loader2 className="h-5 w-5 animate-spin" /> : <LogIn className="h-5 w-5" />}Check in now</Button>
             </div>}
 
             {current.state === "checked_in" && <div className="mt-7">

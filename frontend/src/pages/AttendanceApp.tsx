@@ -38,11 +38,11 @@ import { hasEmployeeAttendanceToken } from "@/attendance/employeeApi";
 import EmployeeAttendanceApp, { InstallAppButton } from "@/pages/EmployeeAttendanceApp";
 import { BRAND } from "@/lib/brand";
 import { indiaToday, monthLabel } from "@/lib/finance";
+import { assignmentShifts, type ShiftName } from "@/lib/shifts";
 
 const OPS = "/admin/operations";
 const WEBSITE = "https://brothersworkforcesolutions.in";
-const SHIFTS = ["All", "General", "Morning", "Afternoon", "Night"] as const;
-type ShiftName = Exclude<(typeof SHIFTS)[number], "All">;
+const SHIFTS = ["All", ...assignmentShifts] as const;
 type ShiftFilter = (typeof SHIFTS)[number];
 type AttendanceStatus =
   | "Unmarked"
@@ -558,7 +558,7 @@ function EmployeeAttendanceCard({ row, locked, onEdit }: { row: AttendanceRow; l
   return <article className="p-4 sm:p-5">
     <div className="grid gap-4 xl:grid-cols-[minmax(220px,1fr)_170px_220px_140px] xl:items-end">
       <div className="flex min-w-0 items-start gap-3"><span className={`mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl text-xs font-bold ${info.tone}`}>{info.short}</span><div className="min-w-0"><h3 className="truncate font-semibold">{row.full_name}</h3><p className="mt-1 truncate text-xs text-slate-500">{row.employee_id || "No employee ID"}{row.role ? ` · ${row.role}` : ""}</p>{row.attendance_source === "Employee self-service" && <p className="mt-1 text-[11px] font-medium text-sky-700">Employee check-in{row.check_out_at ? " and check-out completed" : " active"}</p>}</div></div>
-      <div><Label htmlFor={`shift-${row.assignment_id}`} className="mb-1.5 block text-xs text-slate-500">Shift</Label><select id={`shift-${row.assignment_id}`} disabled={locked} value={row.shift} onChange={(event) => onEdit({ shift: event.target.value as ShiftName })} className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-50">{SHIFTS.slice(1).map((item) => <option key={item}>{item}</option>)}</select></div>
+      <div><Label htmlFor={`shift-${row.assignment_id}`} className="mb-1.5 block text-xs text-slate-500">Shift</Label><select id={`shift-${row.assignment_id}`} disabled={locked} value={row.shift} onChange={(event) => onEdit({ shift: event.target.value as ShiftName })} className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-50">{assignmentShifts.map((item) => <option key={item}>{item}</option>)}</select></div>
       <div><Label htmlFor={`status-${row.assignment_id}`} className="mb-1.5 block text-xs text-slate-500">Attendance</Label><select id={`status-${row.assignment_id}`} aria-label={`Attendance for ${row.full_name}`} disabled={locked} value={normalizeStatus(row.status)} onChange={(event) => { const status = event.target.value as Exclude<AttendanceStatus, "Leave">; onEdit({ status, ...(status === "Present" || status === "Half-day" ? {} : { overtime_hours: "0" }) }); }} className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium disabled:bg-slate-50">{STATUS_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></div>
       <div><Label htmlFor={`overtime-${row.assignment_id}`} className="mb-1.5 block text-xs text-slate-500">Overtime hours</Label><Input id={`overtime-${row.assignment_id}`} aria-label={`Overtime hours for ${row.full_name}`} type="number" inputMode="decimal" min="0" max="24" step="0.01" disabled={locked || !["Present", "Half-day"].includes(normalizeStatus(row.status))} value={row.overtime_hours} onChange={(event) => onEdit({ overtime_hours: event.target.value })} /></div>
     </div>

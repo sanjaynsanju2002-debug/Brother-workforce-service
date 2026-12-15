@@ -14,6 +14,7 @@ import { formatIndianDate } from "@/lib/calendarDate";
 import type { Client, Worker } from "@/types";
 import { rupees } from "@/lib/finance";
 import { refreshCompanyQueries } from "@/lib/companyQueries";
+import { assignmentShifts, type ShiftName } from "@/lib/shifts";
 
 type Assignment = {
   id: string;
@@ -34,8 +35,6 @@ type Assignment = {
   salary_basis: "Monthly" | "Daily";
 };
 
-type ShiftName = "General" | "Morning" | "Afternoon" | "Night";
-const SHIFTS: ShiftName[] = ["General", "Morning", "Afternoon", "Night"];
 type Form = { client_id: string; worker_id: string; employee_id: string; full_name: string; mobile: string; role: string; shift: ShiftName; start_date: string; notes: string; salary: string; salary_basis: "Monthly" | "Daily" };
 const EMPTY: Form = { client_id: "", worker_id: "", employee_id: "", full_name: "", mobile: "", role: "", shift: "General", start_date: "", notes: "", salary: "", salary_basis: "Monthly" };
 
@@ -176,7 +175,7 @@ export default function WorkforceManager({ pin, draft }: { pin: string; draft?: 
           <div><Label htmlFor="assignment-employee-id" className="mb-2 block">Employee ID</Label><Input id="assignment-employee-id" maxLength={80} value={form.employee_id} onChange={(e) => setForm({ ...form, employee_id: e.target.value })} placeholder="e.g. BWS-001" data-testid="assignment-employee-id" /></div>
           <div><Label className="mb-2 block">Mobile</Label><Input value={form.mobile} disabled={!!form.worker_id} onChange={(e) => setForm({ ...form, mobile: e.target.value })} data-testid="assignment-mobile" /></div>
           <div><Label className="mb-2 block">Role / work</Label><Input value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} placeholder="Machine operator" data-testid="assignment-role" /></div>
-          <div><Label htmlFor="assignment-shift" className="mb-2 block">Default shift</Label><select id="assignment-shift" className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm" value={form.shift} onChange={(e) => setForm({ ...form, shift: e.target.value as ShiftName })} data-testid="assignment-shift">{SHIFTS.map((item) => <option key={item}>{item}</option>)}</select><p className="mt-1 text-xs text-slate-500">The employee's normal working shift.</p></div>
+          <div><Label htmlFor="assignment-shift" className="mb-2 block">Default shift</Label><select id="assignment-shift" className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm" value={form.shift} onChange={(e) => setForm({ ...form, shift: e.target.value as ShiftName })} data-testid="assignment-shift">{assignmentShifts.map((item) => <option key={item} value={item}>{item === "Rotational" ? "Rotational shift" : item}</option>)}</select><p className="mt-1 text-xs text-slate-500">Choose Rotational shift if the employee works different shifts.</p></div>
           <div><Label htmlFor="assignment-start-date" className="mb-2 block">Start date</Label><DateInput id="assignment-start-date" value={form.start_date} onValueChange={(value) => setForm({ ...form, start_date: value })} data-testid="assignment-start-date" /></div>
           <div><Label htmlFor="assignment-salary" className="mb-2 block">Salary / rate (₹)</Label><Input id="assignment-salary" type="number" inputMode="decimal" min="0" max="1000000000" step="0.01" value={form.salary} onChange={(e) => setForm({ ...form, salary: e.target.value })} placeholder="Optional" data-testid="assignment-salary" /></div>
           <div><Label htmlFor="assignment-salary-basis" className="mb-2 block">Salary basis</Label><select id="assignment-salary-basis" className="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm" value={form.salary_basis} onChange={(e) => setForm({ ...form, salary_basis: e.target.value as "Monthly" | "Daily" })} data-testid="assignment-salary-basis"><option value="Monthly">Per month</option><option value="Daily">Per day</option></select><p className="mt-1 text-xs text-slate-500">Daily salaries prefill the rate in Payroll.</p></div>
@@ -226,7 +225,7 @@ export default function WorkforceManager({ pin, draft }: { pin: string; draft?: 
                 <div className="min-w-0 flex-1 basis-32"><Label htmlFor={`employee-salary-${a.id}`} className="mb-1 block text-xs">Salary / rate (₹)</Label><Input id={`employee-salary-${a.id}`} type="number" inputMode="decimal" min="0" max="1000000000" step="0.01" value={salary} disabled={saveEmployeeId.isPending} onChange={(event) => setSalary(event.target.value)} data-testid={`assignment-edit-salary-${a.id}`} /></div>
                 <div><Label htmlFor={`employee-end-${a.id}`} className="mb-1 block text-xs">Last working date (completed)</Label><DateInput id={`employee-end-${a.id}`} value={endDate} onValueChange={setEndDate} disabled={saveEmployeeId.isPending || a.status === "Active"} /></div>
                 <div><Label htmlFor={`employee-salary-basis-${a.id}`} className="mb-1 block text-xs">Salary basis</Label><select id={`employee-salary-basis-${a.id}`} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-sm" value={salaryBasis} disabled={saveEmployeeId.isPending} onChange={(event) => setSalaryBasis(event.target.value as "Monthly" | "Daily")}><option value="Monthly">Per month</option><option value="Daily">Per day</option></select></div>
-                <div><Label htmlFor={`employee-shift-${a.id}`} className="mb-1 block text-xs">Default shift</Label><select id={`employee-shift-${a.id}`} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-sm" value={shift} disabled={saveEmployeeId.isPending} onChange={(event) => setShift(event.target.value as ShiftName)}>{SHIFTS.map((item) => <option key={item}>{item}</option>)}</select></div>
+                <div><Label htmlFor={`employee-shift-${a.id}`} className="mb-1 block text-xs">Default shift</Label><select id={`employee-shift-${a.id}`} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-sm" value={shift} disabled={saveEmployeeId.isPending} onChange={(event) => setShift(event.target.value as ShiftName)}>{assignmentShifts.map((item) => <option key={item} value={item}>{item === "Rotational" ? "Rotational shift" : item}</option>)}</select></div>
                 <Button type="submit" size="sm" disabled={saveEmployeeId.isPending}>Save details</Button>
                 <Button type="button" variant="outline" size="sm" disabled={saveEmployeeId.isPending} onClick={() => setEditingId(null)}>Cancel</Button>
               </form>}

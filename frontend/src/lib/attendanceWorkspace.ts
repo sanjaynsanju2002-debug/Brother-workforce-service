@@ -1,11 +1,11 @@
 import { apiGet } from "./api";
 import { OPS } from "./operations";
+import type { ShiftName } from "./shifts";
 
-export type Shift = "General" | "Morning" | "Afternoon" | "Night";
 export type Status = "Unmarked" | "Present" | "Absent" | "Half-day" | "Paid leave" | "Unpaid leave" | "Leave" | "Holiday" | "Weekly off";
-export type AttendanceRow = { assignment_id: string; full_name: string; role: string; shift: Shift; status: Status; overtime_hours: string };
+export type AttendanceRow = { assignment_id: string; full_name: string; role: string; shift: ShiftName; status: Status; overtime_hours: string };
 export type AttendanceSheet = { id: string; revision: number; status: "Draft" | "Approved"; rows: AttendanceRow[]; notes: string };
-export type AttendanceDraft = { company_name: string; employees: { id: string; full_name: string; role: string; shift?: Shift }[]; sheet: AttendanceSheet | null; review_warnings?: string[] };
+export type AttendanceDraft = { company_name: string; employees: { id: string; full_name: string; role: string; shift?: ShiftName }[]; sheet: AttendanceSheet | null; review_warnings?: string[] };
 export type WorkspaceDay = AttendanceDraft & { rows: AttendanceRow[]; notes: string; dirty: boolean; error: string; reloadRequired?: boolean };
 export const attendanceStatuses: Status[] = ["Unmarked", "Present", "Unpaid leave", "Paid leave", "Half-day", "Absent", "Holiday", "Weekly off"];
 export const statusCode: Record<Status, string> = { Unmarked: "·", Present: "P", Absent: "A", "Half-day": "½", "Paid leave": "PL", "Unpaid leave": "UL", Leave: "UL", Holiday: "H", "Weekly off": "WO" };

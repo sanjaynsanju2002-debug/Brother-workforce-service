@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from lib.auth import _hash_pin, require_owner
 from lib.db import db
 from lib.ledger import today
-from models.operations import ShiftName
+from models.operations import WorkingShift
 from routers.operations import (
     CONFLICT,
     active_on,
@@ -52,7 +52,7 @@ class EmployeePinInput(EmployeeModel):
 
 
 class CheckInInput(EmployeeModel):
-    shift: ShiftName
+    shift: WorkingShift
 
 
 def _token_hash(token: str) -> str:
@@ -175,7 +175,7 @@ async def _recent_sheets(assignment: dict) -> list[dict]:
     }, {"_id": 0}).sort("attendance_date", -1).to_list(2)
 
 
-async def _change_attendance(assignment: dict, attendance_date: str, action: str, shift: ShiftName | None = None) -> None:
+async def _change_attendance(assignment: dict, attendance_date: str, action: str, shift: WorkingShift | None = None) -> None:
     sheet_id = key("attendance", assignment["client_id"], attendance_date)
     for attempt in range(3):
         sheet = await db.attendance.find_one({"id": sheet_id}, {"_id": 0})

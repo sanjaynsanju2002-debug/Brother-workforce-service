@@ -307,6 +307,44 @@ async def test_daily_report_email_is_separate_per_company_and_idempotent(store, 
 
 
 @pytest.mark.asyncio
+async def test_rotational_assignment_and_actual_check_in_shift(store):
+    async with session() as c:
+        await login(c)
+        co = await company(c)
+        worker = await person(c, co["id"], employee_id="R-1", shift="Rotational")
+        assert worker["shift"] == "Rotational"
+        path = f"/api/admin/assignments/{worker['id']}"
+        assert (await c.patch(path, json={"shift": "Afternoon"})).json()["shift"] == "Afternoon"
+        assert (await c.patch(path, json={"shift": "Rotational"})).json()["shift"] == "Rotational"
+
+        operations = "/api/admin/operations"
+        previous_day = (date.fromisoformat(today()) - timedelta(days=1)).isoformat()
+        params = {"company_id": co["id"], "attendance_date": previous_day}
+        draft = await c.get(f"{operations}/attendance", params=params)
+        assert draft.json()["employees"][0]["shift"] == "Rotational"
+        saved = await c.put(f"{operations}/attendance", json={
+            **params,
+            "rows": [{"assignment_id": worker["id"], "shift": "Rotational", "status": "Weekly off"}],
+        })
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["rows"][0]["shift"] == "Rotational"
+
+        access = await c.put(f"{operations}/attendance/access/{worker['id']}", json={"pin": "654321"})
+        assert access.status_code == 200, access.text
+        sign_in = await c.post("/api/employee-attendance/login", json={"employee_id": "R-1", "pin": "654321"})
+        assert sign_in.status_code == 200, sign_in.text
+        headers = {"Authorization": f"Bearer {sign_in.json()['token']}"}
+        dashboard = await c.get("/api/employee-attendance/me", headers=headers)
+        assert dashboard.json()["employee"]["assigned_shift"] == "Rotational"
+
+        check_in = "/api/employee-attendance/check-in"
+        assert (await c.post(check_in, json={"shift": "Rotational"}, headers=headers)).status_code == 422
+        punched = await c.post(check_in, json={"shift": "Afternoon"}, headers=headers)
+        assert punched.status_code == 200, punched.text
+        assert punched.json()["today"]["shift"] == "Afternoon"
+
+
+@pytest.mark.asyncio
 async def test_employee_checkout_requires_manager_review_before_payroll(store):
     async with session() as c:
         await login(c)
