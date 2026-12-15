@@ -7,7 +7,8 @@ from lib.months import MONTH_PATTERN
 
 Identifier = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")]
 Hours = Annotated[Decimal, Field(ge=0, le=24, decimal_places=2, allow_inf_nan=False)]
-ShiftName = Literal["General", "Morning", "Afternoon", "Night"]
+WorkingShift = Literal["General", "Morning", "Afternoon", "Night"]
+ShiftName = Literal[WorkingShift, "Rotational"]
 AttendanceStatus = Literal[
     "Unmarked", "Present", "Absent", "Half-day", "Paid leave",
     "Unpaid leave", "Leave", "Holiday", "Weekly off",

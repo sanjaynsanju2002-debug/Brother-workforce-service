@@ -15,10 +15,9 @@ from lib.invoices import Money
 from lib.ledger import today
 from lib.workforce import check_employee_id, sync_worker_status
 from models.bws import Worker
+from models.operations import ShiftName
 
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
-
-ShiftName = Literal["General", "Morning", "Afternoon", "Night"]
 
 
 class EmployeeIdInput(BaseModel):
