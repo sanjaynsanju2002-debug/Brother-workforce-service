@@ -31,7 +31,8 @@ EMPLOYEE_SESSION_SECONDS = 24 * 60 * 60
 MAX_LOGIN_ATTEMPTS = 8
 LOGIN_WINDOW = timedelta(minutes=15)
 CheckoutAction = Literal["check_out", "check_out_half_day"]
-AttendanceAction = Literal["check_in", "report_absent", CheckoutAction]
+DirectStatus = Literal["Present", "Absent", "Half-day"]
+AttendanceAction = Literal["check_in", "report_absent", "mark_status", CheckoutAction]
 
 
 class EmployeeModel(BaseModel):
@@ -60,6 +61,11 @@ class CheckInInput(EmployeeModel):
 
 class ReportAbsentInput(EmployeeModel):
     attendance_date: date
+
+
+class MarkStatusInput(EmployeeModel):
+    attendance_date: date
+    status: DirectStatus
 
 
 def _token_hash(token: str) -> str:
@@ -201,6 +207,7 @@ async def _recent_sheets(assignment: dict) -> list[dict]:
 
 async def _change_attendance(
     assignment: dict, attendance_date: str, action: AttendanceAction, shift: WorkingShift | None = None,
+    direct_status: DirectStatus | None = None,
 ) -> None:
     sheet_id = key("attendance", assignment["client_id"], attendance_date)
     for attempt in range(3):
@@ -223,9 +230,25 @@ async def _change_attendance(
         row = _employee_row(sheet, assignment["id"])
         if not row:
             raise HTTPException(409, "Your workforce record changed. Contact your manager.")
+        # Retrying a successful direct submission is safe if the network response was lost.
+        if action == "mark_status" and row.get("status") == direct_status and row.get("attendance_auto_approved_at"):
+            return
         if sheet.get("status") == "Approved":
             raise HTTPException(409, "Attendance is already approved. Contact your manager for a correction.")
-        if action in {"check_in", "report_absent"}:
+        if action == "mark_status":
+            if attendance_date != today():
+                raise HTTPException(409, "The attendance date changed. Refresh and try again.")
+            if row.get("status", "Unmarked") != "Unmarked" or row.get("check_in_at") or row.get("check_out_at"):
+                raise HTTPException(409, "Attendance is already recorded. Contact your manager for a correction.")
+            if direct_status is None:
+                raise HTTPException(422, "Select Present, Absent or Half-day")
+            row.update(status=direct_status, overtime_hours="0",
+                       attendance_auto_approved_at=datetime.now(timezone.utc).isoformat())
+            # Never approve the entire sheet while other employees have missing or draft rows.
+            if all(r.get("attendance_auto_approved_at") and r.get("status") in {"Present", "Absent", "Half-day"} for r in sheet["rows"]):
+                sheet.update(status="Approved", approved_by="Employee self-service (automatic)",
+                             approved_at=datetime.now(timezone.utc).isoformat())
+        elif action in {"check_in", "report_absent"}:
             if row.get("status", "Unmarked") != "Unmarked" or row.get("check_in_at") or row.get("check_out_at"):
                 raise HTTPException(409, "Attendance is already recorded for this day. Contact your manager for a correction.")
             row.update(status="Present" if action == "check_in" else "Absent", overtime_hours="0")
@@ -347,6 +370,18 @@ async def _open_sheet(assignment: dict) -> dict | None:
         if row and _open_punch(sheet, row):
             return sheet
     return None
+
+
+@router.post("/mark-status", dependencies=[Depends(require_employee)])
+async def employee_mark_status(payload: MarkStatusInput, request: Request):
+    assignment = request.state.employee
+    day = payload.attendance_date.isoformat()
+    if day != today():
+        raise HTTPException(409, "The attendance date changed. Refresh and try again.")
+    if await _open_sheet(assignment):
+        raise HTTPException(409, "Contact your manager to close the earlier open shift first.")
+    await _change_attendance(assignment, day, "mark_status", direct_status=payload.status)
+    return await _dashboard(assignment)
 
 
 @router.post("/check-in", dependencies=[Depends(require_employee)])
