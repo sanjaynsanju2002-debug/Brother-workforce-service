@@ -60,6 +60,10 @@ type EmployeeDashboard = {
 };
 
 type EmployeeLogin = { ok: boolean; token: string; expires_in: number };
+type AttendanceAction =
+  | { name: "check-in"; body: { shift: WorkingShift } }
+  | { name: "report-absent"; body: { attendance_date: string } }
+  | { name: "check-out" | "check-out/half-day"; body?: undefined };
 type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
 function apiMessage(error: unknown) {
@@ -176,17 +180,20 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
   });
 
   const action = useMutation({
-    mutationFn: async (name: "check-in" | "check-out") => {
+    mutationFn: async ({ name, body }: AttendanceAction) => {
       const epoch = sessionEpoch.current;
-      const data = await employeePost<EmployeeDashboard>(`/employee-attendance/${name}`, name === "check-in" ? { shift } : undefined);
+      const data = await employeePost<EmployeeDashboard>(`/employee-attendance/${name}`, body);
       return { data, epoch };
     },
-    onSuccess: ({ data, epoch }, name) => {
+    onSuccess: ({ data, epoch }, { name }) => {
       if (epoch !== sessionEpoch.current || !hasEmployeeAttendanceToken()) return;
       queryClient.setQueryData(["employee-attendance-dashboard"], data);
-      toast.success(name === "check-in" ? "Check-in recorded" : "Check-out submitted for manager review");
+      toast.success(name === "check-in" ? "Check-in recorded" : "Attendance submitted for manager review");
     },
-    onError: (error) => toast.error(apiMessage(error)),
+    onError: (error) => {
+      toast.error(apiMessage(error));
+      if (error instanceof ApiError && error.status === 409) void dashboard.refetch();
+    },
   });
 
   if (!signedIn) {
@@ -250,7 +257,7 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
         <Card className="overflow-hidden border-slate-200 shadow-sm">
           <div className={`h-1.5 ${current.state === "completed" ? "bg-emerald-500" : current.state === "checked_in" ? "bg-sky-500" : "bg-[#EA580C]"}`} />
           <CardContent className="p-5 sm:p-7">
-            <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#EA580C]">Today’s attendance</p><h2 className="mt-1 text-xl font-bold">{dateLabel(current.attendance_date)}</h2></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${current.state === "completed" ? "bg-emerald-100 text-emerald-800" : current.state === "checked_in" ? "bg-sky-100 text-sky-800" : "bg-slate-100 text-slate-600"}`}>{current.state === "completed" ? "Completed" : current.state === "checked_in" ? "Checked in" : "Not checked in"}</span></div>
+            <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#EA580C]">{current.attendance_date === data.server_date ? "Today’s attendance" : "Open shift"}</p><h2 className="mt-1 text-xl font-bold">{dateLabel(current.attendance_date)}</h2></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${current.state === "completed" ? "bg-emerald-100 text-emerald-800" : current.state === "checked_in" ? "bg-sky-100 text-sky-800" : "bg-slate-100 text-slate-600"}`}>{current.state === "completed" ? current.status : current.state === "checked_in" ? "Checked in" : "Not checked in"}</span></div>
 
             {current.state === "not_checked_in" && <div className="mt-7">
               <Label htmlFor="employee-shift" className="mb-2 block">Select today’s shift</Label>
@@ -258,24 +265,40 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
                 <option value="" disabled>Select a shift</option>
                 {workingShifts.map((item) => <option key={item}>{item}</option>)}
               </select>
-              <Button type="button" disabled={!shift || action.isPending} onClick={() => action.mutate("check-in")} className="mt-5 h-12 w-full bg-[#EA580C] text-base text-white hover:bg-[#C2410C] sm:max-w-sm">{action.isPending ? <Loader2 className="h-5 w-5 animate-spin" /> : <LogIn className="h-5 w-5" />}Check in now</Button>
+              <div className="mt-5 grid gap-3 sm:max-w-sm">
+                <Button type="button" disabled={!shift || action.isPending} onClick={() => { if (shift) action.mutate({ name: "check-in", body: { shift } }); }} className="h-12 w-full bg-[#EA580C] text-base text-white hover:bg-[#C2410C]">
+                  {action.isPending && action.variables?.name === "check-in" ? <Loader2 className="h-5 w-5 animate-spin" /> : <LogIn className="h-5 w-5" />}Check in now
+                </Button>
+                <Button type="button" variant="outline" disabled={action.isPending} onClick={() => {
+                  if (window.confirm(`Report absent for ${dateLabel(current.attendance_date)}? Contact your manager if you need to correct it later.`)) {
+                    action.mutate({ name: "report-absent", body: { attendance_date: current.attendance_date } });
+                  }
+                }} className="h-12 w-full text-base">Report absent</Button>
+              </div>
             </div>}
 
             {current.state === "checked_in" && <div className="mt-7">
               <div className="grid gap-3 sm:grid-cols-2"><TimeBox label="Checked in" value={timeLabel(current.check_in_at)} /><TimeBox label="Shift" value={current.shift || data.employee.assigned_shift} /></div>
-              <Button type="button" disabled={action.isPending} onClick={() => action.mutate("check-out")} className="mt-5 h-12 w-full bg-[#0F2444] text-base text-white hover:bg-[#183A67] sm:max-w-sm">{action.isPending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Clock3 className="h-5 w-5" />}Check out now</Button>
+              <div className="mt-5 grid gap-3 sm:max-w-sm">
+                <Button type="button" disabled={action.isPending} onClick={() => action.mutate({ name: "check-out" })} className="h-12 w-full bg-[#0F2444] text-base text-white hover:bg-[#183A67]">
+                  {action.isPending && action.variables?.name === "check-out" ? <Loader2 className="h-5 w-5 animate-spin" /> : <Clock3 className="h-5 w-5" />}Check out as Present
+                </Button>
+                <Button type="button" variant="outline" disabled={action.isPending} onClick={() => {
+                  if (window.confirm("Check out and submit Half-day for manager review?")) action.mutate({ name: "check-out/half-day" });
+                }} className="h-12 w-full text-base">Check out as Half-day</Button>
+              </div>
             </div>}
 
             {current.state === "completed" && <div className="mt-7">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4"><p className="flex items-center gap-2 font-semibold text-emerald-800"><BadgeCheck className="h-5 w-5" />{current.payroll_ready ? "Attendance approved" : "Attendance submitted"}</p><p className="mt-1 text-sm leading-6 text-emerald-700">Your attendance has been submitted. Your manager must review and approve it before payroll.</p></div>
-              <div className="mt-4 grid gap-3 sm:grid-cols-3"><TimeBox label="Check in" value={timeLabel(current.check_in_at)} /><TimeBox label="Check out" value={timeLabel(current.check_out_at)} /><TimeBox label="Shift" value={current.shift || "—"} /></div>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4"><p className="flex items-center gap-2 font-semibold text-emerald-800"><BadgeCheck className="h-5 w-5" />{current.payroll_ready ? "Attendance approved" : "Awaiting manager approval"}</p><p className="mt-1 text-sm leading-6 text-emerald-700">{current.payroll_ready ? "Contact your manager if you need a correction." : "Your manager reviews the recorded status before payroll."}</p></div>
+              {(current.check_in_at || current.check_out_at) && <div className="mt-4 grid gap-3 sm:grid-cols-3"><TimeBox label="Check in" value={timeLabel(current.check_in_at)} /><TimeBox label="Check out" value={timeLabel(current.check_out_at)} /><TimeBox label="Shift" value={current.shift || "—"} /></div>}
             </div>}
 
             <p className="mt-6 flex items-start gap-2 text-xs leading-5 text-slate-500"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />Check-in and check-out times are recorded automatically by the server. You cannot change the date or recorded time.</p>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200 shadow-sm"><CardContent className="p-5 sm:p-6"><div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-orange-50 text-[#EA580C]"><CalendarDays className="h-5 w-5" /></span><div><h2 className="font-semibold">How it works</h2><p className="text-xs text-slate-500">Three simple steps</p></div></div><ol className="mt-5 space-y-4 text-sm text-slate-600"><li className="flex gap-3"><Step value="1" /><span>Select your shift and check in when you reach the office.</span></li><li className="flex gap-3"><Step value="2" /><span>Check out once when your work is finished, including after midnight for a night shift.</span></li><li className="flex gap-3"><Step value="3" /><span>Your manager reviews and approves the attendance before it is used for payroll.</span></li></ol></CardContent></Card>
+        <Card className="border-slate-200 shadow-sm"><CardContent className="p-5 sm:p-6"><div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-orange-50 text-[#EA580C]"><CalendarDays className="h-5 w-5" /></span><h2 className="font-semibold">How to mark attendance</h2></div><ol className="mt-5 space-y-4 text-sm text-slate-600"><li className="flex gap-3"><Step value="1" /><span>Check in when you arrive, or report absent if you miss the day.</span></li><li className="flex gap-3"><Step value="2" /><span>At the end of your shift, check out as Present or Half-day. Night shifts can check out after midnight.</span></li><li className="flex gap-3"><Step value="3" /><span>Your manager reviews attendance before it is used for payroll.</span></li></ol></CardContent></Card>
       </section>
 
       <Card className="overflow-hidden border-slate-200 shadow-sm"><div className="flex items-center justify-between border-b px-5 py-4 sm:px-6"><div><h2 className="font-semibold">Recent attendance</h2><p className="mt-0.5 text-xs text-slate-500">Your last 14 days of recorded activity</p></div><CheckCircle2 className="h-5 w-5 text-emerald-600" /></div><CardContent className="p-0">{data.recent.length ? <div className="divide-y divide-slate-100">{data.recent.map((item) => <div key={`${item.attendance_date}:${item.check_in_at ?? "manual"}`} className="grid gap-3 px-5 py-4 sm:grid-cols-[1fr_auto_auto] sm:items-center sm:px-6"><div><p className="font-medium">{dateLabel(item.attendance_date)}</p><p className="mt-1 text-xs text-slate-500">{item.shift || "General"} shift · {item.status}</p></div><p className="text-sm tabular-nums text-slate-600">{timeLabel(item.check_in_at)} – {timeLabel(item.check_out_at)}</p><span className={`w-fit rounded-full px-2.5 py-1 text-xs font-semibold ${item.payroll_ready ? "bg-emerald-100 text-emerald-800" : "bg-sky-100 text-sky-800"}`}>{item.payroll_ready ? "Payroll-ready" : item.check_out_at ? "Awaiting approval" : "In progress"}</span></div>)}</div> : <div className="p-8 text-center text-sm text-slate-500">No recent attendance yet.</div>}</CardContent></Card>

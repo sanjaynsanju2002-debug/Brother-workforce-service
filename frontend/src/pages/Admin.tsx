@@ -1163,7 +1163,7 @@ function Dashboard({
             <div className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-sky-200 bg-sky-50 p-4 sm:p-5">
               <div>
                 <p className="font-semibold text-[#0F2444]">Website admin attendance</p>
-                <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Record several days together in the monthly sheet below. Employees can continue checking in and out through the separate app.</p>
+                <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Review Present, Absent and Half-day submissions in the monthly sheet below. Set employee IDs and app PINs in Company Workforce.</p>
               </div>
               <a href="https://brothers-workforce-attendance.onrender.com/" target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center justify-center rounded-md bg-[#0F2444] px-4 py-2 text-sm font-semibold text-white hover:bg-[#183A67]">Open employee app</a>
             </div>
@@ -1176,7 +1176,7 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="company-profitability" className="mt-0"><CompanyProfitability /></AdminSection>
           <AdminSection activeTab={activeTab} value="activity" className="mt-0">{account.data?.role === "owner" && <ActivityHistory />}</AdminSection>
           <AdminSection activeTab={activeTab} value="workforce" className="mt-6">
-            <WorkforceManager pin={pin} draft={deployment} />
+            <WorkforceManager pin={pin} draft={deployment} canManageAttendanceAccess={account.data?.role === "owner"} />
           </AdminSection>
 
           <AdminSection activeTab={activeTab} value="clients" className="mt-6">

@@ -5,6 +5,7 @@ import hmac
 import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -29,6 +30,8 @@ admin_router = APIRouter(prefix="/admin/operations/attendance/access", dependenc
 EMPLOYEE_SESSION_SECONDS = 24 * 60 * 60
 MAX_LOGIN_ATTEMPTS = 8
 LOGIN_WINDOW = timedelta(minutes=15)
+CheckoutAction = Literal["check_out", "check_out_half_day"]
+AttendanceAction = Literal["check_in", "report_absent", CheckoutAction]
 
 
 class EmployeeModel(BaseModel):
@@ -53,6 +56,10 @@ class EmployeePinInput(EmployeeModel):
 
 class CheckInInput(EmployeeModel):
     shift: WorkingShift
+
+
+class ReportAbsentInput(EmployeeModel):
+    attendance_date: date
 
 
 def _token_hash(token: str) -> str:
@@ -120,6 +127,15 @@ def _employee_row(sheet: dict, assignment_id: str) -> dict | None:
     return next((row for row in sheet.get("rows", []) if row.get("assignment_id") == assignment_id), None)
 
 
+def _open_punch(sheet: dict, row: dict) -> bool:
+    return (
+        sheet.get("status") == "Draft"
+        and row.get("status") in {"Present", "Half-day"}
+        and bool(row.get("check_in_at"))
+        and not row.get("check_out_at")
+    )
+
+
 def _state(sheet: dict | None, row: dict | None, fallback_date: str) -> dict:
     if not sheet or not row:
         return {
@@ -127,9 +143,15 @@ def _state(sheet: dict | None, row: dict | None, fallback_date: str) -> dict:
             "shift": None, "check_in_at": None, "check_out_at": None, "payroll_ready": False,
         }
     payroll_ready = attendance_row_payroll_ready(sheet, row)
-    state = "checked_in" if row.get("check_in_at") and not row.get("check_out_at") else "completed" if row.get("check_out_at") or payroll_ready else "not_checked_in"
+    status = row.get("status", "Unmarked")
+    if _open_punch(sheet, row):
+        state = "checked_in"
+    elif status != "Unmarked" or payroll_ready or row.get("check_in_at") or row.get("check_out_at"):
+        state = "completed"
+    else:
+        state = "not_checked_in"
     return {
-        "attendance_date": sheet["attendance_date"], "state": state, "status": row.get("status", "Unmarked"),
+        "attendance_date": sheet["attendance_date"], "state": state, "status": status,
         "shift": row.get("shift") or "General", "check_in_at": row.get("check_in_at"),
         "check_out_at": row.get("check_out_at"), "payroll_ready": payroll_ready,
     }
@@ -137,7 +159,9 @@ def _state(sheet: dict | None, row: dict | None, fallback_date: str) -> dict:
 
 async def _dashboard(assignment: dict) -> dict:
     current_day = today()
-    start = (date.fromisoformat(current_day) - timedelta(days=13)).isoformat()
+    current_date = date.fromisoformat(current_day)
+    start = (current_date - timedelta(days=13)).isoformat()
+    yesterday = (current_date - timedelta(days=1)).isoformat()
     sheets = await db.attendance.find(
         {"company_id": assignment["client_id"], "attendance_date": {"$gte": start, "$lte": current_day}}, {"_id": 0},
     ).sort("attendance_date", -1).to_list(14)
@@ -149,7 +173,7 @@ async def _dashboard(assignment: dict) -> dict:
         if not row:
             continue
         item = _state(sheet, row, current_day)
-        if item["state"] == "checked_in" and active is None:
+        if item["state"] == "checked_in" and active is None and sheet["attendance_date"] >= yesterday:
             active = item
         if sheet["attendance_date"] == current_day:
             today_item = item
@@ -175,12 +199,14 @@ async def _recent_sheets(assignment: dict) -> list[dict]:
     }, {"_id": 0}).sort("attendance_date", -1).to_list(2)
 
 
-async def _change_attendance(assignment: dict, attendance_date: str, action: str, shift: WorkingShift | None = None) -> None:
+async def _change_attendance(
+    assignment: dict, attendance_date: str, action: AttendanceAction, shift: WorkingShift | None = None,
+) -> None:
     sheet_id = key("attendance", assignment["client_id"], attendance_date)
     for attempt in range(3):
         sheet = await db.attendance.find_one({"id": sheet_id}, {"_id": 0})
         if not sheet:
-            if action != "check_in":
+            if action in {"check_out", "check_out_half_day"}:
                 raise HTTPException(409, "Check in before checking out")
             people = await roster(assignment["client_id"], attendance_date)
             company = await db.clients.find_one({"id": assignment["client_id"], "archived": {"$ne": True}})
@@ -197,31 +223,24 @@ async def _change_attendance(assignment: dict, attendance_date: str, action: str
         row = _employee_row(sheet, assignment["id"])
         if not row:
             raise HTTPException(409, "Your workforce record changed. Contact your manager.")
-        now = datetime.now(timezone.utc).isoformat()
-        if action == "check_in":
-            if sheet.get("status") == "Approved" or attendance_row_payroll_ready(sheet, row):
-                raise HTTPException(409, "Today's attendance is already approved")
-            if row.get("check_in_at") and not row.get("check_out_at"):
-                raise HTTPException(409, "You are already checked in")
-            if row.get("check_out_at"):
-                raise HTTPException(409, "You already completed attendance for today")
-            row.update({
-                "status": "Present", "shift": shift or assignment.get("shift") or "General",
-                "overtime_hours": "0", "check_in_at": now, "attendance_source": "Employee self-service",
-            })
-            row.pop("check_out_at", None)
-            row.pop("employee_approved_at", None)
+        if sheet.get("status") == "Approved":
+            raise HTTPException(409, "Attendance is already approved. Contact your manager for a correction.")
+        if action in {"check_in", "report_absent"}:
+            if row.get("status", "Unmarked") != "Unmarked" or row.get("check_in_at") or row.get("check_out_at"):
+                raise HTTPException(409, "Attendance is already recorded for this day. Contact your manager for a correction.")
+            row.update(status="Present" if action == "check_in" else "Absent", overtime_hours="0")
+            if action == "check_in":
+                row.update(
+                    shift=shift or assignment.get("shift") or "General",
+                    check_in_at=datetime.now(timezone.utc).isoformat(),
+                )
         else:
-            if sheet.get("status") == "Approved":
-                raise HTTPException(409, "Attendance is already approved. Contact your manager for a correction.")
-            if not row.get("check_in_at"):
-                raise HTTPException(409, "Check in before checking out")
-            if row.get("check_out_at"):
-                raise HTTPException(409, "You are already checked out")
-            row.update({
-                "status": "Present", "check_out_at": now,
-                "attendance_source": "Employee self-service",
-            })
+            if not _open_punch(sheet, row):
+                raise HTTPException(409, "Your check-in has changed. Reload attendance or contact your manager.")
+            if action == "check_out_half_day":
+                row["status"] = "Half-day"
+            row["check_out_at"] = datetime.now(timezone.utc).isoformat()
+        row["attendance_source"] = "Employee self-service"
         values = {field: value for field, value in clean(sheet).items() if field not in {"id", "revision", "created_at", "updated_at"}}
         try:
             await write_record("attendance", sheet_id, values, revision)
@@ -322,30 +341,52 @@ async def employee_me(request: Request):
     return await _dashboard(request.state.employee)
 
 
+async def _open_sheet(assignment: dict) -> dict | None:
+    for sheet in await _recent_sheets(assignment):
+        row = _employee_row(sheet, assignment["id"])
+        if row and _open_punch(sheet, row):
+            return sheet
+    return None
+
+
 @router.post("/check-in", dependencies=[Depends(require_employee)])
 async def employee_check_in(payload: CheckInInput, request: Request):
     assignment = request.state.employee
-    for sheet in await _recent_sheets(assignment):
-        row = _employee_row(sheet, assignment["id"])
-        if row and row.get("check_in_at") and not row.get("check_out_at"):
-            raise HTTPException(409, f"You are already checked in for {sheet['attendance_date']}")
+    open_sheet = await _open_sheet(assignment)
+    if open_sheet:
+        raise HTTPException(409, f"You are already checked in for {open_sheet['attendance_date']}")
     await _change_attendance(assignment, today(), "check_in", payload.shift)
+    return await _dashboard(assignment)
+
+
+@router.post("/report-absent", dependencies=[Depends(require_employee)])
+async def employee_report_absent(payload: ReportAbsentInput, request: Request):
+    assignment = request.state.employee
+    attendance_date = payload.attendance_date.isoformat()
+    if attendance_date != today():
+        raise HTTPException(409, "The attendance date has changed. Reload and try again.")
+    if await _open_sheet(assignment):
+        raise HTTPException(409, "An open shift must be checked out before reporting an absence.")
+    await _change_attendance(assignment, attendance_date, "report_absent")
+    return await _dashboard(assignment)
+
+
+async def _submit_checkout(assignment: dict, action: CheckoutAction) -> dict:
+    open_sheet = await _open_sheet(assignment)
+    if not open_sheet:
+        raise HTTPException(409, "Check in before checking out")
+    await _change_attendance(assignment, open_sheet["attendance_date"], action)
     return await _dashboard(assignment)
 
 
 @router.post("/check-out", dependencies=[Depends(require_employee)])
 async def employee_check_out(request: Request):
-    assignment = request.state.employee
-    open_sheet = None
-    for sheet in await _recent_sheets(assignment):
-        row = _employee_row(sheet, assignment["id"])
-        if row and row.get("check_in_at") and not row.get("check_out_at"):
-            open_sheet = sheet
-            break
-    if not open_sheet:
-        raise HTTPException(409, "Check in before checking out")
-    await _change_attendance(assignment, open_sheet["attendance_date"], "check_out")
-    return await _dashboard(assignment)
+    return await _submit_checkout(request.state.employee, "check_out")
+
+
+@router.post("/check-out/half-day", dependencies=[Depends(require_employee)])
+async def employee_check_out_half_day(request: Request):
+    return await _submit_checkout(request.state.employee, "check_out_half_day")
 
 
 @router.post("/logout", dependencies=[Depends(require_employee)])

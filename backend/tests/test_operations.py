@@ -415,6 +415,71 @@ async def test_employee_checkout_requires_manager_review_before_payroll(store):
 
 
 @pytest.mark.asyncio
+async def test_employee_absence_and_half_day_feed_the_shared_attendance_sheet(store):
+    async with session() as c:
+        await login(c)
+        co = await company(c)
+        operations_route = "/api/admin/operations"
+        employee_route = "/api/employee-attendance"
+        day = today()
+        credentials = {}
+        for employee_id in ("E-ABSENT", "E-HALF"):
+            worker = await person(c, co["id"], employee_id, employee_id=employee_id)
+            access = await c.put(f"{operations_route}/attendance/access/{worker['id']}", json={"pin": "654321"})
+            assert access.status_code == 200, access.text
+            sign_in = await c.post(f"{employee_route}/login", json={"employee_id": employee_id, "pin": "654321"})
+            assert sign_in.status_code == 200, sign_in.text
+            credentials[employee_id] = {"Authorization": f"Bearer {sign_in.json()['token']}"}
+
+        absent_headers = credentials["E-ABSENT"]
+        absence_url = f"{employee_route}/report-absent"
+        report = {"attendance_date": day}
+        assert (await c.post(absence_url, json=report)).status_code == 401
+        yesterday = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+        assert (await c.post(absence_url, json={"attendance_date": yesterday}, headers=absent_headers)).status_code == 409
+        absent = await c.post(absence_url, json=report, headers=absent_headers)
+        assert absent.status_code == 200, absent.text
+        absent_entry = absent.json()["today"]
+        assert absent_entry["status"] == "Absent" and absent_entry["state"] == "completed"
+        assert absent_entry["check_in_at"] is None and absent_entry["check_out_at"] is None
+        assert absent_entry["payroll_ready"] is False
+        assert (await c.post(absence_url, json=report, headers=absent_headers)).status_code == 409
+        assert (await c.post(f"{employee_route}/check-in", json={"shift": "General"}, headers=absent_headers)).status_code == 409
+
+        half_headers = credentials["E-HALF"]
+        half_day_url = f"{employee_route}/check-out/half-day"
+        assert (await c.post(half_day_url, headers=half_headers)).status_code == 409
+        checked_in = await c.post(f"{employee_route}/check-in", json={"shift": "General"}, headers=half_headers)
+        assert checked_in.status_code == 200, checked_in.text
+        assert (await c.post(absence_url, json=report, headers=half_headers)).status_code == 409
+        half_day = await c.post(half_day_url, headers=half_headers)
+        assert half_day.status_code == 200, half_day.text
+        half_entry = half_day.json()["today"]
+        assert half_entry["status"] == "Half-day" and half_entry["state"] == "completed"
+        assert half_entry["check_in_at"] and half_entry["check_out_at"] and not half_entry["payroll_ready"]
+
+        draft = await c.get(f"{operations_route}/attendance", params={"company_id": co["id"], "attendance_date": day})
+        sheet = draft.json()["sheet"]
+        assert sheet["status"] == "Draft"
+        assert {row["employee_id"]: row["status"] for row in sheet["rows"]} == {"E-ABSENT": "Absent", "E-HALF": "Half-day"}
+        assert all(row["attendance_source"] == "Employee self-service" for row in sheet["rows"])
+        summary_url = f"{operations_route}/attendance-summary"
+        params = {"company_id": co["id"], "month": day[:7]}
+        assert (await c.get(summary_url, params=params)).json()["lines"] == []
+
+        saved = await c.put(f"{operations_route}/attendance", json={
+            "company_id": co["id"], "attendance_date": day, "revision": sheet["revision"],
+            "rows": [{field: row[field] for field in ("assignment_id", "shift", "status")} for row in sheet["rows"]],
+            "notes": "Verified the half-day and absence with the site supervisor.",
+        })
+        assert saved.status_code == 200, saved.text
+        approved = await c.post(f"{operations_route}/attendance/{sheet['id']}/approve", json={"revision": saved.json()["revision"]})
+        assert approved.status_code == 200, approved.text
+        summary = (await c.get(summary_url, params=params)).json()
+        assert {line["full_name"]: line["worked_days"] for line in summary["lines"]} == {"E-ABSENT": "0.00", "E-HALF": "0.50"}
+
+
+@pytest.mark.asyncio
 async def test_attendance_requires_current_roster_and_respects_joining_and_leaving_dates(store):
     async with session() as c:
         await login(c); co = await company(c); p = await person(c, co["id"], start_date="2026-01-10")
