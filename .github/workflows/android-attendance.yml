@@ -1,7 +1,7 @@
 name: Build BWS Attendance Android APK
 on:
   push:
-    branches: [main, 'improve/android-attendance', 'improve/shift-reminders', 'improve/employee-shift-picker', 'improve/employee-profile-header', 'improve/android-startup-fix']
+    branches: [main, 'improve/android-attendance', 'improve/shift-reminders', 'improve/employee-shift-picker', 'improve/employee-profile-header', 'improve/android-startup-fix', 'improve/android-emulator-fix']
     paths: ['android-attendance/**', '.github/workflows/android-attendance.yml']
   workflow_dispatch:
 permissions:
@@ -47,11 +47,28 @@ jobs:
           set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
-          echo no | avdmanager create avd --force --name bws-smoke --package "system-images;android-34;google_apis;x86_64"
+          # Use one explicit AVD directory for both SDK tools and emulator.
+          unset ANDROID_SDK_HOME
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/bws-avd"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force --name bws-smoke --path "$ANDROID_AVD_HOME/bws-smoke.avd" --package "system-images;android-34;google_apis;x86_64"
+          test -f "$ANDROID_AVD_HOME/bws-smoke.avd/config.ini"
+          # Some command-line tools use Android user home for the locator even with --path.
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-34\n' "$ANDROID_AVD_HOME/bws-smoke.avd" > "$ANDROID_AVD_HOME/bws-smoke.ini"
+          emulator -list-avds | grep -x bws-smoke
           if [[ -e /dev/kvm ]]; then sudo chmod 666 /dev/kvm; fi
           emulator -avd bws-smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics > /tmp/bws-emulator.log 2>&1 &
+          emu_pid=$!
           trap 'adb emu kill || true; tail -80 /tmp/bws-emulator.log || true' EXIT
-          timeout 500 bash -c 'adb wait-for-device; until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 5; done'
+          booted=false
+          for attempt in $(seq 1 100); do
+            kill -0 "$emu_pid" || { echo 'Emulator stopped before boot'; exit 1; }
+            if [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then booted=true; break; fi
+            sleep 5
+          done
+          test "$booted" = true
           adb shell input keyevent 82
           bash android-attendance/smoke-test.sh
       - uses: actions/upload-artifact@v4
