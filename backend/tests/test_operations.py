@@ -812,3 +812,42 @@ async def test_company_shift_reminders_access_scope_holidays_and_pending(store):
         assert not reminders["pending"] and reminders["event"] is None and reminders["manual"] is None
         assert (await c.put(root+f"/{employee['id']}",json={"pin":"765432"})).status_code==200
         assert (await c.get(api+"/reminders",headers=read_only)).status_code==401
+
+
+@pytest.mark.asyncio
+async def test_employee_shift_picker_for_fixed_staff_and_manager_lock(store):
+    from lib import shift_reminders as sr
+    async with session() as c:
+        await login(c)
+        co = await company(c)
+        worker = await person(c, co["id"], "Shift Picker", employee_id="PICK-QA", shift="General")
+        api = "/api/employee-attendance"
+        root = "/api/admin/operations/attendance/access"
+        params = {"company_id": co["id"]}
+        day = today()
+        assert (await c.put(root+f"/{worker['id']}", json={"pin":"654321"})).status_code == 200
+        signed = await c.post(api+"/login", json={"employee_id":"PICK-QA","pin":"654321"})
+        headers = {"Authorization":"Bearer "+signed.json()["token"]}
+        data = (await c.get(api+"/me",headers=headers)).json()
+        assert data["schedule"]["duty"] == "General" and data["schedule"]["self_select"]
+        assert not data["schedule"]["configured"]
+        for shift in ("Morning", "Night", "General", "Afternoon"):
+            selected = await c.post(api+"/select-shift",headers=headers,json={"attendance_date":day,"shift":shift})
+            assert selected.status_code == 200, selected.text
+            assert selected.json()["schedule"]["duty"] == shift
+        # A manager can override or lock an employee's choice.
+        cfg = sr.defaults()
+        assert (await c.put(root+"/schedule/config",params=params,json=cfg)).status_code == 200
+        assignment={"assignment_ids":[worker["id"]],"start_date":day,"end_date":day,"duty":"Morning"}
+        assert (await c.put(root+"/schedule/bulk",params=params,json=assignment)).status_code == 200
+        assert not (await c.get(api+"/me",headers=headers)).json()["schedule"]["self_select"]
+        assert (await c.post(api+"/select-shift",headers=headers,json={"attendance_date":day,"shift":"Night"})).status_code == 409
+        assert (await c.put(root+"/schedule/bulk",params=params,json={**assignment,"duty":"Leave"})).status_code == 200
+        assert not (await c.get(api+"/me",headers=headers)).json()["schedule"]["self_select"]
+        assert (await c.post(api+"/select-shift",headers=headers,json={"attendance_date":day,"shift":"General"})).status_code == 409
+        assert (await c.put(root+"/schedule/bulk",params=params,json={**assignment,"duty":"Default"})).status_code == 200
+        assert (await c.post(api+"/select-shift",headers=headers,json={"attendance_date":day,"shift":"Afternoon"})).status_code == 200
+        marked=await c.post(api+"/mark-status",headers=headers,json={"attendance_date":day,"status":"Present"})
+        assert marked.status_code == 200, marked.text
+        assert marked.json()["today"]["shift"] == "Afternoon"
+        assert (await c.post(api+"/select-shift",headers=headers,json={"attendance_date":day,"shift":"Night"})).status_code == 409

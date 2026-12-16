@@ -1,7 +1,7 @@
-# BWS Attendance 2.0
+# BWS Attendance 2.1
 Native Android employee attendance with employee ID and six-digit PIN. Present, Absent, or Half-day; automatic row approval. No GPS or payroll data.
 
-Company Workforce / Employee portal access on the website includes company shift timings, working days, holidays, bulk assignments (up to seven days), off/leave and daily rotational self-selection. Night shifts use the start date until the shift ends. For companies without enabled shift timings, attendance still works as before, but shift reminders are not enabled.
+Company Workforce / Employee portal access on the website includes company shift timings, working days, holidays, bulk assignments (up to seven days), off/leave and daily shift selection for eligible employees. Night shifts use the start date until the shift ends. For companies without enabled shift timings, employees can still select and record their shift; shift reminders require company timings. Employees can change a self-selected shift until attendance is submitted; an explicit manager roster or off/leave day remains locked.
 
 The app registers a separate random read-only reminder credential, stored in app-private preferences. It cannot authenticate attendance submissions or access employee/admin dashboards. It expires after 90 days, is replaced on sign-in, and stops working when access/PIN changes. Sign-out clears it locally. The app asks for notification permission after login. Android JobScheduler performs best-effort network sync nominally every 15 minutes (not an exact guarantee). Notifications stop when the server reports attendance recorded; Android may delay or suppress sync when offline, force-stopped, or battery restricted. Manual reminders queue for the next sync (expire in two hours). This does not use Firebase/FCM. The server never auto-marks an employee absent. One active reminder device per employee.
 
