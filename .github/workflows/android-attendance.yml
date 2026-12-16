@@ -1,7 +1,7 @@
 name: Build BWS Attendance Android APK
 on:
   push:
-    branches: [main, 'improve/android-attendance', 'improve/shift-reminders', 'improve/employee-shift-picker', 'improve/employee-profile-header']
+    branches: [main, 'improve/android-attendance', 'improve/shift-reminders', 'improve/employee-shift-picker', 'improve/employee-profile-header', 'improve/android-startup-fix']
     paths: ['android-attendance/**', '.github/workflows/android-attendance.yml']
   workflow_dispatch:
 permissions:
@@ -9,7 +9,7 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -41,6 +41,19 @@ jobs:
           sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
       - name: Build and verify signed pilot APK
         run: bash android-attendance/build-apk.sh
+      - name: Smoke test on Android 14
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name bws-smoke --package "system-images;android-34;google_apis;x86_64"
+          if [[ -e /dev/kvm ]]; then sudo chmod 666 /dev/kvm; fi
+          emulator -avd bws-smoke -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics > /tmp/bws-emulator.log 2>&1 &
+          trap 'adb emu kill || true; tail -80 /tmp/bws-emulator.log || true' EXIT
+          timeout 500 bash -c 'adb wait-for-device; until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 5; done'
+          adb shell input keyevent 82
+          bash android-attendance/smoke-test.sh
       - uses: actions/upload-artifact@v4
         with:
           name: BWS_Attendance

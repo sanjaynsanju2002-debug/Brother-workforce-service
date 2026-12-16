@@ -52,9 +52,9 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         // Avoid screenshots with employee credentials or attendance.
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
+        showLogin("");
         ReminderReceiver.createChannel(this);
         ReminderReceiver.schedule(this);
-        showLogin("");
     }
     @Override protected void onResume() {
         super.onResume();
@@ -262,6 +262,8 @@ public class MainActivity extends Activity {
         toggle.setOnCheckedChangeListener((v,checked)->{p.edit().putBoolean("enabled",checked).apply();ReminderReceiver.schedule(this);if(checked)requestReminders();else ReminderReceiver.cancelNotification(this);});
         if(p.getString("device_token","").isEmpty()){
             add(reminders,text("Reminder sync is not registered. Refresh to retry.",13,MUTED,false),8);
+        }else if(p.getBoolean("enabled",true)&&!ReminderReceiver.isScheduled(this)){
+            add(reminders,text("Background reminders could not start. Refresh attendance to retry. You can still mark attendance.",13,MUTED,false),8);
         }else if(schedule==null||!schedule.optBoolean("configured")){
             add(reminders,text("Your company has not set shift reminders yet. Ask your manager.",13,MUTED,false),8);
         }else add(reminders,text("Your manager sets shift reminders. They stop when attendance is recorded. Android may delay background sync; keep notifications enabled and internet connected.",13,MUTED,false),8);
@@ -292,7 +294,7 @@ public class MainActivity extends Activity {
         network.execute(()->{try{JSONObject data=call("GET","/me",null,access);
             String device="";if(ReminderReceiver.prefs(this).getString("device_token","").isEmpty())try{device=call("POST","/reminder-device",null,access).getString("token");}catch(Exception ignored){}
             final String refreshedDevice=device;runOnUiThread(()->{
-            if(!access.equals(token)||isFinishing()||isDestroyed())return;busy=false;if(!refreshedDevice.isEmpty())ReminderReceiver.register(this,refreshedDevice);setDashboard(data);renderDashboard();
+            if(!access.equals(token)||isFinishing()||isDestroyed())return;busy=false;if(!refreshedDevice.isEmpty())ReminderReceiver.register(this,refreshedDevice);else ReminderReceiver.schedule(this);setDashboard(data);renderDashboard();
         });}catch(Exception e){runOnUiThread(()->networkFailure(access,e));}});
     }
     private void selectShift(String day,String shift){

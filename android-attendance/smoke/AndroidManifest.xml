@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="in.brothersworkforcesolutions.attendance.smoke">
+    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
+    <application android:label="BWS Attendance smoke test" />
+    <instrumentation android:name="in.brothersworkforcesolutions.attendance.smoke.StartupSmoke"
+        android:targetPackage="in.brothersworkforcesolutions.attendance"
+        android:label="Attendance startup regression" />
+</manifest>

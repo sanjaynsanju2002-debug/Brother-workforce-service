@@ -56,6 +56,7 @@ export default function WorkforceManager({ pin, draft, canManageAttendanceAccess
   const [form, setForm] = useState<Form>(() => ({ ...EMPTY, ...draft }));
   const [companyFilter, setCompanyFilter] = useState("");
   const [accessOpen, setAccessOpen] = useState(false);
+  const [accessAssignment, setAccessAssignment] = useState<string | null>(null);
   const [newCompany, setNewCompany] = useState("");
   const [companyAddress, setCompanyAddress] = useState("");
   const [companyGstin, setCompanyGstin] = useState("");
@@ -210,11 +211,11 @@ export default function WorkforceManager({ pin, draft, canManageAttendanceAccess
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-semibold text-[#0F2444]">Company workforce</h3>
           <div className="flex flex-wrap items-center gap-2">
-            <select className="h-10 rounded-md border border-slate-300 bg-white px-3 text-sm" value={companyFilter} onChange={(e) => setCompanyFilter(e.target.value)} aria-label="Filter by company">
+            <select className="h-10 rounded-md border border-slate-300 bg-white px-3 text-sm" value={companyFilter} onChange={(e) => { setCompanyFilter(e.target.value); setAccessAssignment(null); }} aria-label="Filter by company">
               <option value="">All companies</option>{(clients.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            {canManageAttendanceAccess && <Button type="button" variant="outline" aria-expanded={accessOpen} aria-controls="workforce-attendance-access" onClick={() => setAccessOpen(!accessOpen)}>
-              <KeyRound className="h-4 w-4" />Attendance app access
+            {canManageAttendanceAccess && <Button type="button" variant="outline" aria-expanded={accessOpen} aria-controls="workforce-attendance-access" onClick={() => { setAccessAssignment(null); setAccessOpen(!accessOpen); }}>
+              <KeyRound className="h-4 w-4" />Company app access & shifts
             </Button>}
           </div>
         </div>
@@ -244,6 +245,7 @@ export default function WorkforceManager({ pin, draft, canManageAttendanceAccess
               </form>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {canManageAttendanceAccess && a.status === "Active" && <Button type="button" size="sm" variant="outline" aria-expanded={accessAssignment === a.id} aria-controls={`assignment-access-${a.id}`} onClick={() => { setAccessOpen(false); setAccessAssignment(accessAssignment === a.id ? null : a.id); }}><KeyRound className="h-4 w-4" />App access</Button>}
               <Button type="button" size="sm" variant="outline" disabled={saveEmployeeId.isPending || remove.isPending || changeStatus.isPending} onClick={() => { setEditingId(a.id); setEmployeeId(a.employee_id || ""); setSalary(a.salary ?? ""); setSalaryBasis(a.salary_basis || "Monthly"); setShift(a.shift || "General"); setEndDate(a.end_date || ""); }} data-testid={`assignment-edit-id-${a.id}`}>Edit details</Button>
               <Button size="sm" variant="outline" disabled={changeStatus.isPending || saveEmployeeId.isPending || remove.isPending} onClick={() => changeStatus.mutate({ id: a.id, status: a.status === "Active" ? "Completed" : "Active" })}>
                 Mark {a.status === "Active" ? "completed" : "active"}
@@ -252,6 +254,7 @@ export default function WorkforceManager({ pin, draft, canManageAttendanceAccess
                 if (window.confirm(`Remove ${a.full_name}'s assignment at ${a.company_name}?`)) remove.mutate(a.id);
               }}><Trash2 className="h-4 w-4" /></Button>
             </div>
+            {canManageAttendanceAccess && a.status === "Active" && accessAssignment === a.id && <div id={`assignment-access-${a.id}`} className="w-full min-w-0 basis-full"><EmployeeAccess key={a.id} assignmentId={a.id} companyId={a.client_id} companyName={a.company_name} api={{ apiGet, apiPut, apiDelete }} formatError={operationError} /></div>}
           </div>)}
         </div>
       </CardContent></Card>
