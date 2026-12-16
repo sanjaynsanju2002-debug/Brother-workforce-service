@@ -1,5 +1,5 @@
-# BWS Attendance 2.1
-Native Android employee attendance with employee ID and six-digit PIN. Present, Absent, or Half-day; automatic row approval. No GPS or payroll data.
+# BWS Attendance 2.2
+Native Android employee attendance with employee ID and six-digit PIN. The signed-in dashboard header displays the authenticated employee name and assigned company on the upper right. Present, Absent, or Half-day; automatic row approval. No GPS or payroll data.
 
 Company Workforce / Employee portal access on the website includes company shift timings, working days, holidays, bulk assignments (up to seven days), off/leave and daily shift selection for eligible employees. Night shifts use the start date until the shift ends. For companies without enabled shift timings, employees can still select and record their shift; shift reminders require company timings. Employees can change a self-selected shift until attendance is submitted; an explicit manager roster or off/leave day remains locked.
 

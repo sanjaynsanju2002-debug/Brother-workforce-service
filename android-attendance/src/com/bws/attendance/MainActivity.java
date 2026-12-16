@@ -97,6 +97,47 @@ public class MainActivity extends Activity {
         add(top,text("BWS Attendance",26,WHITE,true),14);
         add(top,text(subtitle,14,Color.rgb(226,232,240),false),5);add(page,top,0);
     }
+    // Dashboard identity comes only from the authenticated employee profile.
+    private void dashboardHeader(JSONObject employee) {
+        LinearLayout top=new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.TOP);
+        top.setPadding(dp(16),dp(14),dp(16),dp(14));
+        top.setBackground(bg(NAVY,18,0));
+
+        LinearLayout brand=new LinearLayout(this);
+        brand.setOrientation(LinearLayout.VERTICAL);
+        ImageView logo=new ImageView(this);
+        logo.setImageResource(R.drawable.app_icon);
+        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        brand.addView(logo,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        TextView title=text("BWS\nAttendance",14,WHITE,true);
+        add(brand,title,5);
+        top.addView(brand,new LinearLayout.LayoutParams(dp(84),-2));
+
+        LinearLayout profile=new LinearLayout(this);
+        profile.setOrientation(LinearLayout.VERTICAL);
+        profile.setGravity(Gravity.END);
+        LinearLayout.LayoutParams profileParams=new LinearLayout.LayoutParams(0,-2,1f);
+        profileParams.leftMargin=dp(12);
+        top.addView(profile,profileParams);
+
+        String name=employee.optString("full_name","").trim();
+        String company=employee.optString("company_name","").trim();
+        String id=employee.optString("employee_id","").trim();
+        TextView employeeName=text(name.isEmpty()?"Employee":name,18,WHITE,true);
+        employeeName.setGravity(Gravity.END);
+        add(profile,employeeName,0);
+        TextView companyName=text(company.isEmpty()?"Company not assigned":company,14,Color.rgb(226,232,240),false);
+        companyName.setGravity(Gravity.END);
+        add(profile,companyName,5);
+        if(!id.isEmpty()){
+            TextView employeeIdLabel=text("ID: "+id,12,Color.rgb(203,213,225),false);
+            employeeIdLabel.setGravity(Gravity.END);
+            add(profile,employeeIdLabel,5);
+        }
+        add(page,top,0);
+    }
     private EditText field(String hint, int type, int max) {
         EditText e=new EditText(this);e.setSingleLine(true);e.setInputType(type);
         e.setHint(hint);e.setTextSize(16);e.setTextColor(NAVY);e.setHintTextColor(MUTED);
@@ -151,11 +192,7 @@ public class MainActivity extends Activity {
         resetPage();
         JSONObject employee=dashboard.optJSONObject("employee"), item=dashboard.optJSONObject("today");
         if(employee==null||item==null){showLogin("Unable to load attendance. Try again.");return;}
-        header("Welcome, "+employee.optString("full_name"));
-        LinearLayout account=group(16,WHITE,15);
-        add(account,text(employee.optString("company_name"),17,NAVY,true),0);
-        add(account,text("Employee ID: "+employee.optString("employee_id"),14,MUTED,false),4);
-        add(page,account,12);
+        dashboardHeader(employee);
         JSONObject schedule=dashboard.optJSONObject("schedule");
         String day=schedule==null?dashboard.optString("server_date"):schedule.optString("attendance_date",dashboard.optString("server_date"));
         String duty=schedule==null?"Unconfigured":schedule.optString("duty","Unconfigured");
