@@ -565,9 +565,8 @@ async def overview():
     month = day[:7]
     assignments = [a for a in await db.assignments.find({}, {"_id": 0}).to_list(None) if a.get("status", "Active") == "Active" and active_on(a, day)]
     sheets = await db.attendance.find({"attendance_date": day}, {"_id": 0}).to_list(None)
-    approved = [s for s in sheets if s["status"] == "Approved"]
     assignment_ids = {a["id"] for a in assignments}
-    marked = [r for s in approved for r in s["rows"] if r["assignment_id"] in assignment_ids]
+    marked = [r for s in sheets for r in s["rows"] if r["assignment_id"] in assignment_ids and attendance_row_payroll_ready(s, r)]
     invoices = await db.invoices.find({}, {"id": 1, "client_name": 1, "invoice_number": 1, "totals": 1, "payments": 1, "opening_paid_amount": 1, "payment_status": 1, "due_date": 1, "follow_up_date": 1}).to_list(None)
     payrolls = await db.payroll.find({"month": month, "cost_responsibility": {"$ne": "Client"}}, {"_id": 0}).to_list(None)
     receipts = sum((amount(p["amount"]) for i in invoices for p in i.get("payments", []) if not p.get("voided_at") and p["payment_date"].startswith(month)), Decimal("0"))

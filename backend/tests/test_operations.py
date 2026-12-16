@@ -754,6 +754,8 @@ async def test_android_status_is_approved_individually_and_retry_safe(store):
         assert "salary" not in marked.json()["employee"]
         first = (await c.get(f"{route}/attendance-summary", params=params)).json()
         assert {line["full_name"]: line["worked_days"] for line in first["lines"]} == {"APK-P": "1.00"}
+        overview = (await c.get(f"{route}/overview")).json()
+        assert overview["unmarked"] == 2
         revision = first["sheets"][0]["revision"]
         assert (await c.post(url, json=payload, headers=creds["APK-P"])).status_code == 200
         assert (await c.get(f"{route}/attendance-summary", params=params)).json()["sheets"][0]["revision"] == revision

@@ -42,7 +42,7 @@ export default function MonthlyAttendance({ onPendingChange, initialCompanyId = 
     return () => { window.removeEventListener("beforeunload", preventLoss); pendingListener.current?.({ dirty: false, busy: false }); };
   }, []);
   return <section className="space-y-5" data-testid="attendance-panel">
-    <Heading title="Attendance workspace" text="Catch up on several days in one sheet. Select dates, enter leave, then prepare the remaining unmarked staff as present. Save drafts before approving for payroll." />
+    <Heading title="Attendance workspace" text="Review several days in one sheet. Android status submissions are automatically approved individually; other draft entries still need review before payroll." />
     <div className={`${box} grid gap-4 sm:grid-cols-2`}>
       <Field label="Company"><select aria-label="Attendance company" className={selectClass} disabled={working || guided} value={company} onChange={event => switchValue(setCompany, event.target.value)}><option value="">Select company</option>{companies.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
       <Field label="Month"><DateInput type="month" aria-label="Attendance month" value={month} disabled={working || guided} required onValueChange={value => value ? switchValue(setMonth, value) : false} /></Field>
