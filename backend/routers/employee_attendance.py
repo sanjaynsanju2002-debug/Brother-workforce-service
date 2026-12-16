@@ -446,13 +446,18 @@ async def _schedule_config(company_id):
     return doc.get("config") if doc else None
 
 
-async def _duty(assignment, day, config):
-    override = await db.attendance_shift_overrides.find_one({
+async def _shift_override(assignment, day):
+    return await db.attendance_shift_overrides.find_one({
         "_id": key("shift", assignment["id"], day.isoformat()), "company_id": assignment["client_id"]
     })
+
+
+async def _duty(assignment, day, config):
     if not active_on(assignment, day.isoformat()):
         return "Off"
-    return sr.duty_for(assignment, day, config, override)
+    duty = sr.duty_for(assignment, day, config, await _shift_override(assignment, day))
+    # Selecting a shift must work even before a company sets its reminder timings.
+    return (assignment.get("shift") or "General") if duty == "Unconfigured" else duty
 
 
 async def _employee_schedule(assignment, now=None):
@@ -463,11 +468,16 @@ async def _employee_schedule(assignment, now=None):
     day = sr.selected_day(now, sr.shift_window(yesterday, previous, config))
     duty = previous if day == yesterday else await _duty(assignment, day, config)
     window = sr.shift_window(day, duty, config)
+    override = await _shift_override(assignment, day)
+    manager_locked = bool(override and override.get("source") != "employee" and override.get("duty") != "Default")
+    self_select = (day == now.date() and duty in {*sr.DEFAULT_TIMES, "Rotational"}
+                   and not manager_locked and (not config or config.get("allow_self_select", True)))
     return {"attendance_date": day.isoformat(), "duty": duty,
             "start": window[0].strftime("%H:%M") if window else None,
             "end": window[1].strftime("%H:%M") if window else None,
             "ends_next_day": bool(window and window[1].date() != day),
-            "self_select": bool(config and config.get("allow_self_select") and duty == "Rotational"),
+            "self_select": bool(self_select),
+            "manager_locked": manager_locked,
             "configured": bool(config)}
 
 
@@ -581,12 +591,18 @@ async def employee_select_shift(payload: sr.SelfShift, request: Request):
         raise HTTPException(409, "Attendance is already recorded.")
     record_id = key("shift", person["id"], day)
     from pymongo.errors import DuplicateKeyError
-    # Never overwrite a concurrent administrator assignment.
-    try:
-        await db.attendance_shift_overrides.insert_one({"_id": record_id, "company_id": person["client_id"],
-          "assignment_id": person["id"], "attendance_date": day, "duty": payload.shift, "source": "employee"})
-    except DuplicateKeyError:
-        raise HTTPException(409, "Shift already assigned. Refresh attendance.")
+    # Employee choices can be corrected before attendance is submitted. The
+    # conditional write and unique _id never overwrite an admin's assignment.
+    update = await db.attendance_shift_overrides.update_one(
+        {"_id": record_id, "company_id": person["client_id"], "source": "employee"},
+        {"$set": {"duty": payload.shift}},
+    )
+    if not update.matched_count:
+        try:
+            await db.attendance_shift_overrides.insert_one({"_id": record_id, "company_id": person["client_id"],
+              "assignment_id": person["id"], "attendance_date": day, "duty": payload.shift, "source": "employee"})
+        except DuplicateKeyError:
+            raise HTTPException(409, "Your shift assignment changed. Refresh attendance.")
     return await _dashboard(person)
 
 

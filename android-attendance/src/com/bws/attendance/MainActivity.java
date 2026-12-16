@@ -161,13 +161,31 @@ public class MainActivity extends Activity {
         String duty=schedule==null?"Unconfigured":schedule.optString("duty","Unconfigured");
         LinearLayout today=group(20,WHITE,18);add(today,text("Today's attendance",21,NAVY,true),0);
         add(today,text(formattedDate(day)+" · India time",14,MUTED,false),5);
-        if(schedule!=null&&!duty.equals("Unconfigured")){
-            String shiftText=duty;
-            if(!schedule.isNull("start"))shiftText+=" · "+schedule.optString("start")+"–"+schedule.optString("end")+(schedule.optBoolean("ends_next_day")?" (next day)":"");
-            add(today,text(shiftText,16,NAVY,true),8);
-        }
         boolean isToday=day.equals(item.optString("attendance_date"));
         String state=item.optString("state"), status=item.optString("status","Unmarked");
+        final String[] shifts={"General","Morning","Afternoon","Night"};
+        final String[] shiftLabels={"General Shift","Morning Shift","Afternoon Shift","Night Shift"};
+        int shiftIndex=java.util.Arrays.asList(shifts).indexOf(duty);
+        if("completed".equals(state)&&isToday){
+            String actual=item.optString("shift",duty);
+            int actualIndex=java.util.Arrays.asList(shifts).indexOf(actual);
+            if(actualIndex>=0)add(today,text("Recorded shift: "+shiftLabels[actualIndex],16,NAVY,true),12);
+        }else if(isToday&&!"checked_in".equals(state)&&schedule!=null){
+            add(today,text("Working shift",15,NAVY,true),12);
+            if(schedule.optBoolean("self_select")){
+                Button choose=button(shiftIndex<0?"Choose shift ▾":shiftLabels[shiftIndex]+" ▾",false);
+                final int checked=shiftIndex;
+                choose.setContentDescription(shiftIndex<0?"Choose your working shift":"Change working shift: "+shiftLabels[shiftIndex]);
+                choose.setOnClickListener(v->{if(busy)return; new AlertDialog.Builder(this).setTitle("Choose your working shift")
+                    .setSingleChoiceItems(shiftLabels,checked,(dialog,which)->{dialog.dismiss();selectShift(day,shifts[which]);})
+                    .setNegativeButton("Cancel",null).show();});
+                add(today,choose,6);
+            }else{
+                add(today,text(shiftIndex>=0?shiftLabels[shiftIndex]:duty,16,NAVY,true),6);
+                if(shiftIndex>=0)add(today,text("Shift assignment is locked. Ask your manager if it needs changing.",12,MUTED,false),4);
+            }
+            if(!schedule.isNull("start"))add(today,text(schedule.optString("start")+"–"+schedule.optString("end")+(schedule.optBoolean("ends_next_day")?" (next day)":"")+" IST",13,MUTED,false),4);
+        }
         notice=text("",14,Color.rgb(153,27,27),false);notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         if(!isToday||"checked_in".equals(state)){
             add(today,text("An earlier check-in is still open. Contact your manager to close it or correct today's attendance.",15,MUTED,false),20);
@@ -179,13 +197,8 @@ public class MainActivity extends Activity {
         }else if("Off".equals(duty)||"Leave".equals(duty)){
             add(today,text("No attendance required for this scheduled day.",15,MUTED,false),15);
         }else if("Rotational".equals(duty)){
-            if(schedule!=null&&schedule.optBoolean("self_select")){
-                add(today,text("Choose your shift before marking attendance.",15,MUTED,false),14);
-                Button choose=button("Select shift",true);
-                choose.setOnClickListener(v->{String[] shifts={"General","Morning","Afternoon","Night"};new AlertDialog.Builder(this)
-                    .setTitle("Select your working shift").setItems(shifts,(dialog,which)->selectShift(day,shifts[which])).show();});
-                add(today,choose,12);
-            }else add(today,text("Your manager has not assigned your shift yet.",15,MUTED,false),14);
+            if(schedule!=null&&schedule.optBoolean("self_select"))add(today,text("Choose your shift before marking attendance.",15,MUTED,false),14);
+            else add(today,text("Your manager has not assigned your shift yet.",15,MUTED,false),14);
         }else{
             add(today,text("Select a status for this shift.",15,MUTED,false),16);
             RadioGroup options=new RadioGroup(this);options.setOrientation(RadioGroup.VERTICAL);

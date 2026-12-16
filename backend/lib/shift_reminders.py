@@ -64,12 +64,16 @@ class SelfShift(Model):
     attendance_date: date
 
 def duty_for(person, day, config, override):
-    if override and override.get("duty") != "Default":
+    # Explicit manager assignments may override a normal holiday or working day.
+    if override and override.get("source") != "employee" and override.get("duty") != "Default":
+        return override["duty"]
+    # Employee selections must not override a subsequently configured holiday.
+    if config and (day.weekday() not in config["workdays"] or day.isoformat() in config["holidays"]):
+        return "Off"
+    if override and override.get("source") == "employee":
         return override["duty"]
     if not config:
         return "Unconfigured"
-    if day.weekday() not in config["workdays"] or day.isoformat() in config["holidays"]:
-        return "Off"
     return person.get("shift") or "General"
 
 def shift_window(day, duty, config):

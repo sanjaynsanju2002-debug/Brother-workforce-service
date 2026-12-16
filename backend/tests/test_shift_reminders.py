@@ -31,3 +31,10 @@ def test_invalid_config_and_bulk_range():
     cfg=s.defaults();cfg["shifts"]["General"]["end"]="09:00"
     with pytest.raises(ValueError):s.CompanySchedule.model_validate(cfg)
     with pytest.raises(ValueError):s.BulkDuty(assignment_ids=["1"], start_date="2026-12-01",end_date="2026-12-08",duty="Night")
+
+def test_employee_choice_does_not_override_company_holiday():
+    day = date(2026,12,16)
+    cfg = s.defaults()
+    cfg["holidays"] = [day.isoformat()]
+    assert s.duty_for({"shift":"General"},day,cfg,{"duty":"Night","source":"employee"}) == "Off"
+    assert s.duty_for({"shift":"General"},day,cfg,{"duty":"Night","source":"admin"}) == "Night"
