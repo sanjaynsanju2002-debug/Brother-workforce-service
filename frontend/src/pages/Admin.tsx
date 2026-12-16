@@ -1163,7 +1163,7 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="profit-loss" className="mt-0"><ProfitLoss canManageCapital={account.data?.role === "owner"} onPendingChange={state => { capitalPending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="payroll" className="mt-0"><Payroll /></AdminSection>
           <AdminSection activeTab={activeTab} value="attendance" className="mt-0">
-            <Attendance onPendingChange={state => { attendancePending.current = state; }} />
+            <Attendance canManage={account.data?.role === "owner"} onPendingChange={state => { attendancePending.current = state; }} />
           </AdminSection>
           <AdminSection activeTab={activeTab} value="attendance-access" className="mt-0">
             {account.data?.role === "owner" && <EmployeeAccessManager initialCompanyId={attendanceAccessTarget?.companyId} initialAssignmentId={attendanceAccessTarget?.assignmentId} />}

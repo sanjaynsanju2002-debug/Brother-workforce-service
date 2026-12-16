@@ -271,7 +271,7 @@ async def _change_attendance(
         row["attendance_source"] = "Employee self-service"
         values = {field: value for field, value in clean(sheet).items() if field not in {"id", "revision", "created_at", "updated_at"}}
         try:
-            await write_record("attendance", sheet_id, values, revision)
+            await write_record("attendance", sheet_id, values, revision, actor="Employee " + (assignment.get("employee_id") or assignment["id"]), action=action)
             return
         except HTTPException as error:
             if error.status_code != 409 or attempt == 2:
@@ -643,4 +643,305 @@ async def employee_reminders(request: Request):
             manual_event = {"id": "manual:" + manual["event_id"], "message": "Your manager requests your attendance. Please update it."}
         if stage:
             event = {"id": f"{day}:{duty}:{stage}", "message": "Your shift has started. Please mark attendance." if stage == "first" else "Your shift is ending soon. Please mark attendance."}
+    await _remember_notice(person, day, event)
+    await _remember_notice(person, day, manual_event)
     return {"schedule": schedule, "pending": status == "Unmarked", "event": event, "manual": manual_event}
+
+
+# Attendance management is deliberately owner-only; employee routes use the
+# authenticated assignment, never a company or employee ID supplied by the client.
+from calendar import monthrange
+from lib.attendance_management import period_guard, period_id, utcnow
+from routers.operations import company, attendance_review_issues
+from fastapi import Query
+
+
+def _month_days(month):
+    if not re.fullmatch(r"\d{4}-\d{2}", month):
+        raise HTTPException(422, "Choose a valid month")
+    try:
+        first = date.fromisoformat(month + "-01")
+    except ValueError:
+        raise HTTPException(422, "Choose a valid month")
+    return [first + timedelta(days=i) for i in range(monthrange(first.year, first.month)[1])]
+
+
+async def _period(company_id, month):
+    rec = await db.attendance_periods.find_one({"_id": period_id(company_id, month)}, {"_id": 0})
+    return {"locked": bool((rec or {}).get("locked")), "history": (rec or {}).get("history", [])}
+
+
+async def _daily_overview(company_id, day):
+    config = await _schedule_config(company_id)
+    overrides = await db.attendance_shift_overrides.find({"company_id": company_id, "attendance_date": day.isoformat()}, {"_id": 0}).to_list(2001)
+    overrides = {o["assignment_id"]: o for o in overrides}
+    sheet = await db.attendance.find_one({"company_id": company_id, "attendance_date": day.isoformat()}, {"_id": 0})
+    recorded = {r["assignment_id"]: r for r in (sheet or {}).get("rows", [])}
+    people = await roster(company_id, day.isoformat())
+    rows = []
+    for p in people:
+        row = recorded.get(p["id"], {})
+        duty = sr.duty_for(p, day, config, overrides.get(p["id"]))
+        status = row.get("status", "Unmarked")
+        ready = bool(sheet and status != "Unmarked" and attendance_row_payroll_ready(sheet, row))
+        missing = status == "Unmarked" and duty != "Off"
+        issue = "Missing attendance" if missing else ("Needs approval" if status != "Unmarked" and not ready else "")
+        if attendance_review_issues([{**row, "full_name": p["full_name"]}]) and not (sheet or {}).get("status") == "Approved":
+            issue = "Review punch times"
+        rows.append({"assignment_id": p["id"], "employee_id": p.get("employee_id"), "full_name": p["full_name"],
+                     "status": status, "shift": row.get("shift") or duty, "duty": duty,
+                     "approved": ready, "missing": missing, "issue": issue})
+    return rows
+
+
+@admin_router.get("/management/daily")
+async def management_daily(report_date: date, company_id: str = ""):
+    if report_date.isoformat() > today():
+        raise HTTPException(422, "Choose today or a previous date")
+    companies = [await company(company_id, active=False)] if company_id else await db.clients.find({"archived": {"$ne": True}}).to_list(201)
+    if len(companies) > 200:
+        raise HTTPException(422, "Select one company")
+    result = []
+    for c in companies:
+        rows = await _daily_overview(c["id"], report_date)
+        counts = {name: sum(r["status"] == name for r in rows) for name in ("Present", "Absent", "Half-day", "Paid leave", "Unpaid leave", "Leave", "Holiday", "Weekly off")}
+        counts.update(missing=sum(r["missing"] for r in rows), off=sum(r["status"] == "Unmarked" and r["duty"] == "Off" for r in rows),
+                      review=sum(bool(r["issue"]) and not r["missing"] for r in rows), total=len(rows))
+        result.append({"company_id": c["id"], "company_name": c["name"], "counts": counts, "rows": rows})
+    return {"report_date": report_date.isoformat(), "companies": result}
+
+
+class PeriodChange(EmployeeModel):
+    company_id: str
+    month: str
+    locked: bool
+    reason: str = Field(min_length=5, max_length=300)
+
+
+@admin_router.get("/management/period")
+async def management_period(company_id: str, month: str):
+    await company(company_id, active=False)
+    _month_days(month)
+    return await _period(company_id, month)
+
+
+@admin_router.post("/management/period")
+async def change_period(payload: PeriodChange, request: Request):
+    await company(payload.company_id, active=False)
+    days = _month_days(payload.month)
+    # Overnight shift on the last day may still be running on the first day of next month.
+    if payload.locked and days[-1] >= date.fromisoformat(today()) - timedelta(days=1):
+        raise HTTPException(422, "Lock only a finished month after the last overnight shift has ended")
+    async with period_guard(db, payload.company_id, payload.month, allow_locked=True) as period:
+        if bool(period.get("locked")) == payload.locked:
+            return await _period(payload.company_id, payload.month)
+        if payload.locked:
+            pending = await db.attendance_requests.find_one({"company_id": payload.company_id, "month": payload.month, "state": "Pending"})
+            if pending:
+                raise HTTPException(409, "Review pending leave and correction requests before locking")
+            unresolved = 0
+            for day in days:
+                rows = await _daily_overview(payload.company_id, day)
+                unresolved += sum(bool(row["issue"]) for row in rows)
+            if unresolved:
+                raise HTTPException(409, f"{unresolved} employee-days need attendance or approval before locking. Review the register.")
+        event = {"timestamp": utcnow(), "actor": request.state.admin["name"], "locked": payload.locked, "reason": payload.reason}
+        await db.attendance_periods.update_one({"_id": period["_id"], "writer": period["writer"]}, {"$set": {
+            "locked": payload.locked, "history": [*period.get("history", []), event]}})
+    return await _period(payload.company_id, payload.month)
+
+
+@admin_router.get("/management/audit")
+async def management_audit(company_id: str, month: str):
+    await company(company_id, active=False)
+    days = _month_days(month)
+    sheets = await db.attendance.find({"company_id": company_id, "attendance_date": {"$gte": days[0].isoformat(), "$lte": days[-1].isoformat()}}, {"_id": 0}).to_list(32)
+    events = [{**event, "attendance_date": sheet["attendance_date"]} for sheet in sheets for event in sheet.get("audit_history", [])]
+    events.sort(key=lambda e: e["timestamp"], reverse=True)
+    return {"events": events[:500], "total": len(events), "period": await _period(company_id, month)}
+
+
+class AttendanceRequestInput(EmployeeModel):
+    kind: Literal["Correction", "Leave"]
+    attendance_date: date
+    status: DirectStatus | None = None
+    reason: str = Field(min_length=5, max_length=300)
+
+
+class RequestReview(EmployeeModel):
+    decision: Literal["Approved", "Rejected"]
+    leave_status: Literal["Paid leave", "Unpaid leave"] | None = None
+    reason: str = Field(min_length=5, max_length=300)
+
+
+@router.get("/requests", dependencies=[Depends(require_employee)])
+async def employee_requests(request: Request):
+    rows = await db.attendance_requests.find({"assignment_id": request.state.employee["id"]}, {"_id": 0}).sort("created_at", -1).to_list(100)
+    return {"requests": rows}
+
+
+@router.post("/requests", dependencies=[Depends(require_employee)])
+async def submit_attendance_request(payload: AttendanceRequestInput, request: Request):
+    person = request.state.employee
+    day = payload.attendance_date.isoformat()
+    delta = (payload.attendance_date - date.fromisoformat(today())).days
+    if not active_on(person, day) or (payload.kind == "Correction" and (not -90 <= delta <= 0 or not payload.status)) or (payload.kind == "Leave" and (not 0 <= delta <= 90 or payload.status)):
+        raise HTTPException(422, "Corrections require a status and a date up to 90 days ago; leave requests cover today or the next 90 days, during your assignment.")
+    rid = key("attendance-request", person["id"], day, payload.kind)
+    async with period_guard(db, person["client_id"], day[:7], allow_locked=True):
+        old = await db.attendance_requests.find_one({"_id": rid})
+        if old and old["state"] != "Rejected":
+            raise HTTPException(409, "A request already exists for this date and type")
+        # Preserve rejected request history. A new attempt has its own identity.
+        if old:
+            rid = key("attendance-request", person["id"], day, payload.kind, utcnow())
+        duplicate = await db.attendance_requests.find_one({"assignment_id": person["id"], "attendance_date": day, "kind": payload.kind, "state": {"$ne": "Rejected"}})
+        if duplicate:
+            raise HTTPException(409, "A request already exists for this date and type")
+        doc = {"id": rid, "assignment_id": person["id"], "employee_id": person.get("employee_id"),
+               "full_name": person["full_name"], "company_id": person["client_id"], "company_name": person.get("company_name", ""),
+               "attendance_date": day, "month": day[:7], "kind": payload.kind, "requested_status": payload.status,
+               "reason": payload.reason, "state": "Pending", "created_at": utcnow()}
+        await db.attendance_requests.insert_one({"_id": rid, **doc})
+    return doc
+
+
+@admin_router.get("/management/requests")
+async def management_requests(company_id: str = "", state: Literal["Pending", "Approved", "Rejected", "All"] = "Pending"):
+    query = {}
+    if company_id:
+        query["company_id"] = company_id
+    if state != "All":
+        query["state"] = state
+    return {"requests": await db.attendance_requests.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)}
+
+
+@admin_router.post("/management/requests/{rid}/review")
+async def review_request(rid: str, payload: RequestReview, request: Request):
+    item = await db.attendance_requests.find_one({"id": rid})
+    if not item:
+        raise HTTPException(404, "Request not found")
+    cid, day = item["company_id"], item["attendance_date"]
+    async with period_guard(db, cid, day[:7], allow_locked=payload.decision == "Rejected"):
+        item = await db.attendance_requests.find_one({"id": rid})
+        if item["state"] != "Pending":
+            raise HTTPException(409, "This request has already been reviewed")
+        actor = request.state.admin["name"]
+        status = None
+        if payload.decision == "Approved":
+            status = payload.leave_status if item["kind"] == "Leave" else item["requested_status"]
+            if not status:
+                raise HTTPException(422, "Choose paid or unpaid leave")
+            person = await db.assignments.find_one({"id": item["assignment_id"], "client_id": cid})
+            if not person or not active_on(person, day):
+                raise HTTPException(409, "Employee is not assigned to this company on that date")
+            c = await company(cid, active=False)
+            sheet_id = key("attendance", cid, day)
+            sheet = await db.attendance.find_one({"id": sheet_id}, {"_id": 0})
+            already = next((a for a in (sheet or {}).get("audit_history", []) if a.get("request_id") == rid), None)
+            if already:
+                # Recover a review after a lost response or failure between the two writes.
+                if not any(d["assignment_id"] == person["id"] and d["fields"].get("attendance_manager_approved_at") for d in already["changes"]):
+                    raise HTTPException(409, "Review history needs investigation")
+                if already["reason"] != payload.reason:
+                    raise HTTPException(409, "Attendance was already changed. Retry with the original decision reason.")
+                prior_status = already.get("action", "").removeprefix("Approved request: ")
+                if prior_status != status:
+                    raise HTTPException(409, "Retry with the original approved status")
+            else:
+                revision = sheet["revision"] if sheet else None
+                if not sheet:
+                    sheet = {"company_id": cid, "company_name": c["name"], "attendance_date": day,
+                             "rows": [_snapshot(p) for p in await roster(cid, day)], "status": "Draft",
+                             "notes": "", "approved_by": None, "approved_at": None}
+                row = _employee_row(sheet, person["id"])
+                if not row:
+                    raise HTTPException(409, "Reload and save the current workforce register first")
+                if item["kind"] == "Leave" and (row.get("status") not in {"Unmarked", "Paid leave", "Unpaid leave", "Leave"} or row.get("check_in_at")):
+                    raise HTTPException(409, "Attendance is already recorded. Reject this leave and review a correction instead.")
+                if item["kind"] == "Leave" and await _duty(person, date.fromisoformat(day), await _schedule_config(cid)) == "Off":
+                    raise HTTPException(409, "Employee is scheduled off. Leave is not required.")
+                if row.get("status") != status:
+                    row.pop("check_in_at", None)
+                    row.pop("check_out_at", None)
+                    row["overtime_hours"] = "0"
+                row.pop("attendance_auto_approved_at", None)
+                row.update(status=status, attendance_manager_approved_at=utcnow(), attendance_source="Owner")
+                values = {k: v for k, v in sheet.items() if k not in {"id", "revision", "created_at", "updated_at"}}
+                await write_record("attendance", sheet_id, values, revision, actor=actor, action="Approved request: " + status,
+                                   reason=payload.reason, request_id=rid, guarded=True)
+        else:
+            sheet = await db.attendance.find_one({"id": key("attendance", cid, day)})
+            if any(a.get("request_id") == rid for a in (sheet or {}).get("audit_history", [])):
+                raise HTTPException(409, "Attendance was already changed. Retry the original approval.")
+        decision = {"state": payload.decision, "review_reason": payload.reason, "reviewed_by": actor,
+                    "reviewed_at": utcnow(), "approved_status": status}
+        result = await db.attendance_requests.update_one({"id": rid, "state": "Pending"}, {"$set": decision})
+        if not result.matched_count:
+            raise HTTPException(409, "Request changed; reload")
+    return {**clean(item), **decision}
+
+
+@router.get("/calendar", dependencies=[Depends(require_employee)])
+async def employee_calendar(month: str, request: Request):
+    days = _month_days(month)
+    person = request.state.employee
+    now = date.fromisoformat(today())
+    if days[-1] < now - timedelta(days=366) or days[0] > now + timedelta(days=90):
+        raise HTTPException(422, "Choose a month within the last year or next 90 days")
+    sheets = await db.attendance.find({"company_id": person["client_id"], "attendance_date": {"$gte": days[0].isoformat(), "$lte": days[-1].isoformat()}}, {"_id": 0}).to_list(32)
+    saved = {s["attendance_date"]: s for s in sheets}
+    config = await _schedule_config(person["client_id"])
+    result = []
+    for day in days:
+        d = day.isoformat()
+        sheet = saved.get(d)
+        row = _employee_row(sheet, person["id"]) if sheet else None
+        duty = await _duty(person, day, config)
+        state = _state(sheet, row, d)
+        if not active_on(person, d):
+            state["status"] = "Not assigned"
+        elif state["status"] == "Unmarked":
+            state["status"] = "Scheduled off" if duty == "Off" else ("Upcoming" if day > now else "Unmarked")
+        state["shift"] = state["shift"] or duty
+        result.append(state)
+    return {"month": month, "days": result, "locked": (await _period(person["client_id"], month))["locked"]}
+
+
+@router.get("/notifications", dependencies=[Depends(require_employee)])
+async def employee_notifications(request: Request):
+    person = request.state.employee
+    return {"notifications": await _notification_history(person["id"])}
+
+
+async def _notification_history(assignment_id=None, company_id=None):
+    query = {}
+    if assignment_id:
+        query["assignment_id"] = assignment_id
+    if company_id:
+        query["company_id"] = company_id
+    notices = await db.attendance_notification_history.find(query, {"_id": 0}).sort("created_at", -1).to_list(100)
+    decisions = await db.attendance_requests.find({**query, "state": {"$ne": "Pending"}}, {"_id": 0}).sort("reviewed_at", -1).to_list(100)
+    notices.extend({"id": d["id"], "assignment_id": d["assignment_id"], "company_id": d["company_id"],
+                    "full_name": d["full_name"], "attendance_date": d["attendance_date"], "created_at": d["reviewed_at"],
+                    "type": "Request decision", "message": f'{d["kind"]} request {d["state"]}: {d.get("approved_status") or d.get("review_reason")}'} for d in decisions)
+    return sorted(notices, key=lambda n: n["created_at"], reverse=True)[:100]
+
+
+@admin_router.get("/management/notifications")
+async def management_notifications(company_id: str = ""):
+    return {"notifications": await _notification_history(company_id=company_id or None)}
+
+
+async def _remember_notice(person, day, event):
+    if not event:
+        return
+    rid = key("attendance-notice", person["id"], event["id"])
+    if await db.attendance_notification_history.find_one({"_id": rid}):
+        return
+    try:
+        await db.attendance_notification_history.insert_one({"_id": rid, "id": rid, "assignment_id": person["id"],
+            "company_id": person["client_id"], "full_name": person["full_name"], "attendance_date": day,
+            "created_at": utcnow(), "type": "Reminder offered to device", "message": event["message"]})
+    except DuplicateKeyError:
+        pass

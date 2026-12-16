@@ -19,7 +19,18 @@ type Sheet = { id: string; revision: number; status: "Draft" | "Approved"; rows:
 type Draft = { review_warnings?: string[]; employees: { id: string; full_name: string; role: string; shift?: ShiftName }[]; sheet: Sheet | null; company_name: string };
 const statuses: AttendanceStatus[] = ["Unmarked", "Present", "Absent", "Half-day", "Paid leave", "Unpaid leave", "Holiday", "Weekly off"];
 import MonthlyAttendance from "./MonthlyAttendance";
-export default function Attendance(props: Parameters<typeof MonthlyAttendance>[0]) { return <MonthlyAttendance {...props} />; }
+import AttendanceManagement from "./AttendanceManagement";
+export default function Attendance({ canManage = false, ...props }: NonNullable<Parameters<typeof MonthlyAttendance>[0]> & { canManage?: boolean }) {
+  const [view, setView] = useState<"management" | "register">(canManage ? "management" : "register");
+  const pending = useRef({ dirty: false, busy: false });
+  const change = (next: "management" | "register") => {
+    if (pending.current.busy || (pending.current.dirty && !window.confirm("Discard unsaved register changes?"))) return;
+    setView(next);
+  };
+  return <div className="space-y-4">{canManage && <div className="flex flex-wrap gap-2"><Button variant={view === "management" ? "default" : "outline"} onClick={() => change("management")}>Attendance management</Button><Button variant={view === "register" ? "default" : "outline"} onClick={() => change("register")}>Monthly attendance register</Button></div>}
+    {canManage && view === "management" ? <AttendanceManagement /> : <MonthlyAttendance {...props} onPendingChange={state => { pending.current = state; props.onPendingChange?.(state); }} />}
+  </div>;
+}
 
 export function DailyAttendance() {
   const [company, setCompany] = useState(""); const [day, setDay] = useState(indiaToday());
