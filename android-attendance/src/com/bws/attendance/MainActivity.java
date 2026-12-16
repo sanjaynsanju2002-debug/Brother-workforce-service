@@ -130,7 +130,9 @@ public class MainActivity extends Activity {
                 JSONObject login=call("POST","/login",new JSONObject().put("employee_id",id).put("pin",code),null);
                 String access=login.getString("token");
                 JSONObject data=call("GET","/me",null,access);
-                runOnUiThread(()->{if(isFinishing()||isDestroyed())return;token=access;busy=false;setDashboard(data);renderDashboard();requestReminders();});
+                String device="";try{device=call("POST","/reminder-device",null,access).getString("token");}catch(Exception ignored){}
+                final String reminderToken=device;
+                runOnUiThread(()->{if(isFinishing()||isDestroyed())return;token=access;busy=false;ReminderReceiver.clear(this);if(!reminderToken.isEmpty())ReminderReceiver.register(this,reminderToken);setDashboard(data);renderDashboard();requestReminders();});
             } catch(Exception e) {runOnUiThread(()->{if(isFinishing()||isDestroyed())return;busy=false;submit.setEnabled(true);submit.setText("Sign in");notice.setText(error(e));});}
         });
     }
@@ -141,17 +143,8 @@ public class MainActivity extends Activity {
     }
     private void setDashboard(JSONObject data){
         dashboard=data;selected=null;
-        JSONObject item=data.optJSONObject("today"), employee=data.optJSONObject("employee");
-        String day=data.optString("server_date");
-        if(item!=null&&employee!=null&&!day.isEmpty()){
-            String key=employee.optString("assignment_id");
-            boolean marked=day.equals(item.optString("attendance_date"))&&"completed".equals(item.optString("state"));
-            // Persist only a local reminder account pseudonym and marked date, never credentials or tokens.
-            try {byte[] hash=MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
-                key=android.util.Base64.encodeToString(hash,android.util.Base64.NO_WRAP);}
-            catch(Exception e){key="current";}
-            ReminderReceiver.updateAccount(this,key,marked,day);
-        }
+        JSONObject item=data.optJSONObject("today");
+        if(item!=null&&"completed".equals(item.optString("state")))ReminderReceiver.cancelNotification(this);
     }
     private void renderDashboard(){
         if(dashboard==null){showLogin("Please sign in again.");return;}
@@ -163,9 +156,16 @@ public class MainActivity extends Activity {
         add(account,text(employee.optString("company_name"),17,NAVY,true),0);
         add(account,text("Employee ID: "+employee.optString("employee_id"),14,MUTED,false),4);
         add(page,account,12);
-        String day=dashboard.optString("server_date");
+        JSONObject schedule=dashboard.optJSONObject("schedule");
+        String day=schedule==null?dashboard.optString("server_date"):schedule.optString("attendance_date",dashboard.optString("server_date"));
+        String duty=schedule==null?"Unconfigured":schedule.optString("duty","Unconfigured");
         LinearLayout today=group(20,WHITE,18);add(today,text("Today's attendance",21,NAVY,true),0);
         add(today,text(formattedDate(day)+" · India time",14,MUTED,false),5);
+        if(schedule!=null&&!duty.equals("Unconfigured")){
+            String shiftText=duty;
+            if(!schedule.isNull("start"))shiftText+=" · "+schedule.optString("start")+"–"+schedule.optString("end")+(schedule.optBoolean("ends_next_day")?" (next day)":"");
+            add(today,text(shiftText,16,NAVY,true),8);
+        }
         boolean isToday=day.equals(item.optString("attendance_date"));
         String state=item.optString("state"), status=item.optString("status","Unmarked");
         notice=text("",14,Color.rgb(153,27,27),false);notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -176,8 +176,18 @@ public class MainActivity extends Activity {
             confirmed.setBackground(bg(Color.rgb(220,252,231),12,0));add(today,confirmed,20);
             add(today,text(item.optBoolean("payroll_ready")?"Attendance approved automatically.":"Attendance already recorded; contact your manager.",15,MUTED,false),9);
             add(today,text("For corrections, contact your manager.",13,MUTED,false),6);
+        }else if("Off".equals(duty)||"Leave".equals(duty)){
+            add(today,text("No attendance required for this scheduled day.",15,MUTED,false),15);
+        }else if("Rotational".equals(duty)){
+            if(schedule!=null&&schedule.optBoolean("self_select")){
+                add(today,text("Choose your shift before marking attendance.",15,MUTED,false),14);
+                Button choose=button("Select shift",true);
+                choose.setOnClickListener(v->{String[] shifts={"General","Morning","Afternoon","Night"};new AlertDialog.Builder(this)
+                    .setTitle("Select your working shift").setItems(shifts,(dialog,which)->selectShift(day,shifts[which])).show();});
+                add(today,choose,12);
+            }else add(today,text("Your manager has not assigned your shift yet.",15,MUTED,false),14);
         }else{
-            add(today,text("Select a status for today.",15,MUTED,false),16);
+            add(today,text("Select a status for this shift.",15,MUTED,false),16);
             RadioGroup options=new RadioGroup(this);options.setOrientation(RadioGroup.VERTICAL);
             for(String option:statuses){
                 RadioButton choice=new RadioButton(this);choice.setId(View.generateViewId());choice.setText(option);choice.setTextSize(17);choice.setTextColor(NAVY);
@@ -189,25 +199,23 @@ public class MainActivity extends Activity {
             submit.setOnClickListener(v->{if(!busy&&selected!=null){
                 final String s=selected;
                 new AlertDialog.Builder(this).setTitle("Confirm "+s+"?")
-                    .setMessage("This records today's attendance immediately. Contact your manager if you need a correction.")
+                    .setMessage("This records attendance for the displayed shift date immediately. Contact your manager if you need a correction.")
                     .setNegativeButton("Cancel",null).setPositiveButton("Submit",(dialog,which)->mark(day,s)).show();
             }});
             add(today,submit,16);
         }
         add(today,notice,8);add(page,today,12);
-        LinearLayout reminders=group(16,WHITE,16);add(reminders,text("Daily reminder",18,NAVY,true),0);
-        SharedPreferences p=ReminderReceiver.prefs(this);boolean enabled=p.getBoolean("enabled",true);
-        Switch toggle=new Switch(this);toggle.setText("Remind me if not marked");toggle.setTextColor(NAVY);toggle.setChecked(enabled);
+        LinearLayout reminders=group(16,WHITE,16);add(reminders,text("Shift reminders",18,NAVY,true),0);
+        SharedPreferences p=ReminderReceiver.prefs(this);
+        Switch toggle=new Switch(this);toggle.setText("Attendance notifications");toggle.setTextColor(NAVY);toggle.setChecked(p.getBoolean("enabled",true));
         toggle.setMinHeight(dp(48));add(reminders,toggle,7);
-        Button time=button(String.format(Locale.US,"Change time · %02d:%02d IST",p.getInt("hour",20),p.getInt("minute",0)),false);
-        time.setEnabled(enabled);add(reminders,time,6);
-        toggle.setOnCheckedChangeListener((v,checked)->{p.edit().putBoolean("enabled",checked).apply();time.setEnabled(checked);ReminderReceiver.schedule(this);if(checked)requestReminders();});
-        time.setOnClickListener(v->new TimePickerDialog(this,(picker,hour,minute)->{
-            p.edit().putInt("hour",hour).putInt("minute",minute).apply();ReminderReceiver.schedule(this);
-            time.setText(String.format(Locale.US,"Change time · %02d:%02d IST",hour,minute));
-            requestReminders();
-        },p.getInt("hour",20),p.getInt("minute",0),true).show());
-        add(reminders,text("Change the reminder when your shift changes. Notification delivery may be delayed by your phone.",12,MUTED,false),10);add(page,reminders,12);
+        toggle.setOnCheckedChangeListener((v,checked)->{p.edit().putBoolean("enabled",checked).apply();ReminderReceiver.schedule(this);if(checked)requestReminders();else ReminderReceiver.cancelNotification(this);});
+        if(p.getString("device_token","").isEmpty()){
+            add(reminders,text("Reminder sync is not registered. Refresh to retry.",13,MUTED,false),8);
+        }else if(schedule==null||!schedule.optBoolean("configured")){
+            add(reminders,text("Your company has not set shift reminders yet. Ask your manager.",13,MUTED,false),8);
+        }else add(reminders,text("Your manager sets shift reminders. They stop when attendance is recorded. Android may delay background sync; keep notifications enabled and internet connected.",13,MUTED,false),8);
+        add(page,reminders,12);
         LinearLayout history=group(16,WHITE,16);
         add(history,text("Recent attendance",19,NAVY,true),0);
         JSONArray recent=dashboard.optJSONArray("recent");
@@ -231,9 +239,17 @@ public class MainActivity extends Activity {
     }
     private void refresh(){
         if(busy||token==null)return;busy=true;String access=token;
-        network.execute(()->{try{JSONObject data=call("GET","/me",null,access);runOnUiThread(()->{
-            if(!access.equals(token)||isFinishing()||isDestroyed())return;busy=false;setDashboard(data);renderDashboard();
+        network.execute(()->{try{JSONObject data=call("GET","/me",null,access);
+            String device="";if(ReminderReceiver.prefs(this).getString("device_token","").isEmpty())try{device=call("POST","/reminder-device",null,access).getString("token");}catch(Exception ignored){}
+            final String refreshedDevice=device;runOnUiThread(()->{
+            if(!access.equals(token)||isFinishing()||isDestroyed())return;busy=false;if(!refreshedDevice.isEmpty())ReminderReceiver.register(this,refreshedDevice);setDashboard(data);renderDashboard();
         });}catch(Exception e){runOnUiThread(()->networkFailure(access,e));}});
+    }
+    private void selectShift(String day,String shift){
+        if(busy||token==null)return;busy=true;String access=token;
+        network.execute(()->{try{JSONObject data=call("POST","/select-shift",new JSONObject().put("attendance_date",day).put("shift",shift),access);
+            runOnUiThread(()->{if(!access.equals(token)||isFinishing()||isDestroyed())return;busy=false;setDashboard(data);renderDashboard();});
+        }catch(Exception e){runOnUiThread(()->networkFailure(access,e));}});
     }
     private void mark(String day,String status){
         if(busy||token==null)return;busy=true;submit.setEnabled(false);submit.setText("Submitting…");String access=token;
@@ -253,7 +269,7 @@ public class MainActivity extends Activity {
         }
     }
     private void signOut(){
-        String access=token;showLogin("Signed out.");
+        String access=token;ReminderReceiver.clear(this);showLogin("Signed out.");
         if(access!=null)network.execute(()->{try{call("POST","/logout",null,access);}catch(Exception ignored){}});
     }
     private static class ApiFailure extends Exception {final int status;ApiFailure(int status,String message){super(message);this.status=status;}}
@@ -283,3 +299,4 @@ public class MainActivity extends Activity {
         }finally{conn.disconnect();}
     }
 }
+

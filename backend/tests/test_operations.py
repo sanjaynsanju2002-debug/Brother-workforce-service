@@ -110,7 +110,7 @@ class Collection(BusinessCollection):
 @pytest.fixture
 def store(monkeypatch):
     db = BaseDatabase()
-    for name in set(backups.COLLECTIONS) | {"admin_sessions", "admin_users", "admin_login_attempts", "employee_attendance_sessions", "employee_login_attempts", "attendance_report_deliveries"}:
+    for name in set(backups.COLLECTIONS) | {"admin_sessions", "admin_users", "admin_login_attempts", "employee_attendance_sessions", "employee_login_attempts", "attendance_report_deliveries", "attendance_shift_configs", "attendance_shift_overrides", "attendance_reminder_devices", "attendance_manual_reminders"}:
         initial = copy.deepcopy(getattr(db, name).records) if hasattr(db, name) else []
         setattr(db, name, Collection()); getattr(db, name).records = initial
     db.jobs.records = []; db.company_requests.records = []
@@ -771,3 +771,44 @@ async def test_android_status_is_approved_individually_and_retry_safe(store):
         assert {item["full_name"]: item["worked_days"] for item in summary["lines"]} == {"APK-P": "1.00", "APK-A": "0.00", "APK-H": "0.50"}
         assert (await c.post(f"{route}/attendance/{draft['id']}/reopen", json={"revision": draft["revision"]})).status_code == 200
         assert (await c.get(f"{route}/attendance-summary", params=params)).json()["lines"] == []
+
+
+@pytest.mark.asyncio
+async def test_company_shift_reminders_access_scope_holidays_and_pending(store):
+    from lib import shift_reminders as sr
+    async with session() as c:
+        await login(c)
+        co = await company(c)
+        other = await company(c,"QA Other")
+        employee = await person(c,co["id"],"QA Rotational",employee_id="SHIFT-QA",shift="Rotational")
+        outsider = await person(c,other["id"],"QA Other",employee_id="OTHER-QA")
+        root = "/api/admin/operations/attendance/access"
+        api = "/api/employee-attendance"
+        params = {"company_id": co["id"]}
+        day = today()
+        cfg=sr.defaults()
+        assert (await c.get(root+"/schedule/config",params=params)).json()["configured"] is False
+        assert (await c.put(root+"/schedule/config",params=params,json=cfg)).status_code==200
+        assert (await c.put(root+f"/{employee['id']}",json={"pin":"654321"})).status_code==200
+        signed=await c.post(api+"/login",json={"employee_id":"SHIFT-QA","pin":"654321"})
+        headers={"Authorization":"Bearer "+signed.json()["token"]}
+        dashboard=(await c.get(api+"/me",headers=headers)).json()
+        assert dashboard["schedule"]["self_select"] is True
+        assert (await c.post(api+"/mark-status",headers=headers,json={"attendance_date":day,"status":"Present"})).status_code==409
+        bad={"assignment_ids":[outsider["id"]],"start_date":day,"end_date":day,"duty":"Morning"}
+        assert (await c.put(root+"/schedule/bulk",params=params,json=bad)).status_code==422
+        assert (await c.post(api+"/select-shift",headers=headers,json={"attendance_date":day,"shift":"Morning"})).status_code==200
+        device=await c.post(api+"/reminder-device",headers=headers)
+        read_only={"Authorization":"Bearer "+device.json()["token"]}
+        async with session() as public:
+            assert (await public.get(api+"/me",headers=read_only)).status_code==401
+            assert (await public.post(api+"/mark-status",headers=read_only,json={"attendance_date":day,"status":"Present"})).status_code==401
+            assert (await public.get(root+"/schedule/config",params=params,headers=read_only)).status_code==401
+        assert (await c.put(root+"/schedule/remind",params=params,json={"assignment_ids":[employee["id"]]})).json()["queued"]==1
+        reminders=(await c.get(api+"/reminders",headers=read_only)).json()
+        assert reminders["pending"] and reminders["manual"]["id"].startswith("manual:")
+        assert (await c.post(api+"/mark-status",headers=headers,json={"attendance_date":day,"status":"Present"})).status_code==200
+        reminders=(await c.get(api+"/reminders",headers=read_only)).json()
+        assert not reminders["pending"] and reminders["event"] is None and reminders["manual"] is None
+        assert (await c.put(root+f"/{employee['id']}",json={"pin":"765432"})).status_code==200
+        assert (await c.get(api+"/reminders",headers=read_only)).status_code==401

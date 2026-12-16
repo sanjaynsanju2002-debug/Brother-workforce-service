@@ -1,7 +1,7 @@
 name: Build BWS Attendance Android APK
 on:
   push:
-    branches: [main, 'improve/android-attendance']
+    branches: [main, 'improve/android-attendance', 'improve/shift-reminders']
     paths: ['android-attendance/**', '.github/workflows/android-attendance.yml']
   workflow_dispatch:
 permissions:
@@ -47,3 +47,4 @@ jobs:
           path: android-attendance/build/BWS_Attendance.apk
           if-no-files-found: error
           retention-days: 30
+
