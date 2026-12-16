@@ -1,3 +1,4 @@
+import EmployeeAccess from "@/components/operations/EmployeeAccess";
 import AttendanceEntry, { type EntryMode } from "@/components/operations/AttendanceEntry";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,7 +24,6 @@ import {
   RefreshCw,
   Save,
   Search,
-  ShieldCheck,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -171,15 +171,6 @@ type DailyReportData = {
 };
 type Account = { ok: boolean; name: string; role: string };
 type AttendanceLogin = { ok: boolean; token: string; expires_in: number };
-type EmployeeAccessRow = {
-  assignment_id: string;
-  full_name: string;
-  employee_id?: string | null;
-  role: string;
-  shift: ShiftName;
-  access_enabled: boolean;
-};
-
 function offsetDate(value: string, days: number) {
   const [year, month, day] = value.split("-").map(Number);
   const result = new Date(Date.UTC(year, month - 1, day + days));
@@ -362,7 +353,7 @@ function AttendanceWorkspace({ account, onEmployee, onLogout }: { account: Accou
             <div className="inline-flex max-w-full overflow-x-auto rounded-xl bg-slate-100 p-1"><button type="button" onClick={() => setView("daily")} className={`flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition ${view === "daily" ? "bg-white text-[#0F2444] shadow-sm" : "text-slate-500"}`}><ClipboardCheck className="h-4 w-4" />Attendance</button><button type="button" onClick={() => setView("report")} className={`flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition ${view === "report" ? "bg-white text-[#0F2444] shadow-sm" : "text-slate-500"}`}><Clock3 className="h-4 w-4" />Daily report</button><button type="button" onClick={() => setView("weekly")} className={`flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition ${view === "weekly" ? "bg-white text-[#0F2444] shadow-sm" : "text-slate-500"}`}><CalendarRange className="h-4 w-4" />Weekly</button><button type="button" onClick={() => setView("register")} className={`flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition ${view === "register" ? "bg-white text-[#0F2444] shadow-sm" : "text-slate-500"}`}><BarChart3 className="h-4 w-4" />Monthly</button><button type="button" onClick={() => setView("access")} className={`flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition ${view === "access" ? "bg-white text-[#0F2444] shadow-sm" : "text-slate-500"}`}><KeyRound className="h-4 w-4" />Employee access</button></div>
           </div>
         </section>
-        {view === "daily" ? <DailyAttendance companyId={companyId} day={day} onDay={setDay} /> : view === "report" ? <DailyReport companyId={companyId} reportDay={reportDay} onReportDay={setReportDay} /> : view === "weekly" ? <WeeklyReport companyId={companyId} weekStart={weekStart} onWeekStart={setWeekStart} /> : view === "register" ? <MonthlyRegister companyId={companyId} month={month} onMonth={setMonth} /> : <EmployeeAccess companyId={companyId} companyName={selected?.name ?? "Company"} />}
+        {view === "daily" ? <DailyAttendance companyId={companyId} day={day} onDay={setDay} /> : view === "report" ? <DailyReport companyId={companyId} reportDay={reportDay} onReportDay={setReportDay} /> : view === "weekly" ? <WeeklyReport companyId={companyId} weekStart={weekStart} onWeekStart={setWeekStart} /> : view === "register" ? <MonthlyRegister companyId={companyId} month={month} onMonth={setMonth} /> : <EmployeeAccess key={companyId} companyId={companyId} companyName={selected?.name ?? "Company"} api={{ apiGet, apiPut, apiDelete }} formatError={message} showWorkforceLink />}
       </>}
     </main>
   </div>;
@@ -375,56 +366,6 @@ function CompanyChooser({ companies, pending, error, onChoose }: { companies: Co
     {error && <p className="mt-6 text-sm text-red-700">Companies could not be loaded. Refresh and try again.</p>}
     {!pending && !error && !companies.length && <div className="mt-6 rounded-xl border border-dashed p-6 text-center"><p className="text-sm text-slate-600">No active companies are available.</p><a href={`${WEBSITE}/admin?tab=workforce`} className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-[#EA580C]">Add a company in Company Workforce<ChevronRight className="h-4 w-4" /></a></div>}
     <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{companies.map((company) => <button key={company.id} type="button" onClick={() => onChoose(company.id)} className="group flex min-h-24 items-center gap-4 rounded-xl border border-slate-200 p-4 text-left transition hover:-translate-y-0.5 hover:border-orange-300 hover:shadow-md"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#0F2444] text-white"><Building2 className="h-5 w-5" /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">{company.name}</span><span className="mt-1 block text-xs text-slate-500">Open employee attendance</span></span><ChevronRight className="h-5 w-5 text-slate-300 transition group-hover:translate-x-1 group-hover:text-[#EA580C]" /></button>)}</div>
-  </section>;
-}
-
-function EmployeeAccess({ companyId, companyName }: { companyId: string; companyName: string }) {
-  const [pins, setPins] = useState<Record<string, string>>({});
-  const [pendingId, setPendingId] = useState("");
-  const query = useQuery({
-    queryKey: ["employee-attendance-access", companyId],
-    queryFn: () => apiGet<EmployeeAccessRow[]>(`${OPS}/attendance/access?company_id=${encodeURIComponent(companyId)}`),
-  });
-  const enable = useMutation({
-    mutationFn: ({ assignmentId, pin }: { assignmentId: string; pin: string }) => apiPut(`${OPS}/attendance/access/${assignmentId}`, { pin }),
-    onMutate: ({ assignmentId }) => setPendingId(assignmentId),
-    onSuccess: async (_, { assignmentId }) => {
-      setPins((current) => ({ ...current, [assignmentId]: "" }));
-      toast.success("Employee attendance PIN saved");
-      await query.refetch();
-    },
-    onError: (error) => toast.error(message(error)),
-    onSettled: () => setPendingId(""),
-  });
-  const disable = useMutation({
-    mutationFn: (assignmentId: string) => apiDelete(`${OPS}/attendance/access/${assignmentId}`),
-    onMutate: (assignmentId) => setPendingId(assignmentId),
-    onSuccess: async () => {
-      toast.success("Employee attendance access disabled");
-      await query.refetch();
-    },
-    onError: (error) => toast.error(message(error)),
-    onSettled: () => setPendingId(""),
-  });
-
-  if (query.isPending) return <LoadingCard label="Loading employee access…" />;
-  if (query.isError) return <ErrorCard text={message(query.error)} retry={() => query.refetch()} />;
-  return <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-    <div className="flex flex-wrap items-start justify-between gap-4 border-b p-4 sm:p-5">
-      <div><div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-[#EA580C]" /><h2 className="text-lg font-semibold">Employee portal access</h2></div><p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">Create a private 6-digit PIN for each employee at {companyName}. Employees sign in with their employee ID and this PIN. Resetting or disabling access signs that employee out everywhere.</p></div>
-      <a href={`${WEBSITE}/admin?tab=workforce`} className="inline-flex min-h-9 items-center gap-2 rounded-md border border-slate-200 px-3 text-sm font-medium hover:bg-slate-50">Company Workforce<ExternalLink className="h-3.5 w-3.5" /></a>
-    </div>
-    {!query.data.length ? <div className="p-10 text-center"><Users className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-3 font-medium">No active employees</p><p className="mt-1 text-sm text-slate-500">Add employees in Company Workforce first.</p></div> : <div className="divide-y divide-slate-100">{query.data.map((employee) => {
-      const pin = pins[employee.assignment_id] ?? "";
-      const busy = pendingId === employee.assignment_id;
-      return <article key={employee.assignment_id} className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(12rem,18rem)_auto] lg:items-end">
-        <div className="flex min-w-0 items-center gap-3"><span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${employee.access_enabled ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{employee.access_enabled ? <ShieldCheck className="h-5 w-5" /> : <KeyRound className="h-5 w-5" />}</span><div className="min-w-0"><h3 className="truncate font-semibold">{employee.full_name}</h3><p className="mt-1 truncate text-xs text-slate-500">{employee.employee_id || "Employee ID required"}{employee.role ? ` · ${employee.role}` : ""} · {employee.shift}</p><p className={`mt-1 text-xs font-semibold ${employee.access_enabled ? "text-emerald-700" : "text-slate-500"}`}>{employee.access_enabled ? "Portal access enabled" : "Portal access not enabled"}</p></div></div>
-        <div><Label htmlFor={`access-pin-${employee.assignment_id}`} className="mb-1.5 block text-xs text-slate-500">{employee.access_enabled ? "New PIN to reset access" : "Create 6-digit PIN"}</Label><Input id={`access-pin-${employee.assignment_id}`} type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} disabled={!employee.employee_id || busy} value={pin} onChange={(event) => setPins((current) => ({ ...current, [employee.assignment_id]: event.target.value.replace(/\D/g, "").slice(0, 6) }))} placeholder="6 digits" /></div>
-        <div className="flex flex-wrap gap-2 lg:justify-end"><Button type="button" disabled={!employee.employee_id || pin.length !== 6 || busy} onClick={() => enable.mutate({ assignmentId: employee.assignment_id, pin })} className="bg-[#EA580C] text-white hover:bg-[#C2410C]">{busy && enable.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}{employee.access_enabled ? "Reset PIN" : "Enable access"}</Button>{employee.access_enabled && <Button type="button" variant="outline" disabled={busy} onClick={() => { if (window.confirm(`Disable attendance access for ${employee.full_name}?`)) disable.mutate(employee.assignment_id); }}>Disable</Button>}</div>
-        {!employee.employee_id && <p className="text-xs text-amber-700 lg:col-start-2 lg:col-span-2">Add a unique employee ID in Company Workforce before enabling portal access.</p>}
-      </article>;
-    })}</div>}
-    <div className="border-t bg-slate-50 p-4 text-xs leading-5 text-slate-500"><strong>Security:</strong> Existing PINs are never displayed. Give each employee a different PIN and share it privately.</div>
   </section>;
 }
 
@@ -557,7 +498,7 @@ function EmployeeAttendanceCard({ row, locked, onEdit }: { row: AttendanceRow; l
   const info = statusInfo(row.status);
   return <article className="p-4 sm:p-5">
     <div className="grid gap-4 xl:grid-cols-[minmax(220px,1fr)_170px_220px_140px] xl:items-end">
-      <div className="flex min-w-0 items-start gap-3"><span className={`mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl text-xs font-bold ${info.tone}`}>{info.short}</span><div className="min-w-0"><h3 className="truncate font-semibold">{row.full_name}</h3><p className="mt-1 truncate text-xs text-slate-500">{row.employee_id || "No employee ID"}{row.role ? ` · ${row.role}` : ""}</p>{row.attendance_source === "Employee self-service" && <p className="mt-1 text-[11px] font-medium text-sky-700">Employee check-in{row.check_out_at ? " and check-out completed" : " active"}</p>}</div></div>
+      <div className="flex min-w-0 items-start gap-3"><span className={`mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl text-xs font-bold ${info.tone}`}>{info.short}</span><div className="min-w-0"><h3 className="truncate font-semibold">{row.full_name}</h3><p className="mt-1 truncate text-xs text-slate-500">{row.employee_id || "No employee ID"}{row.role ? ` · ${row.role}` : ""}</p>{row.attendance_source === "Employee self-service" && <p className="mt-1 text-[11px] font-medium text-sky-700">{row.check_in_at ? (row.check_out_at ? "Employee check-in and check-out completed" : "Employee check-in recorded") : "Employee status submitted"}</p>}</div></div>
       <div><Label htmlFor={`shift-${row.assignment_id}`} className="mb-1.5 block text-xs text-slate-500">Shift</Label><select id={`shift-${row.assignment_id}`} disabled={locked} value={row.shift} onChange={(event) => onEdit({ shift: event.target.value as ShiftName })} className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-50">{assignmentShifts.map((item) => <option key={item}>{item}</option>)}</select></div>
       <div><Label htmlFor={`status-${row.assignment_id}`} className="mb-1.5 block text-xs text-slate-500">Attendance</Label><select id={`status-${row.assignment_id}`} aria-label={`Attendance for ${row.full_name}`} disabled={locked} value={normalizeStatus(row.status)} onChange={(event) => { const status = event.target.value as Exclude<AttendanceStatus, "Leave">; onEdit({ status, ...(status === "Present" || status === "Half-day" ? {} : { overtime_hours: "0" }) }); }} className="min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium disabled:bg-slate-50">{STATUS_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></div>
       <div><Label htmlFor={`overtime-${row.assignment_id}`} className="mb-1.5 block text-xs text-slate-500">Overtime hours</Label><Input id={`overtime-${row.assignment_id}`} aria-label={`Overtime hours for ${row.full_name}`} type="number" inputMode="decimal" min="0" max="24" step="0.01" disabled={locked || !["Present", "Half-day"].includes(normalizeStatus(row.status))} value={row.overtime_hours} onChange={(event) => onEdit({ overtime_hours: event.target.value })} /></div>
