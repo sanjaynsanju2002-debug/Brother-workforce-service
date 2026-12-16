@@ -1,4 +1,5 @@
 import { useState } from "react";
+import ShiftReminders from "./ShiftReminders";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ExternalLink, KeyRound, Loader2, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
@@ -61,7 +62,7 @@ export default function EmployeeAccess({
     <p>{formatError(query.error)}</p>
     <Button type="button" variant="outline" className="mt-2" onClick={() => void query.refetch()}>Try again</Button>
   </div>;
-  return <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+  return <><ShiftReminders key={companyId} companyId={companyId} api={api} formatError={formatError}/><section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
     <div className="flex flex-wrap items-start justify-between gap-4 border-b p-4 sm:p-5">
       <div><div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-[#EA580C]" /><h2 className="text-lg font-semibold">Employee portal access</h2></div><p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">Create a private 6-digit PIN for each employee at {companyName}. Employees sign in to the BWS Attendance Android app using their employee ID and this PIN. Resetting or disabling access signs that employee out everywhere.</p></div>
       {showWorkforceLink && <a href="https://brothersworkforcesolutions.in/admin?tab=workforce" className="inline-flex min-h-9 items-center gap-2 rounded-md border border-slate-200 px-3 text-sm font-medium hover:bg-slate-50">Company Workforce<ExternalLink className="h-3.5 w-3.5" /></a>}
@@ -77,5 +78,6 @@ export default function EmployeeAccess({
       </article>;
     })}</div>}
     <p className="border-t bg-slate-50 p-4 text-xs leading-5 text-slate-500">Give each employee a different PIN and share it privately.</p>
-  </section>;
+  </section></>;
 }
+

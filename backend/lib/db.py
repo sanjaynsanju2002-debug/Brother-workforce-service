@@ -98,6 +98,9 @@ INDEXES: dict[str, list[IndexModel]] = {
         IndexModel([("id", ASCENDING)], name="id", unique=True),
         IndexModel([("expires_at", ASCENDING)], name="expires_ttl", expireAfterSeconds=0),
     ],
+    "attendance_shift_overrides": [IndexModel([("company_id", 1), ("attendance_date", 1)])],
+    "attendance_reminder_devices": [IndexModel([("token_hash", 1)], unique=True), IndexModel([("expires_at", 1)], expireAfterSeconds=0)],
+    "attendance_manual_reminders": [IndexModel([("expires_at", 1)], expireAfterSeconds=0)],
     "employee_attendance_sessions": [
         IndexModel([("token_hash", ASCENDING)], name="token_hash", unique=True),
         IndexModel([("expires_at", ASCENDING)], name="expires_ttl", expireAfterSeconds=0),
@@ -137,3 +140,4 @@ async def ensure_indexes() -> None:
                 logger.error("Required database index could not be created: %s", name)
     if failed:
         raise RuntimeError("Required indexes unavailable: " + ", ".join(failed))
+

@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from lib.auth import _hash_pin, require_owner
 from lib.db import db
 from lib.ledger import today
+from lib import shift_reminders as sr
 from models.operations import WorkingShift
 from routers.operations import (
     CONFLICT,
@@ -174,6 +175,8 @@ async def _dashboard(assignment: dict) -> dict:
     recent = []
     active = None
     today_item = None
+    schedule = await _employee_schedule(assignment)
+    target_day = schedule["attendance_date"]
     for sheet in sheets:
         row = _employee_row(sheet, assignment["id"])
         if not row:
@@ -181,7 +184,7 @@ async def _dashboard(assignment: dict) -> dict:
         item = _state(sheet, row, current_day)
         if item["state"] == "checked_in" and active is None and sheet["attendance_date"] >= yesterday:
             active = item
-        if sheet["attendance_date"] == current_day:
+        if sheet["attendance_date"] == target_day:
             today_item = item
         if item["status"] != "Unmarked" or item["check_in_at"]:
             recent.append(item)
@@ -192,7 +195,8 @@ async def _dashboard(assignment: dict) -> dict:
             "role": assignment.get("role") or "", "assigned_shift": assignment.get("shift") or "General",
         },
         "server_date": current_day,
-        "today": active or today_item or _state(None, None, current_day),
+        "today": active or today_item or _state(None, None, target_day),
+        "schedule": schedule,
         "recent": recent,
     }
 
@@ -236,13 +240,14 @@ async def _change_attendance(
         if sheet.get("status") == "Approved":
             raise HTTPException(409, "Attendance is already approved. Contact your manager for a correction.")
         if action == "mark_status":
-            if attendance_date != today():
+            if attendance_date != (await _employee_schedule(assignment))["attendance_date"]:
                 raise HTTPException(409, "The attendance date changed. Refresh and try again.")
             if row.get("status", "Unmarked") != "Unmarked" or row.get("check_in_at") or row.get("check_out_at"):
                 raise HTTPException(409, "Attendance is already recorded. Contact your manager for a correction.")
             if direct_status is None:
                 raise HTTPException(422, "Select Present, Absent or Half-day")
             row.update(status=direct_status, overtime_hours="0",
+                       shift=shift or row.get("shift") or "General",
                        attendance_auto_approved_at=datetime.now(timezone.utc).isoformat())
             # Never approve the entire sheet while other employees have missing or draft rows.
             if all(r.get("attendance_auto_approved_at") and r.get("status") in {"Present", "Absent", "Half-day"} for r in sheet["rows"]):
@@ -376,11 +381,14 @@ async def _open_sheet(assignment: dict) -> dict | None:
 async def employee_mark_status(payload: MarkStatusInput, request: Request):
     assignment = request.state.employee
     day = payload.attendance_date.isoformat()
-    if day != today():
+    schedule = await _employee_schedule(assignment)
+    if day != schedule["attendance_date"]:
         raise HTTPException(409, "The attendance date changed. Refresh and try again.")
+    if schedule["duty"] in {"Off", "Leave", "Rotational"}:
+        raise HTTPException(409, "No working shift assigned for this date. Select your shift or contact your manager.")
     if await _open_sheet(assignment):
         raise HTTPException(409, "Contact your manager to close the earlier open shift first.")
-    await _change_attendance(assignment, day, "mark_status", direct_status=payload.status)
+    await _change_attendance(assignment, day, "mark_status", shift=schedule["duty"] if schedule["duty"] in sr.DEFAULT_TIMES else None, direct_status=payload.status)
     return await _dashboard(assignment)
 
 
@@ -428,3 +436,195 @@ async def employee_check_out_half_day(request: Request):
 async def employee_logout(request: Request):
     await db.employee_attendance_sessions.delete_one({"token_hash": request.state.employee_session["token_hash"]})
     return {"ok": True}
+
+
+
+# Reminder devices have a separate, read-only credential. They cannot sign attendance,
+# read the employee dashboard, payroll, or any other admin/employee data.
+async def _schedule_config(company_id):
+    doc = await db.attendance_shift_configs.find_one({"_id": company_id}, {"_id": 0})
+    return doc.get("config") if doc else None
+
+
+async def _duty(assignment, day, config):
+    override = await db.attendance_shift_overrides.find_one({
+        "_id": key("shift", assignment["id"], day.isoformat()), "company_id": assignment["client_id"]
+    })
+    if not active_on(assignment, day.isoformat()):
+        return "Off"
+    return sr.duty_for(assignment, day, config, override)
+
+
+async def _employee_schedule(assignment, now=None):
+    now = now or datetime.now(sr.IST)
+    config = await _schedule_config(assignment["client_id"])
+    yesterday = now.date() - timedelta(days=1)
+    previous = await _duty(assignment, yesterday, config)
+    day = sr.selected_day(now, sr.shift_window(yesterday, previous, config))
+    duty = previous if day == yesterday else await _duty(assignment, day, config)
+    window = sr.shift_window(day, duty, config)
+    return {"attendance_date": day.isoformat(), "duty": duty,
+            "start": window[0].strftime("%H:%M") if window else None,
+            "end": window[1].strftime("%H:%M") if window else None,
+            "ends_next_day": bool(window and window[1].date() != day),
+            "self_select": bool(config and config.get("allow_self_select") and duty == "Rotational"),
+            "configured": bool(config)}
+
+
+async def _scheduled_status(assignment, day):
+    sheet = await db.attendance.find_one({"company_id": assignment["client_id"], "attendance_date": day}, {"_id": 0})
+    row = _employee_row(sheet, assignment["id"]) if sheet else None
+    return row.get("status", "Unmarked") if row else "Unmarked"
+
+
+async def _require_company(company_id):
+    if not await db.clients.find_one({"id": company_id, "archived": {"$ne": True}}, {"_id": 0, "id": 1}):
+        raise HTTPException(404, "Company not found")
+
+
+@admin_router.get("/schedule/config")
+async def get_shift_config(company_id: str):
+    await _require_company(company_id)
+    config = await _schedule_config(company_id)
+    return {"configured": bool(config), "config": config or sr.defaults()}
+
+
+@admin_router.put("/schedule/config")
+async def save_shift_config(company_id: str, payload: sr.CompanySchedule):
+    await _require_company(company_id)
+    config = payload.model_dump(mode="json")
+    await db.attendance_shift_configs.update_one({"_id": company_id}, {"$set": {"config": config}}, upsert=True)
+    return {"configured": True, "config": config}
+
+
+@admin_router.get("/schedule/roster")
+async def shift_roster(company_id: str, attendance_date: date):
+    await _require_company(company_id)
+    day = attendance_date.isoformat()
+    config = await _schedule_config(company_id)
+    people = await roster(company_id, day)
+    sheet = await db.attendance.find_one({"company_id": company_id, "attendance_date": day}, {"_id": 0})
+    statuses = {r["assignment_id"]: r.get("status", "Unmarked") for r in (sheet or {}).get("rows", [])}
+    overrides = await db.attendance_shift_overrides.find({"company_id": company_id, "attendance_date": day}).to_list(2000)
+    duties = {r["assignment_id"]: r for r in overrides}
+    return [{"assignment_id": p["id"], "full_name": p["full_name"], "employee_id": p.get("employee_id"),
+             "default_shift": p.get("shift") or "General",
+             "duty": sr.duty_for(p, attendance_date, config, duties.get(p["id"])),
+             "status": statuses.get(p["id"], "Unmarked"),
+             "access_enabled": bool(p.get("attendance_access_enabled"))} for p in people]
+
+
+@admin_router.put("/schedule/bulk")
+async def assign_shift_bulk(company_id: str, payload: sr.BulkDuty):
+    await _require_company(company_id)
+    if not await _schedule_config(company_id):
+        raise HTTPException(409, "Save company shift timings first.")
+    ids = list(set(payload.assignment_ids))
+    people = await db.assignments.find({"client_id": company_id, "id": {"$in": ids}}).to_list(200)
+    if len(people) != len(ids):
+        raise HTTPException(422, "All employees must belong to this company")
+    count = 0
+    day = payload.start_date
+    while day <= payload.end_date:
+        day_str = day.isoformat()
+        for person in people:
+            if not active_on(person, day_str):
+                continue
+            record_id = key("shift", person["id"], day_str)
+            if payload.duty == "Default":
+                await db.attendance_shift_overrides.delete_one({"_id": record_id})
+            else:
+                await db.attendance_shift_overrides.update_one({"_id": record_id}, {"$set": {
+                    "company_id": company_id, "assignment_id": person["id"], "attendance_date": day_str,
+                    "duty": payload.duty, "source": "admin",
+                }}, upsert=True)
+            count += 1
+        day += timedelta(days=1)
+    return {"updated": count}
+
+
+class ManualReminder(EmployeeModel):
+    assignment_ids: list[str] = Field(min_length=1, max_length=200)
+
+
+@admin_router.put("/schedule/remind")
+async def queue_reminder(company_id: str, payload: ManualReminder):
+    await _require_company(company_id)
+    ids = list(set(payload.assignment_ids))
+    people = await db.assignments.find({"client_id": company_id, "id": {"$in": ids}}).to_list(200)
+    if len(people) != len(ids):
+        raise HTTPException(422, "All employees must belong to this company")
+    count = 0
+    for person in people:
+        schedule = await _employee_schedule(person)
+        day = schedule["attendance_date"]
+        if not person.get("attendance_access_enabled") or schedule["duty"] not in sr.DEFAULT_TIMES:
+            continue
+        if await _scheduled_status(person, day) != "Unmarked":
+            continue
+        await db.attendance_manual_reminders.update_one({"_id": person["id"]}, {"$set": {
+            "attendance_date": day, "event_id": secrets.token_urlsafe(12),
+            "expires_at": datetime.now(timezone.utc) + timedelta(hours=2),
+        }}, upsert=True)
+        count += 1
+    return {"queued": count}
+
+
+@router.post("/select-shift", dependencies=[Depends(require_employee)])
+async def employee_select_shift(payload: sr.SelfShift, request: Request):
+    person = request.state.employee
+    schedule = await _employee_schedule(person)
+    day = payload.attendance_date.isoformat()
+    if not schedule["self_select"] or day != schedule["attendance_date"]:
+        raise HTTPException(409, "Your manager controls this shift.")
+    if await _scheduled_status(person, day) != "Unmarked":
+        raise HTTPException(409, "Attendance is already recorded.")
+    record_id = key("shift", person["id"], day)
+    from pymongo.errors import DuplicateKeyError
+    # Never overwrite a concurrent administrator assignment.
+    try:
+        await db.attendance_shift_overrides.insert_one({"_id": record_id, "company_id": person["client_id"],
+          "assignment_id": person["id"], "attendance_date": day, "duty": payload.shift, "source": "employee"})
+    except DuplicateKeyError:
+        raise HTTPException(409, "Shift already assigned. Refresh attendance.")
+    return await _dashboard(person)
+
+
+@router.post("/reminder-device", dependencies=[Depends(require_employee)])
+async def register_reminder_device(request: Request):
+    person = request.state.employee
+    token = secrets.token_urlsafe(32)
+    await db.attendance_reminder_devices.update_one({"_id": person["id"]}, {"$set": {
+        "token_hash": _token_hash(token), "assignment_id": person["id"],
+        "access_version": person.get("attendance_access_version", 0),
+        "expires_at": datetime.now(timezone.utc) + timedelta(days=90),
+    }}, upsert=True)
+    return {"token": token}
+
+
+@router.get("/reminders")
+async def employee_reminders(request: Request):
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(401, "Reminder device not registered")
+    now = datetime.now(timezone.utc)
+    device = await db.attendance_reminder_devices.find_one({"token_hash": _token_hash(token), "expires_at": {"$gt": now}})
+    if not device:
+        raise HTTPException(401, "Reminder registration expired")
+    person = await db.assignments.find_one({"id": device["assignment_id"]}, {"_id": 0})
+    if not person or not person.get("attendance_access_enabled") or person.get("attendance_access_version", 0) != device["access_version"] or not active_on(person, today()) or not await _active_company(person):
+        raise HTTPException(401, "Reminder registration no longer active")
+    schedule = await _employee_schedule(person, now.astimezone(sr.IST))
+    day, duty = schedule["attendance_date"], schedule["duty"]
+    status = await _scheduled_status(person, day)
+    event = None
+    manual_event = None
+    if status == "Unmarked" and duty in sr.DEFAULT_TIMES:
+        config = await _schedule_config(person["client_id"])
+        stage = sr.reminder_stage(now.astimezone(sr.IST), sr.shift_window(date.fromisoformat(day), duty, config), config)
+        manual = await db.attendance_manual_reminders.find_one({"_id": person["id"], "attendance_date": day, "expires_at": {"$gt": now}})
+        if manual:
+            manual_event = {"id": "manual:" + manual["event_id"], "message": "Your manager requests your attendance. Please update it."}
+        if stage:
+            event = {"id": f"{day}:{duty}:{stage}", "message": "Your shift has started. Please mark attendance." if stage == "first" else "Your shift is ending soon. Please mark attendance."}
+    return {"schedule": schedule, "pending": status == "Unmarked", "event": event, "manual": manual_event}

@@ -1,17 +1,9 @@
-# BWS Attendance — Android
-Native Android employee attendance application. No location permission, no salary information and no owner/admin login. No webview.
+# BWS Attendance 2.0
+Native Android employee attendance with employee ID and six-digit PIN. Present, Absent, or Half-day; automatic row approval. No GPS or payroll data.
 
-- Employee ID and a six-digit PIN managed by the existing Company Workforce admin.
-- Present, Absent or Half-day, one final submission per India calendar day. Request correction from the admin.
-- Server-side row-specific automatic approval; the entire company sheet only auto-approves when every row has a direct approved entry. Legacy browser punches still require manager approval. Admin can reopen a completed sheet to correct records.
-- Notifications are local, at a user-selected India time (default 20:00). Shift changes can be handled by changing the time. Android may delay alarms. A reminder is suppressed if this phone has seen a completed record for today, but a status entered from another phone or by the admin will only be known after refresh. Reminders require Android notification permission. No background credential storage or server polling.
-- Uses HTTPS, Android network certificate validation, in-memory session tokens and existing server authentication. No offline submissions, GPS or payroll data.
+Company Workforce / Employee portal access on the website includes company shift timings, working days, holidays, bulk assignments (up to seven days), off/leave and daily rotational self-selection. Night shifts use the start date until the shift ends. For companies without enabled shift timings, attendance still works as before, but shift reminders are not enabled.
+
+The app registers a separate random read-only reminder credential, stored in app-private preferences. It cannot authenticate attendance submissions or access employee/admin dashboards. It expires after 90 days, is replaced on sign-in, and stops working when access/PIN changes. Sign-out clears it locally. The app asks for notification permission after login. Android JobScheduler performs best-effort network sync nominally every 15 minutes (not an exact guarantee). Notifications stop when the server reports attendance recorded; Android may delay or suppress sync when offline, force-stopped, or battery restricted. Manual reminders queue for the next sync (expire in two hours). This does not use Firebase/FCM. The server never auto-marks an employee absent. One active reminder device per employee.
 
 ## Build
-Install Android SDK Platform 35 and Build Tools 35.0.0, Java 17+, zip, and set ANDROID_HOME. Run:
-```sh
-bash android-attendance/build-apk.sh
-```
-The verified APK is at `android-attendance/build/BWS_Attendance.apk`. The GitHub Actions workflow builds the pilot APK and publishes an artifact. Pilot builds use a locally generated signing key, so a new CI build may not update a previously installed build. For long-term distribution, use one securely backed up company-owned signing key outside Git, supplied via BWS_KEYSTORE, BWS_KEY_ALIAS, BWS_STORE_PASSWORD and BWS_KEY_PASSWORD. Never commit signing credentials. Android 6 or later supported; notification permission needed on Android 13+.
-
-Complete real-device testing with a dedicated test employee before distribution. The API endpoint /api/employee-attendance/mark-status must be deployed on the website. The APK does not fabricate success if the API is unavailable.
+Android SDK Platform 35 + Build Tools 35.0.0, Java 17+, zip; run `bash android-attendance/build-apk.sh`. Output is a signed and verified `android-attendance/build/BWS_Attendance.apk`. CI builds use a pilot signing key unless supplied with BWS_KEYSTORE, BWS_KEY_ALIAS, BWS_STORE_PASSWORD and BWS_KEY_PASSWORD. Each ephemeral CI pilot key can differ, requiring previous APK uninstall before installing the updated APK. Production should use a securely backed up company-owned key, never commit private keys. Test on an Android phone before company-wide distribution.
