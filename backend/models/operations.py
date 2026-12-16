@@ -55,6 +55,7 @@ class AttendanceSnapshot(AttendanceRow):
     check_out_at: datetime | None = None
     employee_approved_at: datetime | None = None
     attendance_auto_approved_at: datetime | None = None
+    attendance_manager_approved_at: datetime | None = None
     attendance_source: Literal["Owner", "Employee self-service"] | None = None
 
 
@@ -65,6 +66,7 @@ class AttendanceRecord(OperationalModel):
     attendance_date: str
     revision: int
     rows: list[AttendanceSnapshot] = Field(min_length=1, max_length=2000)
+    audit_history: list[dict] = Field(default_factory=list)
     notes: str = ""
     status: Literal["Draft", "Approved"]
     approved_by: str | None = None
@@ -165,3 +167,44 @@ class AuditRecord(BaseModel):
     path: str
     action: str
     subject: str = ""
+
+
+
+class AttendancePeriod(OperationalModel):
+    id: Identifier
+    company_id: Identifier
+    month: str = Field(pattern=MONTH_PATTERN)
+    locked: bool
+    history: list[dict] = Field(default_factory=list)
+    writer: None = None
+
+
+class AttendanceReviewRequest(OperationalModel):
+    id: Identifier
+    assignment_id: Identifier
+    employee_id: str | None = None
+    full_name: str
+    company_id: Identifier
+    company_name: str = ""
+    attendance_date: date
+    month: str = Field(pattern=MONTH_PATTERN)
+    kind: Literal["Correction", "Leave"]
+    requested_status: Literal["Present", "Absent", "Half-day"] | None = None
+    reason: str = Field(min_length=5, max_length=300)
+    state: Literal["Pending", "Approved", "Rejected"]
+    created_at: datetime
+    reviewed_at: datetime | None = None
+    reviewed_by: str | None = None
+    review_reason: str | None = None
+    approved_status: AttendanceStatus | None = None
+
+
+class AttendanceNotice(OperationalModel):
+    id: Identifier
+    assignment_id: Identifier
+    company_id: Identifier
+    full_name: str
+    attendance_date: date
+    created_at: datetime
+    type: Literal["Reminder offered to device"]
+    message: str

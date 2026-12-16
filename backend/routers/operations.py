@@ -9,6 +9,7 @@ from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
 from lib.auth import require_admin, require_owner
+from lib.attendance_management import period_guard, audit_event, period_id
 from lib.daily_attendance import daily_attendance_report_data, attendance_row_payroll_ready
 from lib.db import db
 from lib.ledger import amount, money, received, salary_paid, today
@@ -38,11 +39,19 @@ async def company(company_id, active=True):
     return doc
 
 
-async def write_record(collection, record_id, values, revision):
+async def write_record(collection, record_id, values, revision, *, actor="Owner", action="Save", reason="", request_id=None, guarded=False):
+    if collection == "attendance" and not guarded:
+        async with period_guard(db, values["company_id"], values["attendance_date"][:7]):
+            return await write_record(collection, record_id, values, revision, actor=actor, action=action,
+                                      reason=reason, request_id=request_id, guarded=True)
+
     coll = db[collection]
     existing = await coll.find_one({"id": record_id})
     if (existing and existing.get("revision") != revision) or (not existing and revision is not None):
         raise HTTPException(409, CONFLICT)
+    if collection == "attendance":
+        values = {**values, "audit_history": [*(existing or {}).get("audit_history", []),
+                    audit_event(existing, values, actor, action, reason, request_id)]}
     now = datetime.now(timezone.utc).isoformat()
     doc = {**values, "id": record_id, "revision": (revision or 0) + 1,
            "created_at": existing["created_at"] if existing else now, "updated_at": now}
@@ -110,7 +119,8 @@ async def attendance_draft(company_id: str, attendance_date: date):
     c = await company(company_id, active=False)
     day = attendance_date.isoformat()
     saved = await db.attendance.find_one({"id": key("attendance", company_id, day)}, {"_id": 0})
-    return {"company_name": c["name"], "employees": await roster(company_id, day), "sheet": saved, "review_warnings": attendance_review_issues(saved.get("rows", [])) if saved else []}
+    period = await db.attendance_periods.find_one({"_id": period_id(company_id, day[:7])})
+    return {"month_locked": bool((period or {}).get("locked")), "company_name": c["name"], "employees": await roster(company_id, day), "sheet": saved, "review_warnings": attendance_review_issues(saved.get("rows", [])) if saved else []}
 
 
 @router.get("/attendance-daily-report")
@@ -150,7 +160,7 @@ async def download_attendance_daily_report(format: str, company_id: str, report_
 
 
 @router.put("/attendance", response_model=AttendanceRecord)
-async def save_attendance(payload: AttendanceInput):
+async def save_attendance(payload: AttendanceInput, request: Request):
     c = await company(payload.company_id)
     day = payload.attendance_date.isoformat()
     sheet_id = key("attendance", payload.company_id, day)
@@ -173,13 +183,15 @@ async def save_attendance(payload: AttendanceInput):
         if saved.get("employee_approved_at"):
             record["employee_approved_at"] = saved["employee_approved_at"]
         # Owner edits to payroll-relevant fields need an explicit approval again.
-        if (saved.get("attendance_auto_approved_at") and saved.get("status") == record["status"]
+        if (saved.get("status") == record["status"]
                 and (saved.get("shift") or "General") == record["shift"]
                 and amount(saved.get("overtime_hours")) == amount(record.get("overtime_hours"))):
-            record["attendance_auto_approved_at"] = saved["attendance_auto_approved_at"]
+            for field in ("attendance_auto_approved_at", "attendance_manager_approved_at"):
+                if saved.get(field):
+                    record[field] = saved[field]
         rows.append(record)
     return await write_record("attendance", sheet_id, {"company_id": payload.company_id, "company_name": c["name"],
-        "attendance_date": day, "rows": rows, "notes": payload.notes, "status": "Draft", "approved_by": None, "approved_at": None}, payload.revision)
+        "attendance_date": day, "rows": rows, "notes": payload.notes, "status": "Draft", "approved_by": None, "approved_at": None}, payload.revision, actor=request.state.admin["name"], action="Save register")
 
 
 @router.post("/attendance/{sheet_id}/{action}", response_model=AttendanceRecord)
@@ -206,10 +218,11 @@ async def attendance_action(sheet_id: str, action: str, payload: VersionInput, r
         # Reopening a fully approved sheet deliberately returns every row to review.
         for row in values["rows"]:
             row.pop("attendance_auto_approved_at", None)
+            row.pop("attendance_manager_approved_at", None)
     values.update(status="Approved" if action == "approve" else "Draft",
                   approved_by=request.state.admin["name"] if action == "approve" else None,
                   approved_at=datetime.now(timezone.utc).isoformat() if action == "approve" else None)
-    return await write_record("attendance", sheet_id, values, payload.revision)
+    return await write_record("attendance", sheet_id, values, payload.revision, actor=request.state.admin["name"], action=action.capitalize())
 
 
 async def attendance_totals(company_id, month):
@@ -609,3 +622,4 @@ async def overview():
             "missing_documents": await db.documents.count_documents({"status": "Missing"}),
             "expiring_documents": sum(bool(d.get("expiry_date")) and d["expiry_date"] <= cutoff for d in expiring),
             "reminders": sorted(reminders, key=lambda r: r["date"]), "requirements": reqs}
+

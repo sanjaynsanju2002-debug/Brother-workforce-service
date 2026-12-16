@@ -59,6 +59,13 @@ public class StartupSmoke extends Instrumentation {
                     require(contains(root,"Example Company"),"Company name missing");
                     require(contains(root,"Morning Shift"),"Shift picker missing");
                     require(contains(root,"Present")&&contains(root,"Absent")&&contains(root,"Half-day"),"Status controls missing");
+                    require(contains(root,"Monthly attendance calendar")&&contains(root,"Request leave")&&contains(root,"Request attendance correction")&&contains(root,"Notification history"),"New attendance controls missing");
+                    Method calendar=screen.getClass().getDeclaredMethod("renderCalendar",JSONObject.class);calendar.setAccessible(true);
+                    calendar.invoke(screen,new JSONObject("{\"month\":\"2026-12\",\"locked\":true,\"days\":[{\"attendance_date\":\"2026-12-01\",\"status\":\"Present\",\"shift\":\"Morning\",\"payroll_ready\":true}]}"));
+                    require(contains(screen.getWindow().getDecorView(),"Month locked by owner")&&contains(screen.getWindow().getDecorView(),"1\nP"),"Calendar failed to render");
+                    Method history=screen.getClass().getDeclaredMethod("renderHistory",JSONObject.class,boolean.class);history.setAccessible(true);
+                    history.invoke(screen,new JSONObject("{\"requests\":[{\"attendance_date\":\"2026-12-01\",\"kind\":\"Leave\",\"state\":\"Approved\",\"approved_status\":\"Paid leave\",\"reason\":\"Example reason\"}]}"),false);
+                    require(contains(screen.getWindow().getDecorView(),"Approved: Paid leave"),"Approved request history missing");
                 }catch(Throwable t){failure[0]=t;}
             });
             if(failure[0]!=null)throw new AssertionError("UI regression",failure[0]);

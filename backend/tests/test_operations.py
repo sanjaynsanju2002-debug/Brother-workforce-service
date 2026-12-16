@@ -110,7 +110,7 @@ class Collection(BusinessCollection):
 @pytest.fixture
 def store(monkeypatch):
     db = BaseDatabase()
-    for name in set(backups.COLLECTIONS) | {"admin_sessions", "admin_users", "admin_login_attempts", "employee_attendance_sessions", "employee_login_attempts", "attendance_report_deliveries", "attendance_shift_configs", "attendance_shift_overrides", "attendance_reminder_devices", "attendance_manual_reminders"}:
+    for name in set(backups.COLLECTIONS) | {"admin_sessions", "admin_users", "admin_login_attempts", "employee_attendance_sessions", "employee_login_attempts", "attendance_report_deliveries", "attendance_shift_configs", "attendance_shift_overrides", "attendance_reminder_devices", "attendance_manual_reminders", "attendance_periods", "attendance_requests", "attendance_notification_history"}:
         initial = copy.deepcopy(getattr(db, name).records) if hasattr(db, name) else []
         setattr(db, name, Collection()); getattr(db, name).records = initial
     db.jobs.records = []; db.company_requests.records = []
@@ -851,3 +851,80 @@ async def test_employee_shift_picker_for_fixed_staff_and_manager_lock(store):
         assert marked.status_code == 200, marked.text
         assert marked.json()["today"]["shift"] == "Afternoon"
         assert (await c.post(api+"/select-shift",headers=headers,json={"attendance_date":day,"shift":"Night"})).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_attendance_management_requests_calendar_and_month_lock(store):
+    """Synthetic data only: scoped employee requests, manager review and owner lock."""
+    async with session() as c:
+        await login(c)
+        co = await company(c, "Attendance Upgrade QA")
+        other = await company(c, "Separate QA Company")
+        prev = date.fromisoformat(today()).replace(day=1) - timedelta(days=1)
+        worker = await person(c, co["id"], "Calendar QA", employee_id="QA-CAL", start_date=prev.isoformat())
+        second = await person(c, other["id"], "Other QA", employee_id="QA-OTHER", start_date=prev.isoformat())
+        ops = "/api/admin/operations"
+        management = ops + "/attendance/access/management"
+        emp = "/api/employee-attendance"
+        for p in (worker, second):
+            assert (await c.put(f"{ops}/attendance/access/{p['id']}", json={"pin":"654321"})).status_code == 200
+        async def credentials(employee_id):
+            r = await c.post(emp+"/login", json={"employee_id": employee_id, "pin":"654321"})
+            assert r.status_code == 200, r.text
+            return {"Authorization": "Bearer " + r.json()["token"]}
+        headers = await credentials("QA-CAL")
+        others = await credentials("QA-OTHER")
+        daily = await c.get(management+"/daily", params={"report_date":prev.isoformat(),"company_id":co["id"]})
+        assert daily.status_code == 200, daily.text
+        assert daily.json()["companies"][0]["counts"]["missing"] == 1
+        lock = {"company_id":co["id"],"month":prev.isoformat()[:7],"locked":True,"reason":"Monthly records reviewed"}
+        # On the first day a night shift from the preceding month may still be active.
+        if date.fromisoformat(today()).day > 1:
+            assert (await c.post(management+"/period", json=lock)).status_code == 409
+        req = {"kind":"Correction","attendance_date":prev.isoformat(),"status":"Half-day","reason":"Correct the recorded shift"}
+        r = await c.post(emp+"/requests", json=req, headers=headers)
+        assert r.status_code == 200, r.text
+        rid = r.json()["id"]
+        assert (await c.post(emp+"/requests", json=req, headers=headers)).status_code == 409
+        assert (await c.get(emp+"/requests",headers=others)).json()["requests"] == []
+        decision = {"decision":"Approved","reason":"Verified at client site"}
+        r = await c.post(f"{management}/requests/{rid}/review",json=decision)
+        assert r.status_code == 200, r.text
+        assert r.json()["approved_status"] == "Half-day"
+        calendar = await c.get(emp+"/calendar",params={"month":prev.isoformat()[:7]},headers=headers)
+        assert calendar.status_code == 200, calendar.text
+        assert calendar.json()["days"][-1]["status"] == "Half-day"
+        assert calendar.json()["days"][-1]["payroll_ready"]
+        assert (await c.get(emp+"/calendar",params={"month":prev.isoformat()[:7]},headers=others)).json()["days"][-1]["status"] == "Unmarked"
+        audit = await c.get(management+"/audit",params={"company_id":co["id"],"month":prev.isoformat()[:7]})
+        assert audit.json()["events"][0]["request_id"] == rid
+        assert audit.json()["events"][0]["changes"][0]["fields"]["status"]["after"] == "Half-day"
+        if date.fromisoformat(today()).day > 1:
+            r = await c.post(management+"/period", json=lock)
+            assert r.status_code == 200, r.text
+            assert r.json()["locked"]
+            sheet = await c.get(ops+"/attendance",params={"company_id":co["id"],"attendance_date":prev.isoformat()})
+            revision=sheet.json()["sheet"]["revision"]
+            body={"company_id":co["id"],"attendance_date":prev.isoformat(),"revision":revision,"rows":[{"assignment_id":worker["id"],"status":"Absent"}]}
+            assert (await c.put(ops+"/attendance",json=body)).status_code == 409
+            assert (await c.post(management+"/period",json={**lock,"locked":False,"reason":"Verified correction required"})).status_code == 200
+            assert (await c.put(ops+"/attendance",json=body)).status_code == 200
+        tomorrow=(date.fromisoformat(today())+timedelta(days=1)).isoformat()
+        leave=await c.post(emp+"/requests",headers=headers,json={"kind":"Leave","attendance_date":tomorrow,"reason":"Personal appointment"})
+        assert leave.status_code == 200, leave.text
+        leaveid=leave.json()["id"]
+        assert (await c.post(f"{management}/requests/{leaveid}/review",json=decision)).status_code == 422
+        approved=await c.post(f"{management}/requests/{leaveid}/review",json={**decision,"leave_status":"Paid leave"})
+        assert approved.status_code == 200, approved.text
+        future=await c.get(emp+"/calendar",params={"month":tomorrow[:7]},headers=headers)
+        row=next(r for r in future.json()["days"] if r["attendance_date"]==tomorrow)
+        assert row["status"] == "Paid leave" and not row["payroll_ready"]
+        notifications=await c.get(emp+"/notifications",headers=headers)
+        assert len(notifications.json()["notifications"]) == 2
+        assert (await c.get(emp+"/notifications",headers=others)).json()["notifications"] == []
+        async with session() as unauth:
+            assert (await unauth.get(management+"/daily",params={"report_date":today()})).status_code == 401
+            assert (await unauth.get(emp+"/requests")).status_code == 401
+        for fmt,magic in (("xlsx",b"PK"),("pdf",b"%PDF")):
+            report=await c.get(ops+"/attendance-register/download/"+fmt,params={"company_id":co["id"],"month":prev.isoformat()[:7]})
+            assert report.status_code == 200 and report.content.startswith(magic)

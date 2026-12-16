@@ -16,7 +16,8 @@ WORKED_STATUSES = {"Present", "Half-day"}
 def attendance_row_payroll_ready(sheet: dict, row: dict) -> bool:
     """A manager-approved sheet or an individual automatically approved APK entry."""
     return sheet.get("status") == "Approved" or bool(
-        row.get("attendance_auto_approved_at") and row.get("status") in {"Present", "Absent", "Half-day"}
+        (row.get("attendance_auto_approved_at") and row.get("status") in {"Present", "Absent", "Half-day"})
+        or (row.get("attendance_manager_approved_at") and row.get("status") != "Unmarked" and sheet.get("attendance_date", "9999") <= datetime.now(INDIA).date().isoformat())
     )
 
 
@@ -165,3 +166,4 @@ async def daily_attendance_report_data(company_id: str, report_date: date | str)
         "email_delivery": delivery or {"status": "scheduled"},
         "email_schedule": "8:00 AM IST on the following morning",
     }
+

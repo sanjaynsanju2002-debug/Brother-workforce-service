@@ -42,14 +42,15 @@ export default function MonthlyAttendance({ onPendingChange, initialCompanyId = 
     return () => { window.removeEventListener("beforeunload", preventLoss); pendingListener.current?.({ dirty: false, busy: false }); };
   }, []);
   return <section className="space-y-5" data-testid="attendance-panel">
-    <Heading title="Attendance workspace" text="Review several days in one sheet. Android status submissions are automatically approved individually; other draft entries still need review before payroll." />
+    <Heading title="Attendance workspace" text="Catch up on several days in one sheet. Select dates, enter leave, then prepare the remaining unmarked staff as present. Save drafts before approving for payroll." />
     <div className={`${box} grid gap-4 sm:grid-cols-2`}>
       <Field label="Company"><select aria-label="Attendance company" className={selectClass} disabled={working || guided} value={company} onChange={event => switchValue(setCompany, event.target.value)}><option value="">Select company</option>{companies.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
       <Field label="Month"><DateInput type="month" aria-label="Attendance month" value={month} disabled={working || guided} required onValueChange={value => value ? switchValue(setMonth, value) : false} /></Field>
     </div>
     <QueryStatus pending={companies.isPending || (!!company && query.isPending)} error={companies.error || query.error} retry={() => { if (workingRef.current) return; void companies.refetch(); if (company && (!dirty.current || window.confirm("Discard unsaved attendance edits and reload?"))) { updateDirty(false); void query.refetch(); } }} />
     {!company && <div className={`${box} flex items-center gap-4 text-slate-600`}><CalendarDays className="size-8 text-orange-600" /><p>Select a company to open its monthly attendance sheet.</p></div>}
-    {query.data && !query.isFetching && <MonthEditor key={`${company}:${month}:${query.dataUpdatedAt}`} company={company} dates={dates} initial={query.data} guided={guided} onBusy={updateBusy} onDirty={updateDirty} reload={() => { updateDirty(false); void query.refetch(); }} />}
+    {query.data && Object.values(query.data).some(d => d.month_locked) && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">This attendance month is locked. Only the owner can unlock it from Attendance management.</div>}
+    {query.data && !query.isFetching && <fieldset disabled={Object.values(query.data).some(d => d.month_locked)} className="min-w-0"><MonthEditor key={`${company}:${month}:${query.dataUpdatedAt}`} company={company} dates={dates} initial={query.data} guided={guided} onBusy={updateBusy} onDirty={updateDirty} reload={() => { updateDirty(false); void query.refetch(); }} /></fieldset>}
     {query.isFetching && query.data && <p role="status">Refreshing attendance…</p>}
   </section>;
 }

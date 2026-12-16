@@ -34,12 +34,13 @@ from routers.service_info import ServiceInfo
 from models.cash_planning import CashScenario, CashEvent
 from models.self_service import EmployeeRequest
 from models.workflows import WorkTask, MonthReview, Quote
-from models.operations import AttendanceRecord, RequirementRecord, RecruitmentRecord, DocumentRecord, AuditRecord
+from lib.attendance_management import period_guard, period_id
+from models.operations import AttendancePeriod, AttendanceReviewRequest, AttendanceNotice, AttendanceRecord, RequirementRecord, RecruitmentRecord, DocumentRecord, AuditRecord
 
 router = APIRouter(prefix="/admin/backups", dependencies=[Depends(require_owner)])
 BASE_COLLECTIONS = ("clients", "invoice_companies", "workers", "jobs", "assignments", "company_requests", "shortlists", "invoices", "payroll", "expenses", "resume_files", "client_logos", "settings")
-COLLECTIONS = (*BASE_COLLECTIONS, "cash_scenarios", "cash_events", "employee_requests", "work_tasks", "month_reviews", "quotations", "attendance", "staffing_requirements", "recruitment", "documents", "audit_events", "capital_contributions", "balance_sheets", "accounting_vouchers", "bank_accounts", "bank_statement_rows", "bank_entries", "bank_links", "bank_periods")
-MODELS = {"cash_scenarios": CashScenario, "cash_events": CashEvent, "employee_requests": EmployeeRequest, "work_tasks": WorkTask, "month_reviews": MonthReview, "quotations": Quote, "bank_accounts": BankAccount, "bank_statement_rows": StatementRow, "bank_entries": BankEntry, "bank_links": BankLink, "bank_periods": BankPeriod, "balance_sheets": BalanceSheetRecord, "accounting_vouchers": PostedVoucher, "capital_contributions": CapitalRecord, "attendance": AttendanceRecord, "staffing_requirements": RequirementRecord, "recruitment": RecruitmentRecord, "documents": DocumentRecord, "audit_events": AuditRecord,"clients": Client, "invoice_companies": InvoiceCompany, "workers": Worker, "jobs": Job,
+COLLECTIONS = (*BASE_COLLECTIONS, "cash_scenarios", "cash_events", "employee_requests", "work_tasks", "month_reviews", "quotations", "attendance", "staffing_requirements", "recruitment", "documents", "audit_events", "capital_contributions", "balance_sheets", "accounting_vouchers", "bank_accounts", "bank_statement_rows", "bank_entries", "bank_links", "bank_periods", "attendance_requests", "attendance_notification_history", "attendance_periods")
+MODELS = {"attendance_periods": AttendancePeriod, "attendance_requests": AttendanceReviewRequest, "attendance_notification_history": AttendanceNotice, "cash_scenarios": CashScenario, "cash_events": CashEvent, "employee_requests": EmployeeRequest, "work_tasks": WorkTask, "month_reviews": MonthReview, "quotations": Quote, "bank_accounts": BankAccount, "bank_statement_rows": StatementRow, "bank_entries": BankEntry, "bank_links": BankLink, "bank_periods": BankPeriod, "balance_sheets": BalanceSheetRecord, "accounting_vouchers": PostedVoucher, "capital_contributions": CapitalRecord, "attendance": AttendanceRecord, "staffing_requirements": RequirementRecord, "recruitment": RecruitmentRecord, "documents": DocumentRecord, "audit_events": AuditRecord,"clients": Client, "invoice_companies": InvoiceCompany, "workers": Worker, "jobs": Job,
           "assignments": Assignment, "company_requests": CompanyRequest, "shortlists": Shortlist,
           "invoices": Invoice, "payroll": Payroll, "expenses": Expense}
 MAX_BYTES = 64 * 1024 * 1024
@@ -85,6 +86,10 @@ def read_archive(raw):
                     if type(row.get("amount_paise")) is not int or not 0 < row["amount_paise"] <= 999999999999:
                         raise ValueError("Invalid expense amount")
                     row["amount"] = expense_money(row["amount_paise"])
+                if name == "attendance_periods":
+                    row["writer"] = None
+                    if row.get("id") != period_id(row.get("company_id"), row.get("month")):
+                        raise ValueError("Invalid attendance period ID")
                 if name in MODELS:
                     MODELS[name].model_validate({k: v for k, v in row.items() if (name != "documents" or k != "file_data") and (name != "payroll" or k != "input_hash")})
                 if name in {"resume_files", "client_logos"} and (not isinstance(row.get("data"), bytes) or len(row["data"]) > 2 * 1024 * 1024):
@@ -139,6 +144,8 @@ async def download_backup():
         data[name] = await db[name].find(query, {"_id": 0}).to_list(MAX_ROWS + 1)
         if len(data[name]) > MAX_ROWS:
             raise HTTPException(413, "This backup is too large. Ask your website maintainer for a database export.")
+    for period in data["attendance_periods"]:
+        period["writer"] = None
     # Session tokens, login credentials and temporary upload authorisations are excluded.
     for worker in data["workers"]:
         for key in ("upload_token_hash", "upload_expires_at"):
@@ -209,15 +216,27 @@ async def restore_backup(file: UploadFile = File(...), sha256: str = Form(...)):
     for name, rows in data.items():
         for row in rows:
             if await existing_record(name, row):
+                if name == "attendance_periods":
+                    async with period_guard(db, row["company_id"], row["month"], allow_locked=True) as current:
+                        if not current.get("locked") and not current.get("history") and row.get("locked"):
+                            await db.attendance_periods.update_one({"_id": current["_id"], "writer": current["writer"]},
+                                {"$set": {"locked": True, "history": row["history"]}})
+                            added += 1
+                            continue
                 skipped += 1
                 continue
             record = {**row}
             # Ensure the same retry cannot insert twice before indexes build.
             record["_id"] = next(iter(identity(name, row).values()))
             try:
-                await db[name].insert_one(record)
+                if name == "attendance":
+                    async with period_guard(db, row["company_id"], row["attendance_date"][:7]):
+                        await db[name].insert_one(record)
+                else:
+                    await db[name].insert_one(record)
                 added += 1
             except DuplicateKeyError:
                 skipped += 1
     await reconcile_workforce(db)
     return {"ok": True, "added": added, "skipped": skipped}
+

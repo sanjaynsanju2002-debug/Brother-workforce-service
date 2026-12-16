@@ -3,6 +3,8 @@ package in.brothersworkforcesolutions.attendance;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DatePickerDialog;
+import java.util.Calendar;
 import android.app.TimePickerDialog;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -229,8 +231,8 @@ public class MainActivity extends Activity {
         }else if("completed".equals(state)){
             TextView confirmed=text(status,25,NAVY,true);confirmed.setPadding(dp(14),dp(14),dp(14),dp(14));
             confirmed.setBackground(bg(Color.rgb(220,252,231),12,0));add(today,confirmed,20);
-            add(today,text(item.optBoolean("payroll_ready")?"Attendance approved automatically.":"Attendance already recorded; contact your manager.",15,MUTED,false),9);
-            add(today,text("For corrections, contact your manager.",13,MUTED,false),6);
+            add(today,text(item.optBoolean("payroll_ready")?"Attendance approved.":"Attendance already recorded; contact your manager.",15,MUTED,false),9);
+            add(today,text("Use Request attendance correction below if needed.",13,MUTED,false),6);
         }else if("Off".equals(duty)||"Leave".equals(duty)){
             add(today,text("No attendance required for this scheduled day.",15,MUTED,false),15);
         }else if("Rotational".equals(duty)){
@@ -268,6 +270,13 @@ public class MainActivity extends Activity {
             add(reminders,text("Your company has not set shift reminders yet. Ask your manager.",13,MUTED,false),8);
         }else add(reminders,text("Your manager sets shift reminders. They stop when attendance is recorded. Android may delay background sync; keep notifications enabled and internet connected.",13,MUTED,false),8);
         add(page,reminders,12);
+        LinearLayout tools=group(16,WHITE,16);add(tools,text("Attendance & leave",19,NAVY,true),0);
+        Button calendar=button("Monthly attendance calendar",false);calendar.setOnClickListener(v->openCalendar(dashboard.optString("server_date").substring(0,7)));add(tools,calendar,10);
+        Button correction=button("Request attendance correction",false);correction.setOnClickListener(v->requestForm("Correction"));add(tools,correction,8);
+        Button leave=button("Request leave",false);leave.setOnClickListener(v->requestForm("Leave"));add(tools,leave,8);
+        Button requests=button("My requests",false);requests.setOnClickListener(v->openHistory(false));add(tools,requests,8);
+        Button notifications=button("Notification history",false);notifications.setOnClickListener(v->openHistory(true));add(tools,notifications,8);
+        add(page,tools,12);
         LinearLayout history=group(16,WHITE,16);
         add(history,text("Recent attendance",19,NAVY,true),0);
         JSONArray recent=dashboard.optJSONArray("recent");
@@ -280,6 +289,116 @@ public class MainActivity extends Activity {
         add(page,history,12);
         Button reload=button("Refresh attendance",false);reload.setOnClickListener(v->refresh());add(page,reload,12);
         Button signOut=button("Sign out",false);signOut.setOnClickListener(v->signOut());add(page,signOut,8);
+    }
+    private interface DataScreen { void render(JSONObject data); }
+    private void loadFeature(String path, DataScreen next) {
+        if(busy||token==null)return;
+        busy=true;String access=token;
+        Toast.makeText(this,"Loading…",Toast.LENGTH_SHORT).show();
+        network.execute(()->{try{
+            JSONObject data=call("GET",path,null,access);
+            runOnUiThread(()->{if(!access.equals(token)||isFinishing()||isDestroyed())return;busy=false;next.render(data);});
+        }catch(Exception e){runOnUiThread(()->featureFailure(access,e));}});
+    }
+    private void featureFailure(String access, Exception e) {
+        if(!access.equals(token)||isFinishing()||isDestroyed())return;busy=false;
+        if(e instanceof ApiFailure&&((ApiFailure)e).status==401){showLogin("Session expired. Sign in again.");return;}
+        new AlertDialog.Builder(this).setTitle("Unable to complete request").setMessage(error(e)).setPositiveButton("OK",null).show();
+    }
+    private void featureHeader(String title) {
+        resetPage();dashboardHeader(dashboard.optJSONObject("employee"));
+        Button back=button("Back to attendance",false);back.setOnClickListener(v->{if(!busy)renderDashboard();});add(page,back,10);
+        add(page,text(title,23,NAVY,true),16);
+    }
+    private String moveMonth(String month,int offset) {
+        try {
+            SimpleDateFormat f=new SimpleDateFormat("yyyy-MM",Locale.US);f.setLenient(false);
+            Calendar c=Calendar.getInstance();c.setTime(f.parse(month));c.add(Calendar.MONTH,offset);
+            return f.format(c.getTime());
+        }catch(Exception e){return month;}
+    }
+    private void openCalendar(String month) {loadFeature("/calendar?month="+month,this::renderCalendar);}
+    private void renderCalendar(JSONObject data) {
+        String month=data.optString("month");featureHeader("Monthly attendance calendar");
+        LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.HORIZONTAL);
+        Button prev=button("‹",false),next=button("›",false);
+        prev.setContentDescription("Previous month");next.setContentDescription("Next month");
+        prev.setOnClickListener(v->openCalendar(moveMonth(month,-1)));next.setOnClickListener(v->openCalendar(moveMonth(month,1)));
+        TextView title=text(month,20,NAVY,true);title.setGravity(Gravity.CENTER);
+        controls.addView(prev,new LinearLayout.LayoutParams(dp(54),dp(54)));controls.addView(title,new LinearLayout.LayoutParams(0,dp(54),1));controls.addView(next,new LinearLayout.LayoutParams(dp(54),dp(54)));add(page,controls,10);
+        if(data.optBoolean("locked"))add(page,text("Month locked by owner",14,MUTED,true),8);
+        add(page,text("Tap a date to see attendance and shift. P = Present · A = Absent · H = Half-day · L = Leave · O = Off · — = Other / unmarked",13,MUTED,false),8);
+        LinearLayout grid=group(8,WHITE,10);
+        LinearLayout labels=new LinearLayout(this);
+        for(String label:new String[]{"Mon","Tue","Wed","Thu","Fri","Sat","Sun"}){TextView t=text(label,11,MUTED,true);t.setGravity(Gravity.CENTER);labels.addView(t,new LinearLayout.LayoutParams(0,dp(28),1));}
+        add(grid,labels,0);JSONArray days=data.optJSONArray("days");int offset=0;
+        try{Calendar c=Calendar.getInstance();c.setTime(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(month+"-01"));offset=(c.get(Calendar.DAY_OF_WEEK)+5)%7;}catch(Exception ignored){}
+        int count=days==null?0:days.length();
+        for(int line=0;line<(offset+count+6)/7;line++){
+            LinearLayout week=new LinearLayout(this);
+            for(int col=0;col<7;col++){
+                int i=line*7+col-offset;JSONObject entry=i>=0&&i<count?days.optJSONObject(i):null;
+                TextView cell=text("",13,NAVY,true);cell.setGravity(Gravity.CENTER);cell.setPadding(dp(2),dp(4),dp(2),dp(4));
+                if(entry!=null){
+                    String status=entry.optString("status"),day=entry.optString("attendance_date");
+                    String code=status.equals("Present")?"P":status.equals("Absent")?"A":status.equals("Half-day")?"H":status.contains("leave")||status.equals("Leave")?"L":status.equals("Scheduled off")||status.equals("Weekly off")||status.equals("Holiday")?"O":"—";
+                    cell.setText((i+1)+"\n"+code);cell.setContentDescription(day+": "+status);
+                    cell.setBackground(bg(code.equals("P")?Color.rgb(220,252,231):code.equals("A")?Color.rgb(254,226,226):BG,7,0));
+                    cell.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(formattedDate(day)).setMessage(status+" · "+entry.optString("shift")+"\n"+(entry.optBoolean("payroll_ready")?"Approved":"Not approved / not recorded")).setPositiveButton("OK",null).show());
+                }
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(1),dp(2),dp(1),dp(2));week.addView(cell,lp);
+            }add(grid,week,0);
+        }
+        add(page,grid,10);
+    }
+    private void requestForm(String kind) {
+        if(busy||token==null)return;
+        LinearLayout form=group(16,WHITE,0);
+        String defaultDay=dashboard.optString("server_date");
+        final String[] chosen={defaultDay};
+        Button date=button("Date: "+defaultDay,false);add(form,date,0);
+        date.setOnClickListener(v->{Calendar c=Calendar.getInstance();try{c.setTime(new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(chosen[0]));}catch(Exception ignored){}
+            new DatePickerDialog(this,(picker,y,m,d)->{chosen[0]=String.format(Locale.US,"%04d-%02d-%02d",y,m+1,d);date.setText("Date: "+chosen[0]);},c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show();});
+        Spinner choices=new Spinner(this);choices.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,statuses));
+        if(kind.equals("Correction")){add(form,text("Correct attendance to",14,NAVY,true),10);add(form,choices,4);}
+        else add(form,text("Your manager will decide whether leave is paid or unpaid. Submit one date at a time.",14,MUTED,false),10);
+        EditText reason=new EditText(this);reason.setHint("Reason (at least 5 characters)");reason.setTextColor(NAVY);reason.setHintTextColor(MUTED);reason.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);reason.setFilters(new InputFilter[]{new InputFilter.LengthFilter(300)});reason.setMinLines(2);add(form,reason,10);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(kind.equals("Leave")?"Request leave":"Request attendance correction").setView(form).setNegativeButton("Cancel",null).setPositiveButton("Submit",null).create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+            String why=reason.getText().toString().trim();if(why.length()<5){reason.setError("Enter at least 5 characters");return;}
+            if(busy)return;dialog.dismiss();sendRequest(kind,chosen[0],kind.equals("Correction")?String.valueOf(choices.getSelectedItem()):null,why);
+        }));dialog.show();
+    }
+    private void sendRequest(String kind,String day,String status,String reason){
+        if(busy||token==null)return;busy=true;String access=token;
+        network.execute(()->{try{
+            JSONObject body=new JSONObject().put("kind",kind).put("attendance_date",day).put("reason",reason);
+            if(status!=null)body.put("status",status);
+            call("POST","/requests",body,access);
+            runOnUiThread(()->{if(!access.equals(token)||isFinishing()||isDestroyed())return;busy=false;Toast.makeText(this,"Request submitted for review",Toast.LENGTH_LONG).show();openHistory(false);});
+        }catch(Exception e){runOnUiThread(()->featureFailure(access,e));}});
+    }
+    private void openHistory(boolean notifications){loadFeature(notifications?"/notifications":"/requests",data->renderHistory(data,notifications));}
+    private void renderHistory(JSONObject data,boolean notifications) {
+        featureHeader(notifications?"Notification history":"My requests");
+        if(notifications)add(page,text("Reminder offers may be delayed or hidden by Android. Request decisions appear here after review.",13,MUTED,false),8);
+        JSONArray rows=data.optJSONArray(notifications?"notifications":"requests");
+        if(rows==null||rows.length()==0)add(page,text("No history yet.",15,MUTED,false),12);
+        else for(int i=0;i<rows.length();i++){
+            JSONObject item=rows.optJSONObject(i);if(item==null)continue;
+            LinearLayout card=group(14,WHITE,12);
+            add(card,text(formattedDate(item.optString("attendance_date")),13,MUTED,false),0);
+            add(card,text(notifications?item.optString("type"):item.optString("kind")+" · "+item.optString("state"),17,NAVY,true),6);
+            if(notifications)add(card,text(item.optString("message"),15,NAVY,false),5);
+            else {
+                if(!item.isNull("requested_status"))add(card,text("Requested: "+item.optString("requested_status"),14,NAVY,false),5);
+                add(card,text(item.optString("reason"),14,MUTED,false),5);
+                if(!item.isNull("approved_status"))add(card,text("Approved: "+item.optString("approved_status"),15,NAVY,true),5);
+                if(!item.isNull("review_reason"))add(card,text("Manager: "+item.optString("review_reason"),14,MUTED,false),5);
+            }
+            add(page,card,10);
+        }
+        Button reload=button("Refresh history",false);reload.setOnClickListener(v->openHistory(notifications));add(page,reload,12);
     }
     private void requestReminders(){
         if(Build.VERSION.SDK_INT>=33&&ReminderReceiver.prefs(this).getBoolean("enabled",true)
