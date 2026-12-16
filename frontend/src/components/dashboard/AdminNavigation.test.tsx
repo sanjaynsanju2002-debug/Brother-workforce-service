@@ -14,7 +14,8 @@ it("opens one menu group at a time without changing the page, then navigates to 
     const [tab, setTab] = useState("attendance");
     return <><AdminNavigation role="owner" activeTab={tab} onNavigate={(next) => { navigate(next); setTab(next); }} />
       <AdminSection activeTab={tab} value="attendance"><input aria-label="Unsaved draft" defaultValue="Keep these edits" /></AdminSection>
-      <AdminSection activeTab={tab} value="invoices">Invoice editor</AdminSection></>;
+      <AdminSection activeTab={tab} value="invoices">Invoice editor</AdminSection>
+      <AdminSection activeTab={tab} value="attendance-access">Employee PIN access</AdminSection></>;
   }
   const control = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
   const click = (id: string) => act(() => control(id).click());
@@ -28,6 +29,8 @@ it("opens one menu group at a time without changing the page, then navigates to 
     click("admin-group-workforce-toggle");
     expect(control("admin-sidebar-toggle").getAttribute("aria-expanded")).toBe("true");
     expect(visible("admin-tab-attendance")).toBe(true);
+    expect(visible("admin-tab-attendance-access")).toBe(true);
+    expect(control("admin-tab-attendance").nextElementSibling).toBe(control("admin-tab-attendance-access"));
     click("admin-group-finance-toggle");
     expect(visible("admin-tab-attendance")).toBe(false);
     expect(visible("admin-tab-invoices")).toBe(false);
@@ -45,6 +48,11 @@ it("opens one menu group at a time without changing the page, then navigates to 
     click("admin-group-finance-toggle");
     expect(visible("admin-tab-invoices")).toBe(false);
     expect(host.querySelector("#admin-panel-invoices")?.textContent).toBe("Invoice editor");
+    click("admin-group-workforce-toggle");
+    click("admin-tab-attendance-access");
+    expect(control("admin-tab-attendance-access").getAttribute("aria-current")).toBe("page");
+    expect(host.querySelector("#admin-panel-attendance-access")?.textContent).toBe("Employee PIN access");
+    expect(host.querySelector("#admin-panel-invoices")).toBeNull();
   } finally { act(() => root.unmount()); host.remove(); }
 });
 
@@ -55,6 +63,7 @@ it("keeps role restrictions when opening groups", () => {
     act(() => root.render(<AdminNavigation role="attendance" activeTab="attendance" onNavigate={() => {}} />));
     expect(host.querySelector('[data-testid="admin-group-finance-toggle"]')).toBeNull();
     expect(host.querySelector('[data-testid="admin-tab-workforce"]')).toBeNull();
+    expect(host.querySelector('[data-testid="admin-tab-attendance-access"]')).toBeNull();
     expect(host.querySelector('[data-testid="admin-tab-activity"]')).toBeNull();
     act(() => host.querySelector<HTMLButtonElement>('[data-testid="admin-group-workforce-toggle"]')!.click());
     expect(host.querySelector('[data-testid="admin-tab-attendance"]')?.closest('[aria-hidden="true"]')).toBeNull();
@@ -62,6 +71,7 @@ it("keeps role restrictions when opening groups", () => {
 
     act(() => root.render(<AdminNavigation role="finance" activeTab="invoices" onNavigate={() => {}} />));
     act(() => host.querySelector<HTMLButtonElement>('[data-testid="admin-group-finance-toggle"]')!.click());
+    expect(host.querySelector('[data-testid="admin-tab-attendance-access"]')).toBeNull();
     const invoiceTab = host.querySelector('[data-testid="admin-tab-invoices"]');
     expect(invoiceTab?.closest("details")?.open).toBe(true);
     expect(invoiceTab?.getAttribute("aria-current")).toBe("page");
