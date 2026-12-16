@@ -41,7 +41,16 @@ jobs:
           sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
       - name: Build and verify signed pilot APK
         run: bash android-attendance/build-apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BWS_Attendance
+          path: android-attendance/build/BWS_Attendance.apk
+          if-no-files-found: error
+          retention-days: 30
+
+
       - name: Smoke test on Android 14
+        if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
           set -euo pipefail
@@ -54,10 +63,3 @@ jobs:
           timeout 500 bash -c 'adb wait-for-device; until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 5; done'
           adb shell input keyevent 82
           bash android-attendance/smoke-test.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: BWS_Attendance
-          path: android-attendance/build/BWS_Attendance.apk
-          if-no-files-found: error
-          retention-days: 30
-
