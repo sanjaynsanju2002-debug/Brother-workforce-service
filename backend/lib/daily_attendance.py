@@ -13,6 +13,13 @@ SHIFT_ORDER = {"General": 0, "Morning": 1, "Afternoon": 2, "Night": 3}
 WORKED_STATUSES = {"Present", "Half-day"}
 
 
+def attendance_row_payroll_ready(sheet: dict, row: dict) -> bool:
+    """A manager-approved sheet or an individual automatically approved APK entry."""
+    return sheet.get("status") == "Approved" or bool(
+        row.get("attendance_auto_approved_at") and row.get("status") in {"Present", "Absent", "Half-day"}
+    )
+
+
 def _active_on(row: dict, day: str) -> bool:
     if row.get("company_archived") or (row.get("start_date") and row["start_date"] > day):
         return False
@@ -100,7 +107,7 @@ async def daily_attendance_report_data(company_id: str, report_date: date | str)
         if shift not in shifts:
             shift = "General"
         hours = _worked_hours(source.get("check_in_at"), source.get("check_out_at"))
-        payroll_ready = bool(sheet and sheet.get("status") == "Approved")
+        payroll_ready = bool(sheet and attendance_row_payroll_ready(sheet, source))
         state = _record_state(source, status)
         worked = status in WORKED_STATUSES
         if status != "Unmarked":

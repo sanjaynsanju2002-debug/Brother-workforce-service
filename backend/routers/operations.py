@@ -9,7 +9,7 @@ from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
 from lib.auth import require_admin, require_owner
-from lib.daily_attendance import daily_attendance_report_data
+from lib.daily_attendance import daily_attendance_report_data, attendance_row_payroll_ready
 from lib.db import db
 from lib.ledger import amount, money, received, salary_paid, today
 from lib.invoices import InvoiceProfile
@@ -71,11 +71,6 @@ async def roster(company_id, day):
     if len(records) > 2000:
         raise HTTPException(422, "Attendance supports up to 2000 employees per company")
     return [{**r, "shift": r.get("shift") or "General"} for r in records if active_on(r, day)]
-
-
-def attendance_row_payroll_ready(sheet: dict, row: dict) -> bool:
-    """Only a manager-approved sheet may feed payroll. Employee punches are submissions."""
-    return sheet.get("status") == "Approved"
 
 
 def attendance_review_issues(rows):
@@ -177,6 +172,11 @@ async def save_attendance(payload: AttendanceInput):
                 record[field] = saved[field]
         if saved.get("employee_approved_at"):
             record["employee_approved_at"] = saved["employee_approved_at"]
+        # Owner edits to payroll-relevant fields need an explicit approval again.
+        if (saved.get("attendance_auto_approved_at") and saved.get("status") == record["status"]
+                and (saved.get("shift") or "General") == record["shift"]
+                and amount(saved.get("overtime_hours")) == amount(record.get("overtime_hours"))):
+            record["attendance_auto_approved_at"] = saved["attendance_auto_approved_at"]
         rows.append(record)
     return await write_record("attendance", sheet_id, {"company_id": payload.company_id, "company_name": c["name"],
         "attendance_date": day, "rows": rows, "notes": payload.notes, "status": "Draft", "approved_by": None, "approved_at": None}, payload.revision)
@@ -202,6 +202,10 @@ async def attendance_action(sheet_id: str, action: str, payload: VersionInput, r
     elif doc["status"] != "Approved":
         raise HTTPException(422, "This sheet is already a draft")
     values = {k: v for k, v in clean(doc).items() if k not in {"id", "revision", "created_at", "updated_at"}}
+    if action == "reopen":
+        # Reopening a fully approved sheet deliberately returns every row to review.
+        for row in values["rows"]:
+            row.pop("attendance_auto_approved_at", None)
     values.update(status="Approved" if action == "approve" else "Draft",
                   approved_by=request.state.admin["name"] if action == "approve" else None,
                   approved_at=datetime.now(timezone.utc).isoformat() if action == "approve" else None)

@@ -723,3 +723,49 @@ async def test_monthly_attendance_import_separates_sundays_leave_and_holidays(st
         manual = await c.post("/api/admin/payroll", json=body)
         assert manual.status_code == 200, manual.text
         assert manual.json()["totals"]["gross_wages"] == "8000.00"
+
+
+@pytest.mark.asyncio
+async def test_android_status_is_approved_individually_and_retry_safe(store):
+    async with session() as c:
+        await login(c)
+        co = await company(c)
+        route = "/api/admin/operations"
+        employee_route = "/api/employee-attendance"
+        creds = {}
+        for employee_id in ("APK-P", "APK-A", "APK-H"):
+            worker = await person(c, co["id"], employee_id, employee_id=employee_id)
+            assert (await c.put(f"{route}/attendance/access/{worker['id']}", json={"pin": "654321"})).status_code == 200
+            signed = await c.post(f"{employee_route}/login", json={"employee_id": employee_id, "pin": "654321"})
+            assert signed.status_code == 200
+            creds[employee_id] = {"Authorization": f"Bearer {signed.json()['token']}"}
+        day = today()
+        url = f"{employee_route}/mark-status"
+        params = {"company_id": co["id"], "month": day[:7]}
+        payload = {"attendance_date": day, "status": "Present"}
+        assert (await c.post(url, json=payload)).status_code == 401
+        assert (await c.post(url, json={**payload, "status": "Leave"}, headers=creds["APK-P"])).status_code == 422
+        assert (await c.post(url, json={**payload, "attendance_date": (date.fromisoformat(day) - timedelta(days=1)).isoformat()}, headers=creds["APK-P"])).status_code == 409
+        marked = await c.post(url, json=payload, headers=creds["APK-P"])
+        assert marked.status_code == 200, marked.text
+        assert marked.json()["today"]["payroll_ready"] is True
+        assert marked.json()["today"]["status"] == "Present"
+        assert marked.json()["today"]["check_in_at"] is None
+        assert "salary" not in marked.json()["employee"]
+        first = (await c.get(f"{route}/attendance-summary", params=params)).json()
+        assert {line["full_name"]: line["worked_days"] for line in first["lines"]} == {"APK-P": "1.00"}
+        revision = first["sheets"][0]["revision"]
+        assert (await c.post(url, json=payload, headers=creds["APK-P"])).status_code == 200
+        assert (await c.get(f"{route}/attendance-summary", params=params)).json()["sheets"][0]["revision"] == revision
+        assert (await c.post(url, json={**payload, "status": "Absent"}, headers=creds["APK-P"])).status_code == 409
+        for employee_id, status in (("APK-A", "Absent"), ("APK-H", "Half-day")):
+            saved = await c.post(url, json={**payload, "status": status}, headers=creds[employee_id])
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["today"]["payroll_ready"] is True
+        draft = (await c.get(f"{route}/attendance", params={"company_id": co["id"], "attendance_date": day})).json()["sheet"]
+        assert draft["status"] == "Approved"
+        assert {row["employee_id"]: row["status"] for row in draft["rows"]} == {"APK-P": "Present", "APK-A": "Absent", "APK-H": "Half-day"}
+        summary = (await c.get(f"{route}/attendance-summary", params=params)).json()
+        assert {item["full_name"]: item["worked_days"] for item in summary["lines"]} == {"APK-P": "1.00", "APK-A": "0.00", "APK-H": "0.50"}
+        assert (await c.post(f"{route}/attendance/{draft['id']}/reopen", json={"revision": draft["revision"]})).status_code == 200
+        assert (await c.get(f"{route}/attendance-summary", params=params)).json()["lines"] == []

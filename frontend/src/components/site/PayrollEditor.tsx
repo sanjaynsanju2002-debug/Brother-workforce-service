@@ -137,10 +137,10 @@ export default function PayrollEditor({ draft, month, deleting, confirmSave = fa
     mutationFn: () => apiGet<AttendanceSummary>(`${OPS}/attendance-summary?company_id=${draft.company.id}&month=${month}`),
     onSuccess: (summary) => {
       qc.setQueryData(["ops", "attendance-coverage", draft.company.id, month], summary);
-      if (!summary.approved_days) { setProblem(summary.draft_days ? `${summary.draft_days} saved attendance days are still drafts. In Attendance Tracker, select those dates and click Approve selected days, or use Save & approve for payroll when saving changes. Then import again.` : "No approved attendance exists for this company and month. Check the company and month, then save and approve attendance in Attendance Tracker."); return; }
+      if (!summary.approved_days) { setProblem(summary.draft_days ? `${summary.draft_days} saved attendance days are still drafts without any approved entries. In Attendance Tracker, select those dates and click Approve selected days, or use Save & approve for payroll when saving changes. Then import again.` : "No approved attendance exists for this company and month. Check the company and month, then save and approve attendance in Attendance Tracker."); return; }
       const unknown = summary.lines.filter((line) => !rows.some((r) => r.assignment_id === line.assignment_id));
       if (unknown.length) { setProblem("Payroll-ready attendance includes an employee no longer in this payroll draft. Reload payroll and review Company Workforce before importing."); return; }
-      if (!window.confirm(`Import ${summary.approved_days} payroll-ready attendance dates for this month? ${summary.draft_days ? `${summary.draft_days} saved draft dates are excluded until approved. ` : ""}Worked days, leave and overtime will replace the current values. Review the covered dates and rates before saving.`)) return;
+      if (!window.confirm(`Import ${summary.approved_days} payroll-ready attendance dates for this month? ${summary.draft_days ? `${summary.draft_days} dates still have draft entries; only approved employee rows are imported. ` : ""}Worked days, leave and overtime will replace the current values. Review the covered dates and rates before saving.`)) return;
       const byId = new Map(summary.lines.map((line) => [line.assignment_id, line]));
       setRows((items) => items.map((r) => {
         return importPayrollAttendance(r, byId.get(r.assignment_id), monthDays, sundays.length);

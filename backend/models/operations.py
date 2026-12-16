@@ -54,6 +54,7 @@ class AttendanceSnapshot(AttendanceRow):
     check_in_at: datetime | None = None
     check_out_at: datetime | None = None
     employee_approved_at: datetime | None = None
+    attendance_auto_approved_at: datetime | None = None
     attendance_source: Literal["Owner", "Employee self-service"] | None = None
 
 
