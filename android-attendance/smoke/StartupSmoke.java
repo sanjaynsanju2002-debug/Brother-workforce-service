@@ -1,0 +1,72 @@
+package in.brothersworkforcesolutions.attendance.smoke;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.app.job.JobScheduler;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import java.lang.reflect.Method;
+import org.json.JSONObject;
+
+public class StartupSmoke extends Instrumentation {
+    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    private static boolean contains(View view,String expected){
+        if(view instanceof TextView && ((TextView)view).getText().toString().contains(expected))return true;
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)if(contains(group.getChildAt(i),expected))return true;
+        }
+        return false;
+    }
+    private static void require(boolean condition,String message){if(!condition)throw new AssertionError(message);}
+    @Override public void onStart(){
+        Bundle result=new Bundle();
+        Activity activity=null;
+        try {
+            Context c=getTargetContext();
+            Intent launch=c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+            require(launch!=null,"Missing launcher activity");
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity=startActivitySync(launch);
+            final Activity screen=activity;
+            waitForIdleSync();
+            final Throwable[] failure=new Throwable[1];
+            runOnMainSync(()->{
+                try{
+                    require(contains(screen.getWindow().getDecorView(),"Employee sign in"),"Login screen not rendered");
+                    require(contains(screen.getWindow().getDecorView(),"Six-digit PIN"),"PIN entry missing");
+                    // Exercise the Android 14 network-bound scheduler without real employee data.
+                    SharedPreferences prefs=c.getSharedPreferences("attendance_reminders",Context.MODE_PRIVATE);
+                    prefs.edit().putBoolean("enabled",true).putString("device_token","offline-smoke-test").commit();
+                    Class<?> receiver=screen.getClassLoader().loadClass(c.getPackageName()+".ReminderReceiver");
+                    Method schedule=receiver.getDeclaredMethod("schedule",Context.class);schedule.setAccessible(true);
+                    Method clear=receiver.getDeclaredMethod("clear",Context.class);clear.setAccessible(true);
+                    try{
+                        require(Boolean.TRUE.equals(schedule.invoke(null,screen)),"Reminder scheduling failed");
+                        JobScheduler scheduler=(JobScheduler)c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+                        require(scheduler.getAllPendingJobs().stream().anyMatch(job->job.getId()==7131),"Reminder job missing");
+                    }finally{clear.invoke(null,screen);}
+                    JSONObject dashboard=new JSONObject("{\"employee\":{\"full_name\":\"Smoke Test Employee\",\"company_name\":\"Example Company\",\"employee_id\":\"TEST-001\"},\"today\":{\"attendance_date\":\"2026-12-16\",\"state\":\"unmarked\"},\"schedule\":{\"attendance_date\":\"2026-12-16\",\"duty\":\"Morning\",\"self_select\":true,\"configured\":true},\"recent\":[]}");
+                    Method set=screen.getClass().getDeclaredMethod("setDashboard",JSONObject.class);set.setAccessible(true);set.invoke(screen,dashboard);
+                    Method render=screen.getClass().getDeclaredMethod("renderDashboard");render.setAccessible(true);render.invoke(screen);
+                    View root=screen.getWindow().getDecorView();
+                    require(contains(root,"Smoke Test Employee"),"Employee name missing");
+                    require(contains(root,"Example Company"),"Company name missing");
+                    require(contains(root,"Morning Shift"),"Shift picker missing");
+                    require(contains(root,"Present")&&contains(root,"Absent")&&contains(root,"Half-day"),"Status controls missing");
+                }catch(Throwable t){failure[0]=t;}
+            });
+            if(failure[0]!=null)throw new AssertionError("UI regression",failure[0]);
+            result.putString("stream","\nBWS_SMOKE_PASS\n");
+            finish(Activity.RESULT_OK,result);
+        }catch(Throwable e){
+            result.putString("stream","\nBWS_SMOKE_FAIL: "+android.util.Log.getStackTraceString(e));
+            finish(Activity.RESULT_CANCELED,result);
+        }finally{if(activity!=null)activity.finish();}
+    }
+}

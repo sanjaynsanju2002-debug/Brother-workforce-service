@@ -21,13 +21,14 @@ type EmployeeAccessRow = {
 type AccessApi = Pick<typeof import("@/lib/api"), "apiGet" | "apiPut" | "apiDelete">;
 
 export default function EmployeeAccess({
-  companyId, companyName, api, formatError, showWorkforceLink,
+  companyId, companyName, api, formatError, showWorkforceLink, assignmentId,
 }: {
   companyId: string;
   companyName: string;
   api: AccessApi;
   formatError: (error: unknown) => string;
   showWorkforceLink?: boolean;
+  assignmentId?: string;
 }) {
   const [pins, setPins] = useState<Record<string, string>>({});
   const [pendingId, setPendingId] = useState("");
@@ -62,12 +63,13 @@ export default function EmployeeAccess({
     <p>{formatError(query.error)}</p>
     <Button type="button" variant="outline" className="mt-2" onClick={() => void query.refetch()}>Try again</Button>
   </div>;
-  return <><ShiftReminders key={companyId} companyId={companyId} api={api} formatError={formatError}/><section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+  const employees = assignmentId ? query.data.filter((employee) => employee.assignment_id === assignmentId) : query.data;
+  return <><section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
     <div className="flex flex-wrap items-start justify-between gap-4 border-b p-4 sm:p-5">
-      <div><div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-[#EA580C]" /><h2 className="text-lg font-semibold">Employee portal access</h2></div><p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">Create a private 6-digit PIN for each employee at {companyName}. Employees sign in to the BWS Attendance Android app using their employee ID and this PIN. Resetting or disabling access signs that employee out everywhere.</p></div>
+      <div><div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-[#EA580C]" /><h2 className="text-lg font-semibold">Employee app access</h2></div><p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">Create a private 6-digit PIN for each employee at {companyName}. Employees sign in to the BWS Attendance Android app using their employee ID and this PIN. Resetting or disabling access signs that employee out everywhere.</p></div>
       {showWorkforceLink && <a href="https://brothersworkforcesolutions.in/admin?tab=workforce" className="inline-flex min-h-9 items-center gap-2 rounded-md border border-slate-200 px-3 text-sm font-medium hover:bg-slate-50">Company Workforce<ExternalLink className="h-3.5 w-3.5" /></a>}
     </div>
-    {!query.data.length ? <div className="p-10 text-center"><Users className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-3 font-medium">No active employees</p><p className="mt-1 text-sm text-slate-500">Add employees in Company Workforce first.</p></div> : <div className="divide-y divide-slate-100">{query.data.map((employee) => {
+    {!employees.length ? <div className="p-10 text-center"><Users className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-3 font-medium">{assignmentId ? "Employee is not currently active" : "No active employees"}</p><p className="mt-1 text-sm text-slate-500">Add employees in Company Workforce first.</p></div> : <div className="divide-y divide-slate-100">{employees.map((employee) => {
       const pin = pins[employee.assignment_id] ?? "";
       const busy = enable.isPending || disable.isPending;
       return <article key={employee.assignment_id} className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[minmax(15rem,1fr)_minmax(12rem,18rem)_auto] lg:items-end">
@@ -78,6 +80,6 @@ export default function EmployeeAccess({
       </article>;
     })}</div>}
     <p className="border-t bg-slate-50 p-4 text-xs leading-5 text-slate-500">Give each employee a different PIN and share it privately.</p>
-  </section></>;
+  </section>{!assignmentId && <ShiftReminders key={companyId} companyId={companyId} api={api} formatError={formatError}/>}</>;
 }
 

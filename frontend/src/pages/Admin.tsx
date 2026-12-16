@@ -41,6 +41,7 @@ import Accounting from "@/components/site/Accounting";
 import Payroll from "@/components/site/Payroll";
 import Staffing from "@/components/operations/Staffing";
 import Attendance from "@/components/operations/Attendance";
+import EmployeeAccessManager from "@/components/operations/EmployeeAccessManager";
 import Recruitment from "@/components/operations/Recruitment";
 import SalaryPayments from "@/components/operations/Payments";
 import Documents from "@/components/operations/Documents";
@@ -1160,13 +1161,7 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="profit-loss" className="mt-0"><ProfitLoss canManageCapital={account.data?.role === "owner"} onPendingChange={state => { capitalPending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="payroll" className="mt-0"><Payroll /></AdminSection>
           <AdminSection activeTab={activeTab} value="attendance" className="mt-0">
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-sky-200 bg-sky-50 p-4 sm:p-5">
-              <div>
-                <p className="font-semibold text-[#0F2444]">Website admin attendance</p>
-                <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">Android APK submissions are automatically approved per employee. Review or correct them in the monthly sheet below. Set employee IDs and six-digit PINs in Company Workforce.</p>
-              </div>
-              <a href="https://brothers-workforce-attendance.onrender.com/" target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center justify-center rounded-md bg-[#0F2444] px-4 py-2 text-sm font-semibold text-white hover:bg-[#183A67]">Open attendance dashboard</a>
-            </div>
+            {account.data?.role === "owner" && <EmployeeAccessManager />}
             <Attendance onPendingChange={state => { attendancePending.current = state; }} />
           </AdminSection>
           <AdminSection activeTab={activeTab} value="requirements" className="mt-0"><Staffing /></AdminSection>
