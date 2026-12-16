@@ -23,12 +23,13 @@ it("explains saved drafts and imports the latest approved revision when attendan
   const wait = async (check: () => void) => vi.waitFor(async () => { await act(async () => {}); check(); });
   try {
     act(() => root.render(<QueryClientProvider client={qc}><PayrollEditor draft={draft} month="2026-10" deleting={false} onDirty={() => {}} onBusy={() => {}} onReload={async () => {}} /></QueryClientProvider>));
-    await wait(() => expect(host.textContent).toContain("2 saved drafts awaiting approval"));
+    await wait(() => expect(host.textContent).toContain("2 dates with remaining draft entries"));
     click(); await wait(() => expect(host.textContent).toContain("2 saved attendance days are still drafts"));
     expect(input().value).toBe(""); expect(window.confirm).not.toHaveBeenCalled();
-    summary = { approved_days: 2, draft_days: 0, sheets: [{ id: "day", date: "2026-10-05", revision: 2 }], lines: [{ assignment_id: "worker", full_name: "Test Employee", worked_days: "1.50", monthly_worked_days: "1.50", unpaid_leave_days: "0.50", overtime_hours: "0" }] };
+    summary = { approved_days: 2, draft_days: 1, draft_sheets: [{ id: "day", date: "2026-10-05", revision: 2, unmarked_count: 1, review_required: false, future: false }], sheets: [{ id: "day", date: "2026-10-05", revision: 2 }], lines: [{ assignment_id: "worker", full_name: "Test Employee", worked_days: "1.50", monthly_worked_days: "1.50", unpaid_leave_days: "0.50", overtime_hours: "0" }] };
     click(); await wait(() => expect(input().value).toBe("1.50"));
     await wait(() => expect(preview?.attendance_refs).toEqual({ day: 2 }));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("only approved employee rows are imported"));
     summary = { ...summary, sheets: [{ id: "day", date: "2026-10-05", revision: 4 }], lines: [{ ...summary.lines[0], worked_days: "2.00", monthly_worked_days: "2.00", unpaid_leave_days: "0.00" }] };
     click(); await wait(() => expect(input().value).toBe("2.00"));
     await wait(() => expect(preview?.attendance_refs).toEqual({ day: 4 }));
