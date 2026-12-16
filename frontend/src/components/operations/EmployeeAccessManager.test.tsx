@@ -7,7 +7,7 @@ import EmployeeAccessManager from "./EmployeeAccessManager";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-it("sets and disables an employee PIN without leaving the website Attendance section", async () => {
+it("sets and disables an employee PIN in the dedicated website Attendance Access section", async () => {
   let enabled = false;
   const employee = { assignment_id: "worker-1", full_name: "Test Employee", employee_id: "BWS-TEST", role: "Operator", shift: "Morning" };
   const fetchStub = vi.fn(async (path: string, request?: RequestInit) => {
@@ -29,7 +29,8 @@ it("sets and disables an employee PIN without leaving the website Attendance sec
   try {
     await act(async()=>root.render(<QueryClientProvider client={qc}><EmployeeAccessManager/></QueryClientProvider>));
     expect(host.querySelector("a[target='_blank']")).toBeNull();
-    await act(async()=>button("Manage employee app access").click());
+    expect(host.querySelector('[data-testid="attendance-access-manager"]')).not.toBeNull();
+    expect(host.querySelector("select")).not.toBeNull();
     await wait(()=>expect(host.querySelector("select option[value='company-1']")).not.toBeNull());
     await act(async()=>{
       const select=host.querySelector("select")!;
@@ -49,6 +50,14 @@ it("sets and disables an employee PIN without leaving the website Attendance sec
     await act(async()=>button("Disable").click());
     await wait(()=>expect(button("Enable access")).toBeTruthy());
     expect(fetchStub.mock.calls.some(([path,request])=>path.endsWith("/access/worker-1")&&request?.method==="DELETE")).toBe(true);
+    expect(host.querySelector("a[target='_blank']")).toBeNull();
+    // Workforce row shortcuts open this same page for the chosen employee.
+    await act(async()=>root.render(<QueryClientProvider client={qc}><EmployeeAccessManager key="shortcut" initialCompanyId="company-1" initialAssignmentId="worker-1"/></QueryClientProvider>));
+    await wait(()=>expect(host.querySelector<HTMLInputElement>("#access-pin-worker-1")).not.toBeNull());
+    expect(host.querySelector<HTMLSelectElement>("select")?.value).toBe("company-1");
+    expect(button("Show all employees & shifts")).toBeTruthy();
+    await act(async()=>button("Show all employees & shifts").click());
+    await wait(()=>expect(button("Show all employees & shifts")).toBeUndefined());
     expect(host.querySelector("a[target='_blank']")).toBeNull();
   } finally {
     act(()=>root.unmount()); qc.clear(); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals();

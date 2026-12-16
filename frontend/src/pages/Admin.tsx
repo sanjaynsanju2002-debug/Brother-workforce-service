@@ -228,6 +228,7 @@ function Dashboard({
   const [requestSearch, setRequestSearch] = useState("");
   const [requestView, setRequestView] = useState<EnquiryView>("all");
   const [deployment, setDeployment] = useState<DeploymentDraft>();
+  const [attendanceAccessTarget, setAttendanceAccessTarget] = useState<{ companyId: string; assignmentId?: string }>();
   const [requestPage, setRequestPage] = useState(1);
   useEffect(() => { setWorkerPage(1); }, [filters]);
   const [matchJobId, setMatchJobId] = useState<string | null>(null);
@@ -268,6 +269,7 @@ function Dashboard({
     if (tab === "arna") { if (account.data?.role === "owner") setArnaOpen(true); return; }
     if (tab !== activeTab && !leaveAttendance()) return;
     if (tab !== "workforce") setDeployment(undefined);
+    if (tab !== "attendance-access") setAttendanceAccessTarget(undefined);
     if (action === "new-applications") {
       setFilters({ ...EMPTY_FILTERS, status: "New" });
       setWorkerPage(1);
@@ -1161,8 +1163,10 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="profit-loss" className="mt-0"><ProfitLoss canManageCapital={account.data?.role === "owner"} onPendingChange={state => { capitalPending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="payroll" className="mt-0"><Payroll /></AdminSection>
           <AdminSection activeTab={activeTab} value="attendance" className="mt-0">
-            {account.data?.role === "owner" && <EmployeeAccessManager />}
             <Attendance onPendingChange={state => { attendancePending.current = state; }} />
+          </AdminSection>
+          <AdminSection activeTab={activeTab} value="attendance-access" className="mt-0">
+            {account.data?.role === "owner" && <EmployeeAccessManager initialCompanyId={attendanceAccessTarget?.companyId} initialAssignmentId={attendanceAccessTarget?.assignmentId} />}
           </AdminSection>
           <AdminSection activeTab={activeTab} value="requirements" className="mt-0"><Staffing /></AdminSection>
           <AdminSection activeTab={activeTab} value="recruitment" className="mt-0"><Recruitment prepare={["owner", "operator"].includes(account.data?.role ?? "") ? draft => { setDeployment(draft); navigateSection("workforce"); } : undefined} /></AdminSection>
@@ -1171,7 +1175,7 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="company-profitability" className="mt-0"><CompanyProfitability /></AdminSection>
           <AdminSection activeTab={activeTab} value="activity" className="mt-0">{account.data?.role === "owner" && <ActivityHistory />}</AdminSection>
           <AdminSection activeTab={activeTab} value="workforce" className="mt-6">
-            <WorkforceManager pin={pin} draft={deployment} canManageAttendanceAccess={account.data?.role === "owner"} />
+            <WorkforceManager pin={pin} draft={deployment} onOpenAttendanceAccess={account.data?.role === "owner" ? (companyId, assignmentId) => { setAttendanceAccessTarget({ companyId, assignmentId }); navigateSection("attendance-access"); } : undefined} />
           </AdminSection>
 
           <AdminSection activeTab={activeTab} value="clients" className="mt-6">

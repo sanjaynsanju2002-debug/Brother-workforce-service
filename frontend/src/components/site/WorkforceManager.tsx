@@ -3,19 +3,17 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, KeyRound, Loader2, Plus, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
-import EmployeeAccess from "@/components/operations/EmployeeAccess";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
 import { Label } from "@/components/ui/label";
-import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from "@/lib/api";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { formatIndianDate } from "@/lib/calendarDate";
 import type { Client, Worker } from "@/types";
 import { rupees } from "@/lib/finance";
 import { refreshCompanyQueries } from "@/lib/companyQueries";
-import { operationError } from "@/lib/operations";
 import { assignmentShifts, type ShiftName } from "@/lib/shifts";
 
 type Assignment = {
@@ -49,14 +47,12 @@ function errorMessage(error: unknown): string {
 }
 
 export type DeploymentDraft = Pick<Form, "worker_id" | "client_id" | "full_name" | "mobile" | "role" | "start_date">;
-export default function WorkforceManager({ pin, draft, canManageAttendanceAccess }: { pin: string; draft?: DeploymentDraft; canManageAttendanceAccess?: boolean }) {
+export default function WorkforceManager({ pin, draft, onOpenAttendanceAccess }: { pin: string; draft?: DeploymentDraft; onOpenAttendanceAccess?: (companyId: string, assignmentId?: string) => void }) {
   const qc = useQueryClient();
   const q = "";
   const key = ["admin-assignments", pin];
   const [form, setForm] = useState<Form>(() => ({ ...EMPTY, ...draft }));
   const [companyFilter, setCompanyFilter] = useState("");
-  const [accessOpen, setAccessOpen] = useState(false);
-  const [accessAssignment, setAccessAssignment] = useState<string | null>(null);
   const [newCompany, setNewCompany] = useState("");
   const [companyAddress, setCompanyAddress] = useState("");
   const [companyGstin, setCompanyGstin] = useState("");
@@ -128,7 +124,6 @@ export default function WorkforceManager({ pin, draft, canManageAttendanceAccess
 
   const all = assignments.data ?? [];
   const shown = companyFilter ? all.filter((a) => a.client_id === companyFilter) : all;
-  const selectedCompany = clients.data?.find((company) => company.id === companyFilter);
   const active = all.filter((a) => a.status === "Active").length;
   const companyCount = new Set(all.filter((a) => a.status === "Active").map((a) => a.client_id)).size;
 
@@ -211,17 +206,14 @@ export default function WorkforceManager({ pin, draft, canManageAttendanceAccess
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-semibold text-[#0F2444]">Company workforce</h3>
           <div className="flex flex-wrap items-center gap-2">
-            <select className="h-10 rounded-md border border-slate-300 bg-white px-3 text-sm" value={companyFilter} onChange={(e) => { setCompanyFilter(e.target.value); setAccessAssignment(null); }} aria-label="Filter by company">
+            <select className="h-10 rounded-md border border-slate-300 bg-white px-3 text-sm" value={companyFilter} onChange={(e) => setCompanyFilter(e.target.value)} aria-label="Filter by company">
               <option value="">All companies</option>{(clients.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            {canManageAttendanceAccess && <Button type="button" variant="outline" aria-expanded={accessOpen} aria-controls="workforce-attendance-access" onClick={() => { setAccessAssignment(null); setAccessOpen(!accessOpen); }}>
-              <KeyRound className="h-4 w-4" />Company app access & shifts
+            {onOpenAttendanceAccess && <Button type="button" variant="outline" onClick={() => onOpenAttendanceAccess(companyFilter)}>
+              <KeyRound className="h-4 w-4" />Attendance Access
             </Button>}
           </div>
         </div>
-        {canManageAttendanceAccess && <div id="workforce-attendance-access" hidden={!accessOpen} className="mt-4">
-          {accessOpen && (selectedCompany ? <EmployeeAccess key={selectedCompany.id} companyId={selectedCompany.id} companyName={selectedCompany.name} api={{ apiGet, apiPut, apiDelete }} formatError={operationError} /> : <p className="text-sm text-slate-600">Select a company to set or reset employee attendance PINs.</p>)}
-        </div>}
         {assignments.isLoading && <p className="mt-5 text-sm text-slate-500">Loading workforce…</p>}
         {assignments.isError && <p className="mt-5 text-sm text-red-700">Could not load workforce. Please refresh the page.</p>}
         {!assignments.isLoading && !assignments.isError && shown.length === 0 && <p className="mt-5 text-sm text-slate-500">No assignments recorded yet.</p>}
@@ -245,7 +237,7 @@ export default function WorkforceManager({ pin, draft, canManageAttendanceAccess
               </form>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {canManageAttendanceAccess && a.status === "Active" && <Button type="button" size="sm" variant="outline" aria-expanded={accessAssignment === a.id} aria-controls={`assignment-access-${a.id}`} onClick={() => { setAccessOpen(false); setAccessAssignment(accessAssignment === a.id ? null : a.id); }}><KeyRound className="h-4 w-4" />App access</Button>}
+              {onOpenAttendanceAccess && a.status === "Active" && <Button type="button" size="sm" variant="outline" onClick={() => onOpenAttendanceAccess(a.client_id, a.id)}><KeyRound className="h-4 w-4" />App access</Button>}
               <Button type="button" size="sm" variant="outline" disabled={saveEmployeeId.isPending || remove.isPending || changeStatus.isPending} onClick={() => { setEditingId(a.id); setEmployeeId(a.employee_id || ""); setSalary(a.salary ?? ""); setSalaryBasis(a.salary_basis || "Monthly"); setShift(a.shift || "General"); setEndDate(a.end_date || ""); }} data-testid={`assignment-edit-id-${a.id}`}>Edit details</Button>
               <Button size="sm" variant="outline" disabled={changeStatus.isPending || saveEmployeeId.isPending || remove.isPending} onClick={() => changeStatus.mutate({ id: a.id, status: a.status === "Active" ? "Completed" : "Active" })}>
                 Mark {a.status === "Active" ? "completed" : "active"}
@@ -254,7 +246,6 @@ export default function WorkforceManager({ pin, draft, canManageAttendanceAccess
                 if (window.confirm(`Remove ${a.full_name}'s assignment at ${a.company_name}?`)) remove.mutate(a.id);
               }}><Trash2 className="h-4 w-4" /></Button>
             </div>
-            {canManageAttendanceAccess && a.status === "Active" && accessAssignment === a.id && <div id={`assignment-access-${a.id}`} className="w-full min-w-0 basis-full"><EmployeeAccess key={a.id} assignmentId={a.id} companyId={a.client_id} companyName={a.company_name} api={{ apiGet, apiPut, apiDelete }} formatError={operationError} /></div>}
           </div>)}
         </div>
       </CardContent></Card>
