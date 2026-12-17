@@ -20,14 +20,14 @@ class StaffCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     username: str = Field(min_length=3, max_length=50)
     pin: str = Field(pattern=r"^\d{8,12}$")
-    role: Literal["operator", "viewer", "recruiter", "attendance", "finance"] = "recruiter"
+    role: Literal["operator", "viewer", "recruiter", "attendance", "finance", "client"] = "recruiter"
     company_ids: list[str] = Field(default_factory=list, max_length=200)
 
 
 class StaffUpdate(BaseModel):
     company_ids: list[str] | None = Field(default=None, max_length=200)
     disabled: bool | None = None
-    role: Literal["operator", "viewer", "recruiter", "attendance", "finance"] | None = None
+    role: Literal["operator", "viewer", "recruiter", "attendance", "finance", "client"] | None = None
     pin: str | None = Field(default=None, pattern=r"^\d{8,12}$")
 
 
@@ -55,8 +55,8 @@ async def create_staff(payload: StaffCreate):
         raise HTTPException(422, "Enter the staff member's name")
     if await db.admin_users.find_one({"username": username}):
         raise HTTPException(409, "This account name is already used")
-    if payload.role == "attendance" and not payload.company_ids:
-        raise HTTPException(422, "Assign at least one company to attendance staff")
+    if payload.role in {"attendance", "client"} and not payload.company_ids:
+        raise HTTPException(422, "Assign at least one company to attendance staff or client verifiers")
     await validate_companies(payload.company_ids)
     salt = secrets.token_hex(16)
     user = {"id": str(uuid4()), "name": payload.name.strip(), "username": username, "role": payload.role,
@@ -75,8 +75,8 @@ async def update_staff(user_id: str, payload: StaffUpdate):
     if not before:
         raise HTTPException(404, "Staff account not found")
     changes = payload.model_dump(exclude_none=True, exclude={"pin"})
-    if (payload.role or before["role"]) == "attendance" and not (payload.company_ids if payload.company_ids is not None else before.get("company_ids", [])):
-        raise HTTPException(422, "Assign at least one company to attendance staff")
+    if (payload.role or before["role"]) in {"attendance", "client"} and not (payload.company_ids if payload.company_ids is not None else before.get("company_ids", [])):
+        raise HTTPException(422, "Assign at least one company to attendance staff or client verifiers")
     if payload.company_ids is not None:
         await validate_companies(payload.company_ids)
     if payload.pin:

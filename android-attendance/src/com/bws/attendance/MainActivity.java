@@ -22,6 +22,10 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.Signature;
+import android.net.Uri;
 import android.widget.*;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -276,6 +280,8 @@ public class MainActivity extends Activity {
         Button leave=button("Request leave",false);leave.setOnClickListener(v->requestForm("Leave"));add(tools,leave,8);
         Button requests=button("My requests",false);requests.setOnClickListener(v->openHistory(false));add(tools,requests,8);
         Button notifications=button("Notification history",false);notifications.setOnClickListener(v->openHistory(true));add(tools,notifications,8);
+        Button idCard=button("Digital employee ID",false);idCard.setOnClickListener(v->renderEmployeeId());add(tools,idCard,8);
+        Button update=button("Check for app update",false);update.setOnClickListener(v->loadFeature("/app-release",this::showUpdate));add(tools,update,8);
         add(page,tools,12);
         LinearLayout history=group(16,WHITE,16);
         add(history,text("Recent attendance",19,NAVY,true),0);
@@ -304,6 +310,46 @@ public class MainActivity extends Activity {
         if(!access.equals(token)||isFinishing()||isDestroyed())return;busy=false;
         if(e instanceof ApiFailure&&((ApiFailure)e).status==401){showLogin("Session expired. Sign in again.");return;}
         new AlertDialog.Builder(this).setTitle("Unable to complete request").setMessage(error(e)).setPositiveButton("OK",null).show();
+    }
+    private void renderEmployeeId(){
+        if(dashboard==null)return;
+        featureHeader("Digital employee ID");
+        JSONObject employee=dashboard.optJSONObject("employee");
+        LinearLayout card=group(20,WHITE,18);
+        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.app_icon);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(68),dp(68));lp.gravity=Gravity.CENTER_HORIZONTAL;card.addView(logo,lp);
+        TextView brand=text("Brothers Workforce Solutions",20,NAVY,true);brand.setGravity(Gravity.CENTER);add(card,brand,12);
+        TextView fullName=text(employee.optString("full_name"),24,NAVY,true);fullName.setGravity(Gravity.CENTER);add(card,fullName,18);
+        add(card,text("Employee ID",13,MUTED,true),16);add(card,text(employee.optString("employee_id","Not assigned"),19,NAVY,true),4);
+        add(card,text("Assigned company",13,MUTED,true),14);add(card,text(employee.optString("company_name"),17,NAVY,true),4);
+        add(card,text("Role",13,MUTED,true),14);add(card,text(employee.optString("role","Not set"),17,NAVY,true),4);
+        add(page,card,12);
+    }
+    private String signingFingerprint() throws Exception {
+        Signature[] signatures;
+        if(Build.VERSION.SDK_INT>=28){
+            PackageInfo p=getPackageManager().getPackageInfo(getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
+            signatures=p.signingInfo.getApkContentsSigners();
+        } else signatures=getPackageManager().getPackageInfo(getPackageName(),PackageManager.GET_SIGNATURES).signatures;
+        if(signatures==null||signatures.length!=1)throw new IllegalStateException("Expected one signing certificate");
+        byte[] bytes=MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray());
+        StringBuilder hex=new StringBuilder();for(byte b:bytes)hex.append(String.format(Locale.US,"%02x",b&255));return hex.toString();
+    }
+    private void showUpdate(JSONObject data){
+        try{
+            JSONObject release=data.optJSONObject("release");
+            int installed=getPackageManager().getPackageInfo(getPackageName(),0).versionCode;
+            if(release==null||release.optInt("version_code")<=installed){
+                new AlertDialog.Builder(this).setTitle("App updates").setMessage("No newer trusted release is available.").setPositiveButton("OK",null).show();return;
+            }
+            if(!signingFingerprint().equalsIgnoreCase(release.optString("signer_sha256"))){
+                new AlertDialog.Builder(this).setTitle("Update requires migration").setMessage("Your installed pilot uses a different signing key. Contact BWS for the verified production release.").setPositiveButton("OK",null).show();return;
+            }
+            Uri uri=Uri.parse(release.optString("download_url"));String host=uri.getHost();
+            if(!"https".equals(uri.getScheme())||!("drive.google.com".equals(host)||"brothersworkforcesolutions.in".equals(host)))throw new IllegalStateException("Invalid release host");
+            new AlertDialog.Builder(this).setTitle("BWS Attendance "+release.optString("version_name")).setMessage("A newer release signed with your installed app's certificate is available. Android verifies the APK signature during installation. Download only from the provided link.")
+                .setNegativeButton("Later",null).setPositiveButton("Open download",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception e){Toast.makeText(this,"Unable to open download",Toast.LENGTH_LONG).show();}}).show();
+        }catch(Exception e){new AlertDialog.Builder(this).setTitle("Update unavailable").setMessage("The update could not be verified. Contact BWS.").setPositiveButton("OK",null).show();}
     }
     private void featureHeader(String title) {
         resetPage();dashboardHeader(dashboard.optJSONObject("employee"));
@@ -344,7 +390,7 @@ public class MainActivity extends Activity {
                     String code=status.equals("Present")?"P":status.equals("Absent")?"A":status.equals("Half-day")?"H":status.contains("leave")||status.equals("Leave")?"L":status.equals("Scheduled off")||status.equals("Weekly off")||status.equals("Holiday")?"O":"—";
                     cell.setText((i+1)+"\n"+code);cell.setContentDescription(day+": "+status);
                     cell.setBackground(bg(code.equals("P")?Color.rgb(220,252,231):code.equals("A")?Color.rgb(254,226,226):BG,7,0));
-                    cell.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(formattedDate(day)).setMessage(status+" · "+entry.optString("shift")+"\n"+(entry.optBoolean("payroll_ready")?"Approved":"Not approved / not recorded")).setPositiveButton("OK",null).show());
+                    cell.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(formattedDate(day)).setMessage(status+" · "+entry.optString("shift")+"\nOvertime: "+entry.optString("overtime_hours","0")+" hours\n"+(entry.optBoolean("payroll_ready")?"Approved":"Not approved / not recorded")).setPositiveButton("OK",null).show());
                 }
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(1),dp(2),dp(1),dp(2));week.addView(cell,lp);
             }add(grid,week,0);

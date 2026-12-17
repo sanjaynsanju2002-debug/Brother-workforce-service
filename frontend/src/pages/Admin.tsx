@@ -38,6 +38,7 @@ import ProfitLoss from "@/components/site/ProfitLoss";
 import Banking from "@/components/site/Banking";
 import BalanceSheet from "@/components/site/BalanceSheet";
 import Accounting from "@/components/site/Accounting";
+import WorkforcePhase2, { ClientAttendance } from "@/components/operations/WorkforcePhase2";
 import Payroll from "@/components/site/Payroll";
 import Staffing from "@/components/operations/Staffing";
 import Attendance from "@/components/operations/Attendance";
@@ -241,7 +242,7 @@ function Dashboard({
 
   useEffect(() => {
     if (account.data && !allowedTab(account.data.role, activeTab)) {
-      setActiveTab(account.data.role === "finance" ? "invoices" : account.data.role === "attendance" ? "attendance" : "workers");
+      setActiveTab(account.data.role === "client" ? "client-attendance" : account.data.role === "finance" ? "invoices" : account.data.role === "attendance" ? "attendance" : "workers");
     }
   }, [account.data, activeTab]);
   const attendancePending = useRef({ dirty: false, busy: false });
@@ -252,11 +253,13 @@ function Dashboard({
   const balancePending = useRef({ dirty: false, busy: false });
   const workflowPending = useRef({ dirty: false, busy: false });
   const invoicePending = useRef({ dirty: false, busy: false });
+  const payrollPending = useRef({ dirty: false, busy: false });
+  const [payrollSeed, setPayrollSeed] = useState<{ companyId: string; month: string }>();
   const [invoiceSeed, setInvoiceSeed] = useState<InvoiceDraftSeed>();
   const arnaPending = useRef({ dirty: false, busy: false });
   const leaveAttendance = () => {
-    if (!["attendance", "profit-loss", "accounting", "balance-sheet", "banking", "expenses", "daily-work", "monthly-review", "quotations", "invoices", "cash-planning", "employee-services"].includes(activeTab)) return true;
-    const pending = activeTab === "accounting" ? accountingPending.current : ["daily-work", "monthly-review", "quotations", "cash-planning", "employee-services"].includes(activeTab) ? workflowPending.current : activeTab === "invoices" ? invoicePending.current : activeTab === "banking" ? bankPending.current : activeTab === "expenses" ? expensePending.current : activeTab === "attendance" ? attendancePending.current : activeTab === "balance-sheet" ? balancePending.current : capitalPending.current;
+    if (!["attendance", "profit-loss", "accounting", "balance-sheet", "banking", "expenses", "daily-work", "monthly-review", "quotations", "invoices", "cash-planning", "employee-services", "payroll", "workforce-operations", "client-attendance"].includes(activeTab)) return true;
+    const pending = activeTab === "payroll" ? payrollPending.current : ["workforce-operations", "client-attendance"].includes(activeTab) ? workflowPending.current : activeTab === "accounting" ? accountingPending.current : ["daily-work", "monthly-review", "quotations", "cash-planning", "employee-services"].includes(activeTab) ? workflowPending.current : activeTab === "invoices" ? invoicePending.current : activeTab === "banking" ? bankPending.current : activeTab === "expenses" ? expensePending.current : activeTab === "attendance" ? attendancePending.current : activeTab === "balance-sheet" ? balancePending.current : capitalPending.current;
     if (pending.busy) { toast.info("Wait for the current save to finish before leaving."); return false; }
     return !pending.dirty || window.confirm("Discard unsaved changes before leaving this section?");
   };
@@ -268,6 +271,7 @@ function Dashboard({
   const navigateSection = (tab: string, action?: string) => {
     if (tab === "arna") { if (account.data?.role === "owner") setArnaOpen(true); return; }
     if (tab !== activeTab && !leaveAttendance()) return;
+    if (tab !== "payroll") setPayrollSeed(undefined);
     if (tab !== "workforce") setDeployment(undefined);
     if (tab !== "attendance-access") setAttendanceAccessTarget(undefined);
     if (action === "new-applications") {
@@ -1161,7 +1165,9 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="accounting" className="mt-0">{account.data?.role === "owner" && <Accounting onPendingChange={state => { accountingPending.current = state; }} />}</AdminSection>
           <AdminSection activeTab={activeTab} value="balance-sheet" className="mt-0"><BalanceSheet onPendingChange={state => { balancePending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="profit-loss" className="mt-0"><ProfitLoss canManageCapital={account.data?.role === "owner"} onPendingChange={state => { capitalPending.current = state; }} /></AdminSection>
-          <AdminSection activeTab={activeTab} value="payroll" className="mt-0"><Payroll /></AdminSection>
+          <AdminSection activeTab={activeTab} value="payroll" className="mt-0"><Payroll key={payrollSeed ? payrollSeed.companyId+payrollSeed.month : "regular"} initialCompanyId={payrollSeed?.companyId} initialMonth={payrollSeed?.month} guided={!!payrollSeed} lockedDraft={!!payrollSeed} onPendingChange={state => {payrollPending.current = state;}} /></AdminSection>
+          <AdminSection activeTab={activeTab} value="workforce-operations" className="mt-0">{account.data?.role==="owner" && <WorkforcePhase2 onPendingChange={s=>{workflowPending.current=s;}} onPayroll={(companyId,month)=>{setPayrollSeed({companyId,month});setActiveTab("payroll");}} onInvoice={seed=>{setInvoiceSeed(seed);setActiveTab("invoices");}} onNavigate={navigateSection}/>}</AdminSection>
+          <AdminSection activeTab={activeTab} value="client-attendance" className="mt-0">{account.data?.role==="client" && <ClientAttendance onPendingChange={s=>{workflowPending.current=s;}}/>}</AdminSection>
           <AdminSection activeTab={activeTab} value="attendance" className="mt-0">
             <Attendance canManage={account.data?.role === "owner"} onPendingChange={state => { attendancePending.current = state; }} />
           </AdminSection>

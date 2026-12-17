@@ -928,3 +928,69 @@ async def test_attendance_management_requests_calendar_and_month_lock(store):
         for fmt,magic in (("xlsx",b"PK"),("pdf",b"%PDF")):
             report=await c.get(ops+"/attendance-register/download/"+fmt,params={"company_id":co["id"],"month":prev.isoformat()[:7]})
             assert report.status_code == 200 and report.content.startswith(magic)
+
+
+@pytest.mark.asyncio
+async def test_phase2_client_isolation_overtime_lock_and_financial_drafts(store):
+    from lib import shift_reminders as sr
+    async with session() as owner, session() as verifier:
+        await login(owner)
+        co=await company(owner,"Phase 2 QA"); other=await company(owner,"Private QA")
+        cid=co["id"]
+        last=date.fromisoformat(today()).replace(day=1)-timedelta(days=1)
+        # Choose a completed month even on the first day of the month.
+        if date.fromisoformat(today()).day==1: last=last.replace(day=1)-timedelta(days=1)
+        month=last.isoformat()[:7]; day=last.isoformat()
+        p=await person(owner,cid,"Phase2 worker",employee_id="P2-TEST",start_date=day)
+        route="/api/admin/operations"; base=route+"/attendance/access"; v2=base+"/phase2"; client="/api/admin/client-attendance"
+        assert (await owner.put(base+"/schedule/config",params={"company_id":cid},json=sr.defaults())).status_code==200
+        account=await owner.post("/api/admin/team",json={"name":"Site supervisor","username":"phase2.client","pin":"65432198","role":"client","company_ids":[cid]})
+        assert account.status_code==200,account.text
+        assert (await verifier.post("/api/admin/login",json={"username":"phase2.client","pin":"65432198"})).status_code==200
+        assert (await verifier.get(client+"/companies")).json()==[{"id":cid,"name":co["name"]}]
+        assert (await verifier.get(client+"/month",params={"company_id":other["id"],"month":month})).status_code==403
+        assert (await verifier.get("/api/admin/payroll")).status_code==403
+        body={"company_id":cid,"attendance_date":day,"rows":[{"assignment_id":p["id"],"status":"Present"}]}
+        saved=await owner.put(route+"/attendance",json=body); assert saved.status_code==200,saved.text
+        sheet=saved.json()
+        approved=await owner.post(route+"/attendance/"+sheet["id"]+"/approve",json={"revision":sheet["revision"]});assert approved.status_code==200,approved.text
+        ot={"company_id":cid,"attendance_date":day,"assignment_id":p["id"],"revision":approved.json()["revision"],"hours":"2.50","reason":"Verified overtime"}
+        assert (await verifier.post(v2+"/overtime",json=ot)).status_code==403
+        changed=await owner.post(v2+"/overtime",json=ot);assert changed.status_code==200,changed.text
+        assert (await owner.post(v2+"/overtime",json=ot)).status_code==409
+        lock={"company_id":cid,"month":month,"locked":True,"reason":"Reviewed register"}
+        assert (await owner.post(base+"/management/period",json=lock)).status_code==409
+        assert (await owner.get(v2+"/locked-draft",params={"company_id":cid,"month":month})).status_code==409
+        report=(await verifier.get(client+"/month",params={"company_id":cid,"month":month})).json()
+        assert report["rows"][0]["overtime_hours"]=="2.50"
+        assert "salary" not in str(report["rows"])
+        verify={"company_id":cid,"month":month,"fingerprint":report["fingerprint"],"decision":"Approved","reason":"Reviewed company register"}
+        result=await verifier.post(client+"/verify",json=verify);assert result.status_code==200,result.text
+        result=await owner.post(base+"/management/period",json=lock);assert result.status_code==200,result.text
+        assert (await owner.post(v2+"/overtime",json={**ot,"revision":changed.json()["revision"]})).status_code==409
+        d=await owner.get(v2+"/locked-draft",params={"company_id":cid,"month":month});assert d.status_code==200,d.text
+        data=d.json();assert Decimal(data["billable_days"])==1 and Decimal(data["overtime_hours"])==Decimal("2.50")
+        assert not store.payroll.records and not store.invoices.records
+        refs={s["id"]:s["revision"] for s in data["attendance"]["sheets"]}
+        assert (await owner.post(base+"/management/period",json={**lock,"locked":False,"reason":"Correction necessary"})).status_code==200
+        payload={"company_id":cid,"month":month,"locked_attendance_refs":refs,"lines":[{"assignment_id":p["id"],"worked_days":"1","daily_rate":"500"}]}
+        assert (await owner.post("/api/admin/payroll",json=payload)).status_code==409
+        tomorrow=date.fromisoformat(today())+timedelta(days=1); week=tomorrow-timedelta(days=tomorrow.weekday())
+        plan={"company_id":cid,"week_start":week.isoformat(),"entries":[{"assignment_id":p["id"],"attendance_date":tomorrow.isoformat(),"duty":"Night"}]}
+        assert (await owner.put(v2+"/weekly-plan",json=plan)).status_code==200
+        r=await owner.get(v2+"/weekly-plan",params={"company_id":cid,"week_start":week.isoformat()})
+        assert r.status_code==200 and r.json()["people"][0]["days"][tomorrow.isoformat()]["duty"]=="Night"
+        assert (await owner.put(v2+"/staffing-target",json={"company_id":cid,"target":5})).status_code==200
+        alert=await owner.get(v2+"/alerts",params={"company_id":cid,"report_date":day})
+        assert alert.status_code==200 and alert.json()["shortage"]==4
+
+
+def test_phase2_authenticated_backup_integrity():
+    from lib.automatic_backups import encrypt,decrypt
+    from cryptography.exceptions import InvalidTag
+    key=os.urandom(32); name="private/qa.bwsbak"; sample=b"synthetic backup data"
+    encrypted=encrypt(sample,key,name)
+    assert sample not in encrypted and decrypt(encrypted,key,name)==sample
+    with pytest.raises(InvalidTag): decrypt(encrypted[:-1]+bytes([encrypted[-1]^1]),key,name)
+    with pytest.raises(InvalidTag): decrypt(encrypted,os.urandom(32),name)
+    with pytest.raises(InvalidTag): decrypt(encrypted,key,"other")

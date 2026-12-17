@@ -13,7 +13,7 @@ import "./Payroll.css";
 
 const selectStyle = "h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:opacity-50";
 
-export default function Payroll({ initialCompanyId = "", initialMonth, guided = false, onPendingChange }: { initialCompanyId?: string; initialMonth?: string; guided?: boolean; onPendingChange?: (state: { dirty: boolean; busy: boolean }) => void } = {}) {
+export default function Payroll({ initialCompanyId = "", initialMonth, guided = false, lockedDraft = false, onPendingChange }: { initialCompanyId?: string; initialMonth?: string; guided?: boolean; lockedDraft?: boolean; onPendingChange?: (state: { dirty: boolean; busy: boolean }) => void } = {}) {
   const qc = useQueryClient();
   const [companyId, setCompanyId] = useState(initialCompanyId);
   const [month, setMonth] = useState(() => initialMonth ?? indiaToday().slice(0, 7));
@@ -96,7 +96,7 @@ export default function Payroll({ initialCompanyId = "", initialMonth, guided = 
     {!companyId ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-600">Select a company to load its employees and payroll.</div>
       : draft.isPending ? <p role="status" className="flex items-center gap-2 p-6"><Loader2 className="h-4 w-4 animate-spin" />Loading payroll…</p>
       : draft.isError ? <div role="alert" className="rounded-xl border border-red-200 bg-white p-5"><p>{payrollError(draft.error)}</p><Button type="button" variant="outline" className="mt-3" onClick={() => draft.refetch()}>Try again</Button></div>
-      : draft.data && <PayrollEditor key={`${companyId}-${month}-${editorVersion}`} draft={draft.data} month={month} deleting={remove.isPending} confirmSave={guided} onDirty={setDirty} onBusy={setBusy} onReload={reload} />}
+      : draft.data && <PayrollEditor key={`${companyId}-${month}-${editorVersion}`} draft={draft.data} month={month} deleting={remove.isPending} confirmSave={guided} lockedDraft={lockedDraft} onDirty={setDirty} onBusy={setBusy} onReload={reload} />}
     {!guided && <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <h2 className="border-b px-5 py-4 text-lg font-semibold">Saved payroll</h2>
       {history.isPending ? <p className="p-5" role="status">Loading saved payroll…</p>

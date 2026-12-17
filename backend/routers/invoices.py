@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import Field
 from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
@@ -39,7 +39,9 @@ class InvoiceStatusUpdate(InvoiceModel):
 
 def input_data(payload: InvoiceInput) -> dict:
     # Decimal and date become portable strings instead of unsupported BSON values.
-    return payload.model_dump(mode="json", exclude={"request_id", "revision"})
+    data=payload.model_dump(mode="json", exclude={"request_id", "revision"})
+    if not data.get("locked_attendance_refs"): data.pop("locked_attendance_refs",None)
+    return data
 
 
 def validate_save(payload: InvoiceInput) -> None:
@@ -216,7 +218,18 @@ async def list_invoices(
 
 
 @router.post("", response_model=Invoice)
-async def create_invoice(payload: InvoiceCreate):
+async def create_invoice(payload: InvoiceCreate, request: Request):
+    if payload.locked_attendance_refs:
+        if request.state.admin["role"]!="owner": raise HTTPException(403,"Only the owner may approve attendance-based invoices")
+        if not payload.company_id or not payload.service_month: raise HTTPException(422,"Choose the locked attendance company and month")
+        from lib.attendance_management import period_guard
+        from routers.workforce_phase2 import validate_locked_refs
+        async with period_guard(db,str(payload.company_id),payload.service_month,allow_locked=True) as period:
+            await validate_locked_refs(str(payload.company_id),payload.service_month,payload.locked_attendance_refs,period)
+            return await _create_invoice(payload)
+    return await _create_invoice(payload)
+
+async def _create_invoice(payload: InvoiceCreate):
     validate_save(payload)
     if payload.company_id is None:
         raise HTTPException(422, "Select a company before creating an invoice")
@@ -273,9 +286,22 @@ async def delete_invoice(invoice_id: str, revision: int = Query(ge=1)):
 
 
 @router.put("/{invoice_id}", response_model=Invoice)
-async def update_invoice(invoice_id: str, payload: InvoiceUpdate):
+async def update_invoice(invoice_id: str, payload: InvoiceUpdate, request: Request):
+    if payload.locked_attendance_refs:
+        if request.state.admin["role"]!="owner": raise HTTPException(403,"Only the owner may approve attendance-based invoices")
+        if not payload.company_id or not payload.service_month: raise HTTPException(422,"Choose the locked attendance company and month")
+        from lib.attendance_management import period_guard
+        from routers.workforce_phase2 import validate_locked_refs
+        async with period_guard(db,str(payload.company_id),payload.service_month,allow_locked=True) as period:
+            await validate_locked_refs(str(payload.company_id),payload.service_month,payload.locked_attendance_refs,period)
+            return await _update_invoice(invoice_id,payload)
+    return await _update_invoice(invoice_id,payload)
+
+async def _update_invoice(invoice_id: str, payload: InvoiceUpdate):
     validate_save(payload)
     old = await find_invoice(invoice_id)
+    if old.locked_attendance_refs and not payload.locked_attendance_refs:
+        raise HTTPException(409,"Retain the attendance source when updating this invoice")
     if payload.company_id is not None and payload.company_id != old.company_id:
         await find_company(payload.company_id)
     if old.company_id is not None and payload.company_id != old.company_id:

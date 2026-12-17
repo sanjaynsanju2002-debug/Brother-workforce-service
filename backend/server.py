@@ -31,7 +31,13 @@ async def lifespan(app: FastAPI):
     from lib.attendance_report_email import attendance_report_scheduler
     report_scheduler_enabled = os.environ.get("ATTENDANCE_REPORT_SCHEDULER_ENABLED", "true").lower() not in {"0", "false", "no"}
     app.state.attendance_report_task = asyncio.create_task(attendance_report_scheduler()) if report_scheduler_enabled else None
+    from lib.automatic_backups import configured as backup_configured, scheduler as backup_scheduler
+    app.state.backup_task = asyncio.create_task(backup_scheduler()) if backup_configured() else None
     yield
+    if app.state.backup_task:
+        app.state.backup_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await app.state.backup_task
     if app.state.attendance_report_task:
         app.state.attendance_report_task.cancel()
         with suppress(asyncio.CancelledError):
@@ -103,6 +109,7 @@ from routers.cash_planning import router as cash_planning_router
 from routers.self_service import router as self_service_router, admin_router as self_service_admin_router
 from routers.employee_attendance import router as employee_attendance_router, admin_router as employee_attendance_admin_router
 from routers.payments import router as payments_router
+from routers.workforce_phase2 import owner as phase2_owner_router, client as phase2_client_router
 
 admin_router.include_router(email_router)
 api_router.include_router(public_router)
@@ -125,6 +132,8 @@ api_router.include_router(self_service_admin_router)
 api_router.include_router(employee_attendance_router)
 api_router.include_router(employee_attendance_admin_router)
 api_router.include_router(payments_router)
+api_router.include_router(phase2_owner_router)
+api_router.include_router(phase2_client_router)
 api_router.include_router(service_info_router)
 from routers.system_admin import router as system_router
 api_router.include_router(system_router)

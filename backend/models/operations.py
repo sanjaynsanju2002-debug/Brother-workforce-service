@@ -177,6 +177,7 @@ class AttendancePeriod(OperationalModel):
     locked: bool
     history: list[dict] = Field(default_factory=list)
     writer: None = None
+    client_verifications: list[dict] = Field(default_factory=list)
 
 
 class AttendanceReviewRequest(OperationalModel):

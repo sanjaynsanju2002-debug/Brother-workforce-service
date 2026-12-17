@@ -39,7 +39,7 @@ from models.operations import AttendancePeriod, AttendanceReviewRequest, Attenda
 
 router = APIRouter(prefix="/admin/backups", dependencies=[Depends(require_owner)])
 BASE_COLLECTIONS = ("clients", "invoice_companies", "workers", "jobs", "assignments", "company_requests", "shortlists", "invoices", "payroll", "expenses", "resume_files", "client_logos", "settings")
-COLLECTIONS = (*BASE_COLLECTIONS, "cash_scenarios", "cash_events", "employee_requests", "work_tasks", "month_reviews", "quotations", "attendance", "staffing_requirements", "recruitment", "documents", "audit_events", "capital_contributions", "balance_sheets", "accounting_vouchers", "bank_accounts", "bank_statement_rows", "bank_entries", "bank_links", "bank_periods", "attendance_requests", "attendance_notification_history", "attendance_periods")
+COLLECTIONS = (*BASE_COLLECTIONS, "cash_scenarios", "cash_events", "employee_requests", "work_tasks", "month_reviews", "quotations", "attendance", "staffing_requirements", "recruitment", "documents", "audit_events", "capital_contributions", "balance_sheets", "accounting_vouchers", "bank_accounts", "bank_statement_rows", "bank_entries", "bank_links", "bank_periods", "attendance_requests", "attendance_notification_history", "attendance_shift_configs", "attendance_shift_overrides", "attendance_periods")
 MODELS = {"attendance_periods": AttendancePeriod, "attendance_requests": AttendanceReviewRequest, "attendance_notification_history": AttendanceNotice, "cash_scenarios": CashScenario, "cash_events": CashEvent, "employee_requests": EmployeeRequest, "work_tasks": WorkTask, "month_reviews": MonthReview, "quotations": Quote, "bank_accounts": BankAccount, "bank_statement_rows": StatementRow, "bank_entries": BankEntry, "bank_links": BankLink, "bank_periods": BankPeriod, "balance_sheets": BalanceSheetRecord, "accounting_vouchers": PostedVoucher, "capital_contributions": CapitalRecord, "attendance": AttendanceRecord, "staffing_requirements": RequirementRecord, "recruitment": RecruitmentRecord, "documents": DocumentRecord, "audit_events": AuditRecord,"clients": Client, "invoice_companies": InvoiceCompany, "workers": Worker, "jobs": Job,
           "assignments": Assignment, "company_requests": CompanyRequest, "shortlists": Shortlist,
           "invoices": Invoice, "payroll": Payroll, "expenses": Expense}
@@ -90,6 +90,15 @@ def read_archive(raw):
                     row["writer"] = None
                     if row.get("id") != period_id(row.get("company_id"), row.get("month")):
                         raise ValueError("Invalid attendance period ID")
+                if name == "attendance_shift_configs":
+                    from lib.shift_reminders import CompanySchedule
+                    if set(row) - {"id", "config", "staffing_target"} or (row.get("config") is not None and not CompanySchedule.model_validate(row["config"])) or not 0 <= row.get("staffing_target",0) <= 2000:
+                        raise ValueError("Invalid shift configuration")
+                if name == "attendance_shift_overrides":
+                    from routers.operations import key as operation_key
+                    from datetime import date as calendar_date
+                    if set(row) - {"id","company_id","assignment_id","attendance_date","duty","source"} or row.get("id") != operation_key("shift",row.get("assignment_id"),row.get("attendance_date")) or row.get("duty") not in {"General","Morning","Afternoon","Night","Off","Leave","Default"} or row.get("source") not in {"admin","employee"} or calendar_date.fromisoformat(row["attendance_date"]).isoformat()!=row["attendance_date"]:
+                        raise ValueError("Invalid shift override")
                 if name in MODELS:
                     MODELS[name].model_validate({k: v for k, v in row.items() if (name != "documents" or k != "file_data") and (name != "payroll" or k != "input_hash")})
                 if name in {"resume_files", "client_logos"} and (not isinstance(row.get("data"), bytes) or len(row["data"]) > 2 * 1024 * 1024):
@@ -141,7 +150,11 @@ async def download_backup():
     data = {}
     for name in COLLECTIONS:
         query = {"id": {"$in": ["invoice_profile", "public_service_info"]}} if name == "settings" else {}
-        data[name] = await db[name].find(query, {"_id": 0}).to_list(MAX_ROWS + 1)
+        if name in {"attendance_shift_configs", "attendance_shift_overrides"}:
+            docs = await db[name].find(query).to_list(MAX_ROWS + 1)
+            data[name] = [{**{k:v for k,v in d.items() if k != "_id"}, "id": str(d["_id"])} for d in docs]
+        else:
+            data[name] = await db[name].find(query, {"_id": 0}).to_list(MAX_ROWS + 1)
         if len(data[name]) > MAX_ROWS:
             raise HTTPException(413, "This backup is too large. Ask your website maintainer for a database export.")
     for period in data["attendance_periods"]:
@@ -184,7 +197,7 @@ async def download_backup():
 
 
 async def existing_record(name, row):
-    existing = await db[name].find_one(identity(name, row))
+    existing = await db[name].find_one({"_id": row["id"]} if name in {"attendance_shift_configs","attendance_shift_overrides"} else identity(name, row))
     if name in {"clients", "invoice_companies"} and not existing:
         existing = await db[name].find_one(company_name_query(row["name"]))
     if name == "workers" and not existing and row.get("application_fingerprint"):
@@ -220,7 +233,7 @@ async def restore_backup(file: UploadFile = File(...), sha256: str = Form(...)):
                     async with period_guard(db, row["company_id"], row["month"], allow_locked=True) as current:
                         if not current.get("locked") and not current.get("history") and row.get("locked"):
                             await db.attendance_periods.update_one({"_id": current["_id"], "writer": current["writer"]},
-                                {"$set": {"locked": True, "history": row["history"]}})
+                                {"$set": {"locked": True, "history": row["history"], "client_verifications": row.get("client_verifications", [])}})
                             added += 1
                             continue
                 skipped += 1
@@ -240,3 +253,39 @@ async def restore_backup(file: UploadFile = File(...), sha256: str = Form(...)):
     await reconcile_workforce(db)
     return {"ok": True, "added": added, "skipped": skipped}
 
+
+
+@router.get("/automatic")
+async def automatic_backup_status():
+    from lib.automatic_backups import list_backups
+    try:
+        return await run_in_threadpool(list_backups)
+    except HTTPException: raise
+    except Exception as e:
+        raise HTTPException(503,"Could not read private backup storage") from e
+
+
+@router.post("/automatic/run")
+async def automatic_backup_now():
+    from lib.automatic_backups import run_backup
+    try:
+        return await run_backup()
+    except HTTPException: raise
+    except Exception as e:
+        raise HTTPException(503,"Backup could not be created or verified; no recovery was attempted") from e
+
+
+@router.get("/automatic/{day}/download")
+async def download_automatic_backup(day: str):
+    from datetime import date
+    from lib.automatic_backups import recover_backup
+    try:
+        if date.fromisoformat(day).isoformat()!=day: raise ValueError()
+    except ValueError:
+        raise HTTPException(422,"Choose a valid backup date")
+    try:
+        raw=await run_in_threadpool(recover_backup,day)
+    except HTTPException: raise
+    except Exception as e:
+        raise HTTPException(503,"Backup could not be decrypted and verified") from e
+    return Response(raw,media_type="application/zip",headers={"Content-Disposition":f'attachment; filename="BWS-business-backup-{day}.zip"',"Cache-Control":"private, no-store"})

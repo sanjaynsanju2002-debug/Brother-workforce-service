@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timezone
 from uuid import NAMESPACE_URL, uuid5
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import AwareDatetime
 from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
@@ -114,7 +114,17 @@ async def list_payroll(company_id: str | None = Query(default=None, max_length=8
 
 
 @router.post("", response_model=Payroll)
-async def save_payroll(payload: PayrollSave):
+async def save_payroll(payload: PayrollSave, request: Request):
+    if payload.locked_attendance_refs is not None:
+        if request.state.admin["role"]!="owner": raise HTTPException(403,"Only the owner may approve locked-attendance financial drafts")
+        from lib.attendance_management import period_guard
+        from routers.workforce_phase2 import validate_locked_refs
+        async with period_guard(db,payload.company_id,payload.month,allow_locked=True) as period:
+            await validate_locked_refs(payload.company_id,payload.month,payload.locked_attendance_refs,period)
+            return await _save_payroll(payload)
+    return await _save_payroll(payload)
+
+async def _save_payroll(payload: PayrollSave):
     await allow_monthly_register(payload)
     if not payload.lines or not any(line.worked_days > 0 or (line.calculation_method == "Monthly" and line.monthly_pay_basis == "PaidDays" and line.credit_leave + line.government_holidays + (line.paid_sundays if line.paid_sundays is not None else sunday_count(payload.month)) > 0) for line in payload.lines):
         raise HTTPException(422, "Select employees and enter days present for at least one employee")
