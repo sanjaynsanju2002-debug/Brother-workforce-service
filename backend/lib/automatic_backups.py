@@ -4,7 +4,9 @@ import logging
 import os
 from datetime import datetime
 from hashlib import sha256
+from tempfile import TemporaryFile
 from zoneinfo import ZoneInfo
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from botocore.exceptions import ClientError
 from fastapi import HTTPException
@@ -51,31 +53,58 @@ def object_exists(name):
         if str(e.response.get("Error",{}).get("Code")) not in {"404","NotFound","NoSuchKey"}:raise
         return False
 
-def save_object(name,raw,key):
-    obj,bucket=storage()
-    ciphertext=encrypt(raw,key,name)
-    # An ordinary private object; no public URL or ACL. Encryption authenticates the file and key.
-    obj.put_object(Bucket=bucket,Key=name,Body=ciphertext,ContentType="application/octet-stream",
-                   Metadata={"sha256":sha256(raw).hexdigest()})
-    result=obj.get_object(Bucket=bucket,Key=name)
+def save_object(name, source, key):
+    from routers.backups import file_chunks
+
+    obj, bucket = storage()
+    nonce = os.urandom(12)
+    encryptor = Cipher(algorithms.AES(key), modes.GCM(nonce)).encryptor()
+    encryptor.authenticate_additional_data(name.encode())
+    plaintext_hash = sha256()
+    header = MAGIC + nonce
+    encrypted_hash = sha256(header)
+    with TemporaryFile() as ciphertext:
+        ciphertext.write(header)
+        for chunk in file_chunks(source):
+            plaintext_hash.update(chunk)
+            encrypted = encryptor.update(chunk)
+            ciphertext.write(encrypted)
+            encrypted_hash.update(encrypted)
+        trailer = encryptor.finalize() + encryptor.tag
+        ciphertext.write(trailer)
+        encrypted_hash.update(trailer)
+        length = ciphertext.tell()
+        ciphertext.seek(0)
+        # The envelope and plaintext checksum remain readable by existing recovery code.
+        obj.put_object(Bucket=bucket, Key=name, Body=ciphertext, ContentLength=length,
+                       ContentType="application/octet-stream", Metadata={"sha256": plaintext_hash.hexdigest()})
+
+    uploaded = obj.get_object(Bucket=bucket, Key=name)["Body"]
+    uploaded_hash = sha256()
+    uploaded_length = 0
     try:
-        uploaded=result["Body"].read(70*1024*1024+1)
-    finally:result["Body"].close()
-    verified=decrypt(uploaded,key,name)
-    if sha256(verified).digest()!=sha256(raw).digest():raise ValueError("Backup readback failed")
+        for chunk in file_chunks(uploaded):
+            uploaded_length += len(chunk)
+            if uploaded_length > length:
+                raise ValueError("Backup readback failed")
+            uploaded_hash.update(chunk)
+    finally:
+        uploaded.close()
+    if uploaded_length != length or uploaded_hash.digest() != encrypted_hash.digest():
+        raise ValueError("Backup readback failed")
 
 async def run_backup():
-    from routers.backups import download_backup,read_archive
+    from routers.backups import write_backup
     if not configured(): raise HTTPException(409,"Automatic backup storage has not been configured")
     day=datetime.now(IST).date().isoformat()
     name=object_name(day)
     async with _run_lock:
         if await run_in_threadpool(object_exists,name): return {"date":day,"already_exists":True}
-        response=await download_backup()
-        raw=bytes(response.body)
-        # Validate the actual export before storing and read the encrypted object back.
-        await run_in_threadpool(read_archive,raw)
-        await run_in_threadpool(save_object,name,raw,backup_key())
+        with TemporaryFile() as source:
+            await write_backup(source, validate=True)
+            source.seek(0)
+            await run_in_threadpool(save_object, name, source, backup_key())
+        log.info("Verified automatic business backup for %s", day)
     return {"date":day,"already_exists":False}
 
 def list_backups():
@@ -108,6 +137,11 @@ async def scheduler():
             if configured() and datetime.now(IST).hour>=3:
                 await run_backup()
         except asyncio.CancelledError: raise
+        except HTTPException as exc:
+            log.warning("Automatic business backup could not finish (HTTP %s): %s", exc.status_code, exc.detail)
+        except ClientError as exc:
+            log.warning("Automatic business backup storage request failed (HTTP %s).",
+                        exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", "unknown"))
         except Exception:
             log.warning("Automatic business backup failed; will retry. Check storage and the owner backup panel.",exc_info=False)
         await asyncio.sleep(1800)

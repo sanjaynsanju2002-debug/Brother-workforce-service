@@ -76,7 +76,7 @@ class Collection(BusinessCollection):
         includes = {k for k, v in projection.items() if v and k != "_id"}
         if includes: return {k: v for k, v in r.items() if k in includes or k == "_id" and projection.get("_id", 1)}
         return {k: v for k, v in r.items() if projection.get(k, 1)}
-    def find(self, query=None, projection=None): return Cursor([self.project(r, projection) for r in self.records if self.matches(r, query or {})])
+    def find(self, query=None, projection=None, *, batch_size=0): return Cursor([self.project(r, projection) for r in self.records if self.matches(r, query or {})])
     async def find_one(self, query, projection=None): return next((self.project(r, projection) for r in self.records if self.matches(r, query)), None)
     async def update_one(self, query, changes, upsert=False):
         row = next((r for r in self.records if self.matches(r, query)), None)
@@ -1003,6 +1003,39 @@ def test_phase2_authenticated_backup_integrity():
     with pytest.raises(InvalidTag): decrypt(encrypted,os.urandom(32),name)
     with pytest.raises(InvalidTag): decrypt(encrypted,key,"other")
 
+
+def test_backup_upload_reads_in_chunks_and_rejects_corrupted_readback(monkeypatch):
+    from lib import automatic_backups as auto
+
+    class BoundedRead(io.BytesIO):
+        def read(self, size=-1):
+            assert 0 < size <= backups.CHUNK_SIZE
+            return super().read(size)
+
+    class Storage:
+        corrupted = False
+
+        def put_object(self, **request):
+            self.encrypted = b"".join(iter(lambda: request["Body"].read(backups.CHUNK_SIZE), b""))
+
+        def get_object(self, **request):
+            data = self.encrypted
+            if self.corrupted:
+                data = data[:-1] + bytes([data[-1] ^ 1])
+            return {"Body": BoundedRead(data)}
+
+    fake = Storage()
+    monkeypatch.setattr(auto, "storage", lambda: (fake, "qa"))
+    raw = os.urandom(backups.CHUNK_SIZE * 3 + 1)
+    name = "private/qa.bwsbak"
+    key = os.urandom(32)
+    auto.save_object(name, BoundedRead(raw), key)
+    assert auto.decrypt(fake.encrypted, key, name) == raw
+    fake.corrupted = True
+    with pytest.raises(ValueError, match="Backup readback failed"):
+        auto.save_object(name, BoundedRead(raw), key)
+
+
 @pytest.mark.asyncio
 async def test_phase2_backup_export_recovery_round_trip(store,monkeypatch):
     from lib import automatic_backups as auto,shift_reminders as sr
@@ -1012,7 +1045,11 @@ async def test_phase2_backup_export_recovery_round_trip(store,monkeypatch):
         def __init__(self): self.records={}
         def head_object(self,**kw):
             if kw["Key"] not in self.records: raise ClientError({"Error":{"Code":"404"}},"HeadObject")
-        def put_object(self,**kw): self.records[kw["Key"]]=(kw["Body"],kw["Metadata"])
+        def put_object(self,**kw):
+            assert not isinstance(kw["Body"], bytes)
+            data = kw["Body"].read()
+            assert len(data) == kw["ContentLength"]
+            self.records[kw["Key"]] = (data, kw["Metadata"])
         def get_object(self,**kw):
             body,metadata=self.records[kw["Key"]]
             return {"Body":io.BytesIO(body),"Metadata":metadata}

@@ -5,15 +5,17 @@ import io
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryFile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 from bson import json_util
 from bson.binary import Binary
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
+from starlette.background import BackgroundTask
 
 from lib.auth import require_owner
 from lib.db import db
@@ -45,6 +47,7 @@ MODELS = {"attendance_periods": AttendancePeriod, "attendance_requests": Attenda
           "invoices": Invoice, "payroll": Payroll, "expenses": Expense}
 MAX_BYTES = 64 * 1024 * 1024
 MAX_ROWS = 20_000
+CHUNK_SIZE = 64 * 1024
 
 
 def identity(collection, record):
@@ -53,6 +56,48 @@ def identity(collection, record):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", value):
         raise ValueError("A record has an invalid identifier")
     return {key: value}
+
+
+def validate_record(name, row, seen):
+    if not isinstance(row, dict):
+        raise ValueError("Invalid record")
+    if name == "assignments":
+        for secret in ("attendance_pin_hash", "attendance_pin_salt", "attendance_access_enabled", "attendance_access_version"):
+            row.pop(secret, None)
+    key = str(identity(name, row))
+    if key in seen:
+        raise ValueError("Duplicate record in backup")
+    seen.add(key)
+    if name == "expenses":
+        if type(row.get("amount_paise")) is not int or not 0 < row["amount_paise"] <= 999999999999:
+            raise ValueError("Invalid expense amount")
+        row["amount"] = expense_money(row["amount_paise"])
+    if name == "attendance_periods":
+        row["writer"] = None
+        if row.get("id") != period_id(row.get("company_id"), row.get("month")):
+            raise ValueError("Invalid attendance period ID")
+    if name == "attendance_shift_configs":
+        from lib.shift_reminders import CompanySchedule
+        if set(row) - {"id", "config", "staffing_target"} or (row.get("config") is not None and not CompanySchedule.model_validate(row["config"])) or not 0 <= row.get("staffing_target",0) <= 2000:
+            raise ValueError("Invalid shift configuration")
+    if name == "attendance_shift_overrides":
+        from routers.operations import key as operation_key
+        from datetime import date as calendar_date
+        if set(row) - {"id","company_id","assignment_id","attendance_date","duty","source"} or row.get("id") != operation_key("shift",row.get("assignment_id"),row.get("attendance_date")) or row.get("duty") not in {"General","Morning","Afternoon","Night","Off","Leave","Default"} or row.get("source") not in {"admin","employee"} or calendar_date.fromisoformat(row["attendance_date"]).isoformat()!=row["attendance_date"]:
+            raise ValueError("Invalid shift override")
+    if name in MODELS:
+        MODELS[name].model_validate({k: v for k, v in row.items() if (name != "documents" or k != "file_data") and (name != "payroll" or k != "input_hash")})
+    if name in {"resume_files", "client_logos"} and (not isinstance(row.get("data"), bytes) or len(row["data"]) > 2 * 1024 * 1024):
+        raise ValueError("Invalid attachment")
+    if name == "documents" and row.get("file_data") is not None and (not isinstance(row["file_data"], bytes) or len(row["file_data"]) > 5 * 1024 * 1024):
+        raise ValueError("Invalid document attachment")
+    if name == "settings":
+        if row["id"] == "invoice_profile" and not (set(row) - {"id", "profile"}):
+            InvoiceProfile.model_validate(row.get("profile", {}))
+        elif row["id"] == "public_service_info" and not (set(row) - {"id", "enquiry_response_target"}):
+            ServiceInfo.model_validate(row)
+        else:
+            raise ValueError("Security settings cannot be restored")
 
 
 def read_archive(raw):
@@ -73,45 +118,7 @@ def read_archive(raw):
             total += len(rows)
             seen = set()
             for row in rows:
-                if not isinstance(row, dict):
-                    raise ValueError("Invalid record")
-                if name == "assignments":
-                    for secret in ("attendance_pin_hash", "attendance_pin_salt", "attendance_access_enabled", "attendance_access_version"):
-                        row.pop(secret, None)
-                key = str(identity(name, row))
-                if key in seen:
-                    raise ValueError("Duplicate record in backup")
-                seen.add(key)
-                if name == "expenses":
-                    if type(row.get("amount_paise")) is not int or not 0 < row["amount_paise"] <= 999999999999:
-                        raise ValueError("Invalid expense amount")
-                    row["amount"] = expense_money(row["amount_paise"])
-                if name == "attendance_periods":
-                    row["writer"] = None
-                    if row.get("id") != period_id(row.get("company_id"), row.get("month")):
-                        raise ValueError("Invalid attendance period ID")
-                if name == "attendance_shift_configs":
-                    from lib.shift_reminders import CompanySchedule
-                    if set(row) - {"id", "config", "staffing_target"} or (row.get("config") is not None and not CompanySchedule.model_validate(row["config"])) or not 0 <= row.get("staffing_target",0) <= 2000:
-                        raise ValueError("Invalid shift configuration")
-                if name == "attendance_shift_overrides":
-                    from routers.operations import key as operation_key
-                    from datetime import date as calendar_date
-                    if set(row) - {"id","company_id","assignment_id","attendance_date","duty","source"} or row.get("id") != operation_key("shift",row.get("assignment_id"),row.get("attendance_date")) or row.get("duty") not in {"General","Morning","Afternoon","Night","Off","Leave","Default"} or row.get("source") not in {"admin","employee"} or calendar_date.fromisoformat(row["attendance_date"]).isoformat()!=row["attendance_date"]:
-                        raise ValueError("Invalid shift override")
-                if name in MODELS:
-                    MODELS[name].model_validate({k: v for k, v in row.items() if (name != "documents" or k != "file_data") and (name != "payroll" or k != "input_hash")})
-                if name in {"resume_files", "client_logos"} and (not isinstance(row.get("data"), bytes) or len(row["data"]) > 2 * 1024 * 1024):
-                    raise ValueError("Invalid attachment")
-                if name == "documents" and row.get("file_data") is not None and (not isinstance(row["file_data"], bytes) or len(row["file_data"]) > 5 * 1024 * 1024):
-                    raise ValueError("Invalid document attachment")
-                if name == "settings":
-                    if row["id"] == "invoice_profile" and not (set(row) - {"id", "profile"}):
-                        InvoiceProfile.model_validate(row.get("profile", {}))
-                    elif row["id"] == "public_service_info" and not (set(row) - {"id", "enquiry_response_target"}):
-                        ServiceInfo.model_validate(row)
-                    else:
-                        raise ValueError("Security settings cannot be restored")
+                validate_record(name, row, seen)
         if total > MAX_ROWS:
             raise ValueError("Backup contains too many records")
         return manifest, data
@@ -138,61 +145,108 @@ def external_resume(worker):
         content_type = obj.get("ContentType", "application/octet-stream")
     else:
         stored = UPLOAD_DIR / f"{worker['id']}__{Path(worker['resume_filename']).name}"
-        data = stored.read_bytes()
+        with stored.open("rb") as source:
+            data = source.read(2 * 1024 * 1024 + 1)
         content_type = "application/octet-stream"
     if len(data) > 2 * 1024 * 1024:
         raise ValueError("Resume exceeds backup attachment limit")
     return {"worker_id": worker["id"], "filename": worker["resume_filename"], "content_type": content_type, "data": Binary(data)}
 
 
-@router.get("/download")
-async def download_backup():
-    data = {}
-    for name in COLLECTIONS:
-        query = {"id": {"$in": ["invoice_profile", "public_service_info"]}} if name == "settings" else {}
-        if name in {"attendance_shift_configs", "attendance_shift_overrides"}:
-            docs = await db[name].find(query).to_list(MAX_ROWS + 1)
-            data[name] = [{**{k:v for k,v in d.items() if k != "_id"}, "id": str(d["_id"])} for d in docs]
-        else:
-            data[name] = await db[name].find(query, {"_id": 0}).to_list(MAX_ROWS + 1)
-        if len(data[name]) > MAX_ROWS:
-            raise HTTPException(413, "This backup is too large. Ask your website maintainer for a database export.")
-    for period in data["attendance_periods"]:
-        period["writer"] = None
-    # Session tokens, login credentials and temporary upload authorisations are excluded.
-    for worker in data["workers"]:
-        for key in ("upload_token_hash", "upload_expires_at"):
-            worker.pop(key, None)
-    for assignment in data["assignments"]:
-        for key in ("attendance_pin_hash", "attendance_pin_salt", "attendance_access_enabled", "attendance_access_version"):
-            assignment.pop(key, None)
-    missing = []
-    resumes = {row["worker_id"] for row in data["resume_files"]}
-    for worker in data["workers"]:
-        if worker.get("resume_filename") and worker["id"] not in resumes:
+async def backup_records(name, missing):
+    query = {"id": {"$in": ["invoice_profile", "public_service_info"]}} if name == "settings" else {}
+    use_mongo_id = name in {"attendance_shift_configs", "attendance_shift_overrides"}
+    resumes = set()
+    cursor = db[name].find(query, None if use_mongo_id else {"_id": 0}, batch_size=8)
+    async for row in cursor:
+        if use_mongo_id:
+            row["id"] = str(row.pop("_id"))
+        if name == "attendance_periods":
+            row["writer"] = None
+        if name == "workers":
+            for key in ("upload_token_hash", "upload_expires_at"):
+                row.pop(key, None)
+        if name == "assignments":
+            for key in ("attendance_pin_hash", "attendance_pin_salt", "attendance_access_enabled", "attendance_access_version"):
+                row.pop(key, None)
+        if name == "resume_files":
+            resumes.add(row["worker_id"])
+        yield row
+    if name == "resume_files":
+        projection = {"_id": 0, "id": 1, "resume_filename": 1, "resume_object_key": 1}
+        async for worker in db.workers.find({"resume_filename": {"$exists": True}}, projection, batch_size=64):
+            if not worker.get("resume_filename") or worker["id"] in resumes:
+                continue
             try:
-                data["resume_files"].append(await run_in_threadpool(external_resume, worker))
+                resume = await run_in_threadpool(external_resume, worker)
             except Exception:
                 missing.append(worker["id"])
-    if sum(len(rows) for rows in data.values()) > MAX_ROWS:
-        raise HTTPException(413, "This backup has too many records. Ask your website maintainer for a database export.")
-    manifest = {"format": "bws-business-backup", "version": 2, "created_at": datetime.now(timezone.utc),
-                "counts": {name: len(rows) for name, rows in data.items()}, "missing_resume_ids": missing,
-                "excludes": ["login credentials", "employee self-service access and payslip releases", "employee attendance PINs", "sessions", "email credentials", "analytics", "hosting configuration"],
-                "restore": "Adds missing records only; never replaces existing records. Keep a separate database backup for disaster recovery."}
-    output = io.BytesIO()
-    total = 0
+            else:
+                yield resume
+
+
+async def write_backup(output, *, validate=False):
+    counts = {}
+    missing = []
+    total_bytes = 0
+    total_rows = 0
+
+    def write(member, encoded):
+        nonlocal total_bytes
+        total_bytes += len(encoded)
+        if total_bytes > MAX_BYTES:
+            raise HTTPException(413, "This backup is larger than 64 MB. Ask your website maintainer for a database export.")
+        member.write(encoded)
+
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
-        for name, rows in {"manifest": manifest, **data}.items():
-            encoded = json_util.dumps(rows).encode()
-            total += len(encoded)
-            if total > MAX_BYTES:
-                raise HTTPException(413, "This backup is larger than 64 MB. Ask your website maintainer for a database export.")
-            archive.writestr(name + ".json", encoded)
+        for name in COLLECTIONS:
+            count = 0
+            seen = set()
+            with archive.open(name + ".json", "w") as member:
+                write(member, b"[")
+                async for row in backup_records(name, missing):
+                    total_rows += 1
+                    if total_rows > MAX_ROWS:
+                        raise HTTPException(413, "This backup has too many records. Ask your website maintainer for a database export.")
+                    if validate:
+                        try:
+                            validate_record(name, row.copy(), seen)
+                        except (ValueError, KeyError, TypeError, ValidationError, RuntimeError, OverflowError) as exc:
+                            raise HTTPException(422, f"A record in {name} could not be verified for backup.") from exc
+                    if count:
+                        write(member, b",")
+                    write(member, json_util.dumps(row).encode())
+                    count += 1
+                write(member, b"]")
+            counts[name] = count
+        manifest = {"format": "bws-business-backup", "version": 2, "created_at": datetime.now(timezone.utc),
+                    "counts": counts, "missing_resume_ids": missing,
+                    "excludes": ["login credentials", "employee self-service access and payslip releases", "employee attendance PINs", "sessions", "email credentials", "analytics", "hosting configuration"],
+                    "restore": "Adds missing records only; never replaces existing records. Keep a separate database backup for disaster recovery."}
+        with archive.open("manifest.json", "w") as member:
+            write(member, json_util.dumps(manifest).encode())
+    return manifest
+
+
+def file_chunks(source):
+    while chunk := source.read(CHUNK_SIZE):
+        yield chunk
+
+
+@router.get("/download")
+async def download_backup():
+    output = TemporaryFile()
+    try:
+        manifest = await write_backup(output)
+        size = output.tell()
+        output.seek(0)
+    except BaseException:
+        output.close()
+        raise
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H%M")
-    return Response(output.getvalue(), media_type="application/zip", headers={
+    return StreamingResponse(file_chunks(output), media_type="application/zip", background=BackgroundTask(output.close), headers={
         "Content-Disposition": f'attachment; filename="BWS-business-backup-{date}.zip"', "Cache-Control": "no-store",
-        "X-BWS-Missing-Resumes": str(len(missing)),
+        "Content-Length": str(size), "X-BWS-Missing-Resumes": str(len(manifest["missing_resume_ids"])),
     })
 
 

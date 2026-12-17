@@ -155,9 +155,13 @@ class Cursor:
     async def to_list(self, count):
         return [BaseCollection.project(row, self.projection) for row in self.rows[:count]]
 
+    async def __aiter__(self):
+        for row in self.rows:
+            yield BaseCollection.project(row, self.projection)
+
 
 class Collection(BaseCollection):
-    def find(self, query, projection=None):
+    def find(self, query, projection=None, *, batch_size=0):
         return Cursor([row for row in self.records if self.matches(row, query)], projection)
 
 
