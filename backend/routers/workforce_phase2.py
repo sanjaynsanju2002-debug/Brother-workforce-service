@@ -226,7 +226,7 @@ async def workforce_alerts(company_id:str,report_date:date):
     missing=sum(r["missing"] for r in rows)
     # Missing entries never count as absences. Scheduled days off do not end a streak.
     candidates={r["assignment_id"]:{"full_name":r["full_name"],"employee_id":r.get("employee_id"),"dates":[]} for r in rows
-                if r["status"]=="Absent" and r["approved"] and r["duty"]!="Off"}
+                if r["status"]=="Absent" and r["approved"] and r["duty"] not in {"Off","Leave","Unconfigured"}}
     for aid,v in candidates.items(): v["dates"].append(report_date.isoformat())
     remaining=set(candidates)
     for offset in range(1,31):
@@ -236,8 +236,8 @@ async def workforce_alerts(company_id:str,report_date:date):
         for aid in list(remaining):
             r=before.get(aid)
             if not r: remaining.remove(aid);continue
-            if r["duty"]=="Off" and r["status"] in {"Unmarked","Weekly off","Holiday"}: continue
-            if r["status"]=="Absent" and r["approved"]:
+            if r["duty"] in {"Off","Leave"} or r["status"] in {"Weekly off","Holiday","Paid leave","Unpaid leave","Leave"}: continue
+            if r["status"]=="Absent" and r["approved"] and r["duty"]!="Unconfigured":
                 candidates[aid]["dates"].append(prev.isoformat())
             remaining.remove(aid)
     return {"target":target,"confirmed_present":confirmed,"missing":missing,"shortage":max(0,target-confirmed) if target else 0,

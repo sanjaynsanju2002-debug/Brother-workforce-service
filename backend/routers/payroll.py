@@ -155,7 +155,7 @@ async def _save_payroll(payload: PayrollSave):
                 raise HTTPException(422, "Attendance-linked payroll must match approved days, leave and overtime. Re-import attendance or choose manual attendance.")
     run_id = register_id(payload.company_id, payload.month)
     existing = await db.payroll.find_one({"_id": run_id})
-    data = payload.model_dump(mode="json", exclude={"revision", "created_at"})
+    data = payload.model_dump(mode="json", exclude={"revision", "created_at", "locked_attendance_refs"})
     data["lines"] = sorted(data["lines"], key=lambda line: line["assignment_id"])
     fingerprint = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     if existing and existing.get("input_hash") == fingerprint and (payload.revision in {existing["revision"], existing["revision"] - 1} or (existing["revision"] == 1 and payload.revision is None)):
