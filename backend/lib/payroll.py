@@ -173,6 +173,7 @@ class PayrollInput(InvoiceModel):
 
 
 class PayrollSave(PayrollInput):
+    locked_attendance_refs: dict[str,int] | None = Field(default=None,max_length=31)
     revision: int | None = Field(default=None, ge=1)
     created_at: AwareDatetime | None = None
 

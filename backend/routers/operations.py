@@ -174,6 +174,9 @@ async def save_attendance(payload: AttendanceInput, request: Request):
     rows = []
     for row in payload.rows:
         saved = old_rows.get(row.assignment_id, {})
+        if request.state.admin["role"] != "owner" and amount(saved.get("overtime_hours")) != row.overtime_hours:
+            raise HTTPException(403, "Only the BWS owner can enter or change overtime hours")
+
         record = {**row.model_dump(mode="json"), "full_name": people[row.assignment_id]["full_name"],
                   "worker_id": people[row.assignment_id].get("worker_id"), "employee_id": people[row.assignment_id].get("employee_id"),
                   "role": people[row.assignment_id].get("role") or ""}

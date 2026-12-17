@@ -108,6 +108,7 @@ class InvoiceInput(InvoiceModel):
     invoice_date: date
     due_date: date | None = None
     service_month: str | None = Field(default=None, pattern=MONTH_PATTERN)
+    locked_attendance_refs: dict[str,int] = Field(default_factory=dict,max_length=31)
     billing_period: str = Field(default="", max_length=100)
     supplier: InvoiceProfile = Field(default_factory=InvoiceProfile)
     lines: list[InvoiceLine] = Field(default_factory=default_lines, min_length=1, max_length=50)

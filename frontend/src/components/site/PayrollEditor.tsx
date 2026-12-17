@@ -20,12 +20,13 @@ type Props = {
   month: string;
   deleting: boolean;
   confirmSave?: boolean;
+  lockedDraft?: boolean;
   onDirty: (value: boolean) => void;
   onBusy: (value: boolean) => void;
   onReload: () => Promise<void>;
 };
 
-export default function PayrollEditor({ draft, month, deleting, confirmSave = false, onDirty, onBusy, onReload }: Props) {
+export default function PayrollEditor({ draft, month, deleting, confirmSave = false, lockedDraft = false, onDirty, onBusy, onReload }: Props) {
   const qc = useQueryClient();
   const register = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -35,6 +36,7 @@ export default function PayrollEditor({ draft, month, deleting, confirmSave = fa
   const [notes, setNotes] = useState(draft.payroll?.notes ?? "");
   const [dirty, setDirty] = useState(false);
   const [attendanceRefs, setAttendanceRefs] = useState<Record<string, number>>(draft.payroll?.attendance_refs ?? {});
+  const [lockedRefs, setLockedRefs] = useState<Record<string, number>>({});
   const [responsibility, setResponsibility] = useState<"Agency" | "Client">(draft.payroll?.cost_responsibility ?? "Agency");
   const [problem, setProblem] = useState("");
   const [issue, setIssue] = useState<PayrollIssue>();
@@ -113,7 +115,7 @@ export default function PayrollEditor({ draft, month, deleting, confirmSave = fa
     mutationFn: async (format?: "pdf" | "xlsx") => {
       if (saved && !dirty && format) { await downloadPayroll(saved, format); return saved; }
       const record = await apiPost<PayrollRecord>("/admin/payroll", {
-        ...payload, revision: saved?.revision ?? null, created_at: saved?.created_at ?? null,
+        ...payload, ...(lockedDraft ? {locked_attendance_refs: lockedRefs}: {}), revision: saved?.revision ?? null, created_at: saved?.created_at ?? null,
       });
       setSaved(record); setDirty(false); onDirty(false); setProblem(""); setIssue(undefined);
       const byId = new Map(record.lines.map((line) => [line.assignment_id, line]));
@@ -134,7 +136,7 @@ export default function PayrollEditor({ draft, month, deleting, confirmSave = fa
   const attendanceImport = useMutation({
     onMutate: () => onBusy(true),
     onSettled: () => onBusy(false),
-    mutationFn: () => apiGet<AttendanceSummary>(`${OPS}/attendance-summary?company_id=${draft.company.id}&month=${month}`),
+    mutationFn: async () => lockedDraft ? (await apiGet<{attendance:AttendanceSummary}>(`${OPS}/attendance/access/phase2/locked-draft?company_id=${draft.company.id}&month=${month}`)).attendance : apiGet<AttendanceSummary>(`${OPS}/attendance-summary?company_id=${draft.company.id}&month=${month}`),
     onSuccess: (summary) => {
       qc.setQueryData(["ops", "attendance-coverage", draft.company.id, month], summary);
       if (!summary.approved_days) { setProblem(summary.draft_days ? `${summary.draft_days} saved attendance days are still drafts without any approved entries. In Attendance Tracker, select those dates and click Approve selected days, or use Save & approve for payroll when saving changes. Then import again.` : "No approved attendance exists for this company and month. Check the company and month, then save and approve attendance in Attendance Tracker."); return; }
@@ -145,16 +147,21 @@ export default function PayrollEditor({ draft, month, deleting, confirmSave = fa
       setRows((items) => items.map((r) => {
         return importPayrollAttendance(r, byId.get(r.assignment_id), monthDays, sundays.length);
       }));
-      setAttendanceRefs(Object.fromEntries(summary.sheets.map((s) => [s.id, s.revision]))); change();
+      const refs=Object.fromEntries(summary.sheets.map((s) => [s.id, s.revision]));
+      if (lockedDraft) setLockedRefs(refs);
+      setAttendanceRefs(refs); change();
       toast.success(`Imported ${summary.approved_days} payroll-ready days. Review daily and overtime rates.`);
     }, onError: (e) => setProblem(operationError(e)),
   });
+  const initialized=useRef(false);
+  useEffect(()=>{if(lockedDraft && !saved && !initialized.current){initialized.current=true;attendanceImport.mutate();}}, [lockedDraft, saved]);
   const linkedAttendance = Object.keys(attendanceRefs).length;
   const coverage = useQuery({ queryKey: ["ops", "attendance-coverage", draft.company.id, month], queryFn: () => apiGet<AttendanceSummary>(`${OPS}/attendance-summary?company_id=${draft.company.id}&month=${month}`), enabled: rows.length > 0 });
   const locked = deleting || save.isPending || attendanceImport.isPending;
   const startSave = (format?: "pdf" | "xlsx") => {
     if (locked) return;
     if (!(saved && !dirty && format)) {
+      if (lockedDraft && !Object.keys(lockedRefs).length) {setProblem("Import locked attendance before saving this draft.");return;}
       if (!selected) { setProblem("Select at least one employee to include in payroll."); return; }
       const next = firstPayrollIssue(rows, monthDays, sundays.length);
       if (next) { focusIssue(next); return; }
@@ -196,7 +203,7 @@ export default function PayrollEditor({ draft, month, deleting, confirmSave = fa
         </div>
 
         <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
-          <div className="grid items-end gap-4 sm:grid-cols-2"><div><Label htmlFor="payroll-responsibility" className="mb-2 block">Who pays these salaries?</Label><select id="payroll-responsibility" className={selectClass} value={responsibility} onChange={(e) => { setResponsibility(e.target.value as "Agency" | "Client"); change(); }}><option value="Agency">Agency pays salaries</option><option value="Client">Client pays directly (reference payroll)</option></select></div><Button type="button" variant="outline" disabled={locked || !rows.length} onClick={() => attendanceImport.mutate()}>Import payroll-ready attendance</Button></div>
+          <div className="grid items-end gap-4 sm:grid-cols-2"><div><Label htmlFor="payroll-responsibility" className="mb-2 block">Who pays these salaries?</Label><select id="payroll-responsibility" className={selectClass} value={responsibility} onChange={(e) => { setResponsibility(e.target.value as "Agency" | "Client"); change(); }}><option value="Agency">Agency pays salaries</option><option value="Client">Client pays directly (reference payroll)</option></select></div><Button type="button" variant="outline" disabled={locked || !rows.length} onClick={() => attendanceImport.mutate()}>{lockedDraft ? "Import locked attendance" : "Import payroll-ready attendance"}</Button></div>
           {coverage.data && <div className={`rounded-lg border p-3 text-sm ${coverage.data.draft_days ? "border-amber-200 bg-amber-50 text-amber-900" : "border-slate-200 bg-slate-50 text-slate-600"}`} data-testid="payroll-attendance-coverage"><p>{coverage.data.approved_days} approved attendance days · {coverage.data.draft_days ?? 0} dates with remaining draft entries</p>{!!coverage.data.draft_days && <><p className="mt-2">Only approved employee rows enter payroll. Review remaining unmarked or draft entries in Attendance Tracker, select those dates and click <strong>Approve selected days</strong>, or use <strong>Save &amp; approve for payroll</strong> when saving changes. Then import again here.</p><details className="mt-2"><summary className="cursor-pointer">Dates with remaining draft entries</summary><ul className="mt-2 space-y-1">{coverage.data.draft_sheets?.map(day => <li key={day.id}>{formatIndianDate(day.date)}{day.unmarked_count ? ` · ${day.unmarked_count} unmarked employees` : ""}{day.review_required ? " · review notes required" : ""}{day.future ? " · future date" : ""}</li>)}</ul></details></>}</div>}
           {linkedAttendance ? <div className="space-y-2 text-xs text-slate-600"><p>Linked to {linkedAttendance} payroll-ready attendance dates. {monthlyRegisterEnabled ? "Days present" : "Worked days"} and overtime hours were imported. Editing attendance switches this payroll to manual values.</p><details><summary className="cursor-pointer">Review covered dates</summary><p className="mt-2">{coverage.isPending ? "Loading covered dates…" : coverage.isError ? "Could not load dates. Import attendance again to review." : coverage.data?.sheets.filter((s) => s.id in attendanceRefs).map((s) => formatIndianDate(s.date)).join(", ") || "Attendance records changed. Import attendance again."}</p><p className="mt-2">References are checked again when payroll is saved. Import again after attendance changes.</p></details><Button type="button" variant="outline" size="sm" onClick={() => { setAttendanceRefs({}); change(); }}>Use manual attendance</Button></div> : <p className="text-xs text-slate-500">Manual attendance. Import approved attendance to fill {monthlyRegisterEnabled ? "days present" : "worked days"} and overtime hours. Client-paid registers are excluded from agency salary balances and company payroll costs.</p>}
         </div>

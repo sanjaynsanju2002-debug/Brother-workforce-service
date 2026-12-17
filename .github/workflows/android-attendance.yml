@@ -1,9 +1,15 @@
 name: Build BWS Attendance Android APK
 on:
   push:
-    branches: [main, 'improve/android-attendance', 'improve/shift-reminders', 'improve/employee-shift-picker', 'improve/employee-profile-header', 'improve/android-startup-fix', 'improve/android-emulator-fix', 'improve/attendance-management-v24']
+    branches: [main, 'improve/android-attendance', 'improve/shift-reminders', 'improve/employee-shift-picker', 'improve/employee-profile-header', 'improve/android-startup-fix', 'improve/android-emulator-fix', 'improve/attendance-management-v24', 'improve/workforce-phase2-v25']
     paths: ['android-attendance/**', '.github/workflows/android-attendance.yml']
   workflow_dispatch:
+    inputs:
+      production_release:
+        description: "Require dedicated production signing key (main only)"
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -39,8 +45,29 @@ jobs:
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null
           set -o pipefail
           sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
-      - name: Build and verify signed pilot APK
-        run: bash android-attendance/build-apk.sh
+      - name: Build CI pilot APK
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.production_release) }}
+        shell: bash
+        run: |
+          echo "CI pilot build — not for long-term production updates"
+          bash android-attendance/build-apk.sh
+      - name: Build and verify production APK
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.production_release && github.ref == 'refs/heads/main' }}
+        env:
+          BWS_KEYSTORE_B64: ${{ secrets.BWS_ANDROID_KEYSTORE_B64 }}
+          BWS_KEY_ALIAS: ${{ secrets.BWS_ANDROID_KEY_ALIAS }}
+          BWS_STORE_PASSWORD: ${{ secrets.BWS_ANDROID_STORE_PASSWORD }}
+          BWS_KEY_PASSWORD: ${{ secrets.BWS_ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${BWS_KEYSTORE_B64:?Dedicated release key is required}" "${BWS_KEY_ALIAS:?}" "${BWS_STORE_PASSWORD:?}" "${BWS_KEY_PASSWORD:?}"
+          key="$RUNNER_TEMP/bws-release.jks"
+          umask 077
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$BWS_KEYSTORE_B64" | base64 -d > "$key"
+          export BWS_KEYSTORE="$key"
+          bash android-attendance/build-apk.sh
       - name: Smoke test on Android 14
         shell: bash
         run: |

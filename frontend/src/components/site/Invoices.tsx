@@ -22,7 +22,7 @@ type CompanyInput = { name: string; address: string; gstin: string };
 type Company = CompanyInput & { id: string; created_at: string };
 type PaymentStatus = "Pending" | "Partially Paid" | "Paid";
 type Line = InvoiceItem;
-type Form = { billing_mode: InvoiceBillingMode; company_id: string | null; invoice_number: string; client_name: string; client_address: string; client_gstin: string; invoice_date: string; due_date: string; service_month: string; billing_period: string; supplier: Profile; lines: Line[]; service_percentage: string; fixed_service_charge: string | null; esi_percentage: string; pf_percentage: string; cgst_percentage: string | null; sgst_percentage: string | null; gst_amount: string; notes: string };
+type Form = { locked_attendance_refs?: Record<string,number>; billing_mode: InvoiceBillingMode; company_id: string | null; invoice_number: string; client_name: string; client_address: string; client_gstin: string; invoice_date: string; due_date: string; service_month: string; billing_period: string; supplier: Profile; lines: Line[]; service_percentage: string; fixed_service_charge: string | null; esi_percentage: string; pf_percentage: string; cgst_percentage: string | null; sgst_percentage: string | null; gst_amount: string; notes: string };
 export type InvoiceDraftSeed = Partial<Form>;
 type Totals = { line_amounts: Record<string, string>; base_amount: string; service_charge: string; esi_amount: string; pf_amount: string; subtotal: string; cgst_amount: string; sgst_amount: string; gst_amount: string; total: string };
 type Invoice = Omit<Form, "due_date" | "service_month"> & { due_date: string | null; service_month: string | null; id: string; invoice_number: string; revision: number; totals: Totals; payment_status: PaymentStatus; opening_paid_amount?: string | null; payments?: PaymentEntry[]; follow_up_date?: string | null; created_at: string; updated_at: string };
@@ -46,7 +46,7 @@ function formData(form: Form) {
 
 function fromInvoice(invoice: Invoice): Form {
   const { company_id, invoice_number, client_name, client_address, client_gstin, invoice_date, due_date, service_month, billing_period, supplier, lines, service_percentage, fixed_service_charge = null, esi_percentage = "0", pf_percentage = "0", cgst_percentage, sgst_percentage, gst_amount, notes } = invoice;
-  return { billing_mode: invoice.billing_mode || "managed_services", company_id: company_id || null, invoice_number, client_name, client_address, client_gstin, invoice_date, due_date: due_date || "", service_month: service_month || "", billing_period, supplier: { ...supplier }, lines: editableInvoiceItems(lines, invoice.totals.line_amounts), service_percentage, fixed_service_charge, esi_percentage, pf_percentage, cgst_percentage: cgst_percentage ?? null, sgst_percentage: sgst_percentage ?? null, gst_amount, notes };
+  return { locked_attendance_refs:invoice.locked_attendance_refs, billing_mode: invoice.billing_mode || "managed_services", company_id: company_id || null, invoice_number, client_name, client_address, client_gstin, invoice_date, due_date: due_date || "", service_month: service_month || "", billing_period, supplier: { ...supplier }, lines: editableInvoiceItems(lines, invoice.totals.line_amounts), service_percentage, fixed_service_charge, esi_percentage, pf_percentage, cgst_percentage: cgst_percentage ?? null, sgst_percentage: sgst_percentage ?? null, gst_amount, notes };
 }
 
 function errorMessage(error: unknown) {
@@ -223,6 +223,7 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
   const saveAs = (format?: "pdf" | "xlsx") => {
     if (needsDraftCompany) return;
     if (!(format && saved && !dirty) && !formRef.current?.reportValidity()) return;
+    if (form.locked_attendance_refs && Object.keys(form.locked_attendance_refs).length && !(format && saved && !dirty) && !window.confirm("Approve and save this attendance-based invoice with the displayed amounts and taxes?")) return;
     setProblem("");
     save.mutate(format);
   };

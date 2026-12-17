@@ -51,7 +51,7 @@ public class StartupSmoke extends Instrumentation {
                         JobScheduler scheduler=(JobScheduler)c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
                         require(scheduler.getAllPendingJobs().stream().anyMatch(job->job.getId()==7131),"Reminder job missing");
                     }finally{clear.invoke(null,screen);}
-                    JSONObject dashboard=new JSONObject("{\"employee\":{\"full_name\":\"Smoke Test Employee\",\"company_name\":\"Example Company\",\"employee_id\":\"TEST-001\"},\"today\":{\"attendance_date\":\"2026-12-16\",\"state\":\"unmarked\"},\"schedule\":{\"attendance_date\":\"2026-12-16\",\"duty\":\"Morning\",\"self_select\":true,\"configured\":true},\"recent\":[]}");
+                    JSONObject dashboard=new JSONObject("{\"employee\":{\"full_name\":\"Smoke Test Employee\",\"company_name\":\"Example Company\",\"employee_id\":\"TEST-001\",\"role\":\"Assembler\"},\"today\":{\"attendance_date\":\"2026-12-16\",\"state\":\"unmarked\"},\"schedule\":{\"attendance_date\":\"2026-12-16\",\"duty\":\"Morning\",\"self_select\":true,\"configured\":true},\"recent\":[]}");
                     Method set=screen.getClass().getDeclaredMethod("setDashboard",JSONObject.class);set.setAccessible(true);set.invoke(screen,dashboard);
                     Method render=screen.getClass().getDeclaredMethod("renderDashboard");render.setAccessible(true);render.invoke(screen);
                     View root=screen.getWindow().getDecorView();
@@ -60,6 +60,9 @@ public class StartupSmoke extends Instrumentation {
                     require(contains(root,"Morning Shift"),"Shift picker missing");
                     require(contains(root,"Present")&&contains(root,"Absent")&&contains(root,"Half-day"),"Status controls missing");
                     require(contains(root,"Monthly attendance calendar")&&contains(root,"Request leave")&&contains(root,"Request attendance correction")&&contains(root,"Notification history"),"New attendance controls missing");
+                    require(contains(root,"Digital employee ID")&&contains(root,"Check for app update"),"Phase 2 employee controls missing");
+                    Method id=screen.getClass().getDeclaredMethod("renderEmployeeId");id.setAccessible(true);id.invoke(screen);
+                    require(contains(screen.getWindow().getDecorView(),"TEST-001")&&contains(screen.getWindow().getDecorView(),"Assembler")&&contains(screen.getWindow().getDecorView(),"Example Company"),"Digital employee ID failed to render");
                     Method calendar=screen.getClass().getDeclaredMethod("renderCalendar",JSONObject.class);calendar.setAccessible(true);
                     calendar.invoke(screen,new JSONObject("{\"month\":\"2026-12\",\"locked\":true,\"days\":[{\"attendance_date\":\"2026-12-01\",\"status\":\"Present\",\"shift\":\"Morning\",\"payroll_ready\":true}]}"));
                     require(contains(screen.getWindow().getDecorView(),"Month locked by owner")&&contains(screen.getWindow().getDecorView(),"1\nP"),"Calendar failed to render");

@@ -36,6 +36,6 @@ else
   "$tools/apksigner" sign --ks "$key" --ks-key-alias bwsattendancepilot --ks-pass pass:android \
     --key-pass pass:android --out build/BWS_Attendance.apk build/aligned.apk
 fi
-"$tools/apksigner" verify --verbose build/BWS_Attendance.apk
+"$tools/apksigner" verify --verbose --print-certs build/BWS_Attendance.apk
 "$tools/aapt2" dump badging build/BWS_Attendance.apk
 sha256sum build/BWS_Attendance.apk

@@ -928,3 +928,136 @@ async def test_attendance_management_requests_calendar_and_month_lock(store):
         for fmt,magic in (("xlsx",b"PK"),("pdf",b"%PDF")):
             report=await c.get(ops+"/attendance-register/download/"+fmt,params={"company_id":co["id"],"month":prev.isoformat()[:7]})
             assert report.status_code == 200 and report.content.startswith(magic)
+
+
+@pytest.mark.asyncio
+async def test_phase2_client_isolation_overtime_lock_and_financial_drafts(store):
+    from lib import shift_reminders as sr
+    async with session() as owner, session() as verifier:
+        await login(owner)
+        co=await company(owner,"Phase 2 QA"); other=await company(owner,"Private QA")
+        cid=co["id"]
+        last=date.fromisoformat(today()).replace(day=1)-timedelta(days=1)
+        # Choose a completed month even on the first day of the month.
+        if date.fromisoformat(today()).day==1: last=last.replace(day=1)-timedelta(days=1)
+        month=last.isoformat()[:7]; day=last.isoformat()
+        p=await person(owner,cid,"Phase2 worker",employee_id="P2-TEST",start_date=day)
+        route="/api/admin/operations"; base=route+"/attendance/access"; v2=base+"/phase2"; client="/api/admin/client-attendance"
+        assert (await owner.put(base+"/schedule/config",params={"company_id":cid},json=sr.defaults())).status_code==200
+        account=await owner.post("/api/admin/team",json={"name":"Site supervisor","username":"phase2.client","pin":"65432198","role":"client","company_ids":[cid]})
+        assert account.status_code==200,account.text
+        assert (await verifier.post("/api/admin/login",json={"username":"phase2.client","pin":"65432198"})).status_code==200
+        assert (await verifier.get(client+"/companies")).json()==[{"id":cid,"name":co["name"]}]
+        assert (await verifier.get(client+"/month",params={"company_id":other["id"],"month":month})).status_code==403
+        assert (await verifier.get("/api/admin/payroll")).status_code==403
+        body={"company_id":cid,"attendance_date":day,"rows":[{"assignment_id":p["id"],"status":"Present"}]}
+        saved=await owner.put(route+"/attendance",json=body); assert saved.status_code==200,saved.text
+        sheet=saved.json()
+        approved=await owner.post(route+"/attendance/"+sheet["id"]+"/approve",json={"revision":sheet["revision"]});assert approved.status_code==200,approved.text
+        ot={"company_id":cid,"attendance_date":day,"assignment_id":p["id"],"revision":approved.json()["revision"],"hours":"2.50","reason":"Verified overtime"}
+        assert (await verifier.post(v2+"/overtime",json=ot)).status_code==403
+        changed=await owner.post(v2+"/overtime",json=ot);assert changed.status_code==200,changed.text
+        assert (await owner.post(v2+"/overtime",json=ot)).status_code==409
+        lock={"company_id":cid,"month":month,"locked":True,"reason":"Reviewed register"}
+        assert (await owner.post(base+"/management/period",json=lock)).status_code==409
+        assert (await owner.get(v2+"/locked-draft",params={"company_id":cid,"month":month})).status_code==409
+        report=(await verifier.get(client+"/month",params={"company_id":cid,"month":month})).json()
+        assert report["rows"][0]["overtime_hours"]=="2.50"
+        assert "salary" not in str(report["rows"])
+        verify={"company_id":cid,"month":month,"fingerprint":report["fingerprint"],"decision":"Approved","reason":"Reviewed company register"}
+        result=await verifier.post(client+"/verify",json=verify);assert result.status_code==200,result.text
+        result=await owner.post(base+"/management/period",json=lock);assert result.status_code==200,result.text
+        assert (await owner.post(v2+"/overtime",json={**ot,"revision":changed.json()["revision"]})).status_code==409
+        d=await owner.get(v2+"/locked-draft",params={"company_id":cid,"month":month});assert d.status_code==200,d.text
+        data=d.json();assert Decimal(data["billable_days"])==1 and Decimal(data["overtime_hours"])==Decimal("2.50")
+        assert not store.payroll.records and not store.invoices.records
+        refs={s["id"]:s["revision"] for s in data["attendance"]["sheets"]}
+        payroll_body={"company_id":cid,"month":month,"attendance_refs":refs,"locked_attendance_refs":refs,"lines":[{"assignment_id":p["id"],"worked_days":"1","daily_rate":"500","overtime_hours":"2.5","overtime_rate":"100"}]}
+        payroll_saved=await owner.post("/api/admin/payroll",json=payroll_body)
+        assert payroll_saved.status_code==200,payroll_saved.text
+        invoice_body={**invoice_payload(),"company_id":cid,"client_name":co["name"],"service_month":month,"locked_attendance_refs":refs}
+        invoice_saved=await owner.post("/api/admin/invoices",json=invoice_body)
+        assert invoice_saved.status_code==200,invoice_saved.text
+        assert invoice_saved.json()["locked_attendance_refs"]==refs
+        assert (await owner.post(base+"/management/period",json={**lock,"locked":False,"reason":"Correction necessary"})).status_code==200
+        payload={"company_id":cid,"month":month,"locked_attendance_refs":refs,"lines":[{"assignment_id":p["id"],"worked_days":"1","daily_rate":"500"}]}
+        assert (await owner.post("/api/admin/payroll",json=payload)).status_code==409
+        assert (await owner.post("/api/admin/invoices",json={**invoice_body,"request_id":str(uuid4())})).status_code==409
+        tomorrow=date.fromisoformat(today())+timedelta(days=1); week=tomorrow-timedelta(days=tomorrow.weekday())
+        plan={"company_id":cid,"week_start":week.isoformat(),"entries":[{"assignment_id":p["id"],"attendance_date":tomorrow.isoformat(),"duty":"Night"}]}
+        assert (await owner.put(v2+"/weekly-plan",json=plan)).status_code==200
+        r=await owner.get(v2+"/weekly-plan",params={"company_id":cid,"week_start":week.isoformat()})
+        assert r.status_code==200 and r.json()["people"][0]["days"][tomorrow.isoformat()]["duty"]=="Night"
+        assert (await owner.put(v2+"/staffing-target",json={"company_id":cid,"target":5})).status_code==200
+        alert=await owner.get(v2+"/alerts",params={"company_id":cid,"report_date":day})
+        assert alert.status_code==200 and alert.json()["shortage"]==4
+
+
+def test_phase2_authenticated_backup_integrity():
+    from lib.automatic_backups import encrypt,decrypt
+    from cryptography.exceptions import InvalidTag
+    key=os.urandom(32); name="private/qa.bwsbak"; sample=b"synthetic backup data"
+    encrypted=encrypt(sample,key,name)
+    assert sample not in encrypted and decrypt(encrypted,key,name)==sample
+    with pytest.raises(InvalidTag): decrypt(encrypted[:-1]+bytes([encrypted[-1]^1]),key,name)
+    with pytest.raises(InvalidTag): decrypt(encrypted,os.urandom(32),name)
+    with pytest.raises(InvalidTag): decrypt(encrypted,key,"other")
+
+@pytest.mark.asyncio
+async def test_phase2_backup_export_recovery_round_trip(store,monkeypatch):
+    from lib import automatic_backups as auto,shift_reminders as sr
+    from botocore.exceptions import ClientError
+    from lib.ledger import today
+    class FakeStorage:
+        def __init__(self): self.records={}
+        def head_object(self,**kw):
+            if kw["Key"] not in self.records: raise ClientError({"Error":{"Code":"404"}},"HeadObject")
+        def put_object(self,**kw): self.records[kw["Key"]]=(kw["Body"],kw["Metadata"])
+        def get_object(self,**kw):
+            body,metadata=self.records[kw["Key"]]
+            return {"Body":io.BytesIO(body),"Metadata":metadata}
+    fake=FakeStorage();monkeypatch.setattr(auto,"storage",lambda:(fake,"qa"))
+    monkeypatch.setenv("BWS_BACKUP_KEY","ab"*32);monkeypatch.setenv("R2_BUCKET","qa");monkeypatch.setenv("R2_ENDPOINT","https://test.invalid")
+    async with session() as c:
+        await login(c)
+        co=await company(c,"Private Backup QA")
+        await c.put("/api/admin/operations/attendance/access/schedule/config",params={"company_id":co["id"]},json=sr.defaults())
+        await c.put("/api/admin/operations/attendance/access/phase2/staffing-target",json={"company_id":co["id"],"target":7})
+        a=await auto.run_backup()
+        assert a["date"]==today() and not a["already_exists"]
+        assert (await auto.run_backup())["already_exists"]
+        raw=auto.recover_backup(today())
+        _,data=backups.read_archive(raw)
+        assert any(r["id"]==co["id"] and r["staffing_target"]==7 for r in data["attendance_shift_configs"])
+        downloaded=await c.get("/api/admin/backups/automatic/"+today()+"/download")
+        assert downloaded.status_code==200 and downloaded.content==raw
+        # Simulate a removed schedule record in the isolated fake database only.
+        await store.attendance_shift_configs.delete_one({"_id":co["id"]})
+        files={"file":("qa.zip",raw,"application/zip")}
+        preview=await c.post("/api/admin/backups/inspect",files=files)
+        assert preview.status_code==200 and preview.json()["counts"]["attendance_shift_configs"]["new"]==1
+        restored=await c.post("/api/admin/backups/restore",files=files,data={"sha256":preview.json()["sha256"]})
+        assert restored.status_code==200,restored.text
+        assert (await store.attendance_shift_configs.find_one({"_id":co["id"]}))["staffing_target"]==7
+        async with session() as unauthed:
+            assert (await unauthed.get("/api/admin/backups/automatic/"+today()+"/download")).status_code==401
+
+@pytest.mark.asyncio
+async def test_phase2_absence_streak_excludes_planned_days_off(store):
+    from lib import shift_reminders as sr
+    async with session() as c:
+        await login(c);co=await company(c,"Absence streak QA");cid=co["id"]
+        last=date.fromisoformat(today())-timedelta(days=1)
+        first=last-timedelta(days=2)
+        worker=await person(c,cid,"QA Absentee",start_date=first.isoformat())
+        root="/api/admin/operations";access=root+"/attendance/access"
+        cfg=sr.defaults();cfg["holidays"]=[(first+timedelta(days=1)).isoformat()]
+        assert (await c.put(access+"/schedule/config",params={"company_id":cid},json=cfg)).status_code==200
+        for day in (first,last):
+            response=await c.put(root+"/attendance",json={"company_id":cid,"attendance_date":day.isoformat(),"rows":[{"assignment_id":worker["id"],"status":"Absent"}]})
+            assert response.status_code==200,response.text
+            sheet=response.json()
+            assert (await c.post(root+"/attendance/"+sheet["id"]+"/approve",json={"revision":sheet["revision"]})).status_code==200
+        response=await c.get(access+"/phase2/alerts",params={"company_id":cid,"report_date":last.isoformat()})
+        assert response.status_code==200,response.text
+        assert response.json()["absence_alerts"][0]["dates"]==[last.isoformat(),first.isoformat()]

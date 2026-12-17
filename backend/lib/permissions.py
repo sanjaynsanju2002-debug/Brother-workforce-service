@@ -13,6 +13,8 @@ def permits(role: str, path: str, method: str) -> bool:
         return True
     if path in {"/api/admin/me", "/api/admin/logout"}:
         return True
+    if role == "client":
+        return (method == "GET" and path in {"/api/admin/client-attendance/companies", "/api/admin/client-attendance/month"}) or (method == "POST" and path == "/api/admin/client-attendance/verify")
     if method == "DELETE":
         return False  # destructive removal is owner-only
     if role == "viewer" and method not in READ:

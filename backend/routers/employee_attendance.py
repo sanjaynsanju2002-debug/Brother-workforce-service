@@ -5,6 +5,7 @@ import hmac
 import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
+from contextlib import AsyncExitStack
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -147,7 +148,7 @@ def _state(sheet: dict | None, row: dict | None, fallback_date: str) -> dict:
     if not sheet or not row:
         return {
             "attendance_date": fallback_date, "state": "not_checked_in", "status": "Unmarked",
-            "shift": None, "check_in_at": None, "check_out_at": None, "payroll_ready": False,
+            "shift": None, "check_in_at": None, "check_out_at": None, "payroll_ready": False, "overtime_hours": "0",
         }
     payroll_ready = attendance_row_payroll_ready(sheet, row)
     status = row.get("status", "Unmarked")
@@ -160,7 +161,7 @@ def _state(sheet: dict | None, row: dict | None, fallback_date: str) -> dict:
     return {
         "attendance_date": sheet["attendance_date"], "state": state, "status": status,
         "shift": row.get("shift") or "General", "check_in_at": row.get("check_in_at"),
-        "check_out_at": row.get("check_out_at"), "payroll_ready": payroll_ready,
+        "check_out_at": row.get("check_out_at"), "payroll_ready": payroll_ready, "overtime_hours": str(row.get("overtime_hours", "0")),
     }
 
 
@@ -533,23 +534,27 @@ async def assign_shift_bulk(company_id: str, payload: sr.BulkDuty):
     people = await db.assignments.find({"client_id": company_id, "id": {"$in": ids}}).to_list(200)
     if len(people) != len(ids):
         raise HTTPException(422, "All employees must belong to this company")
-    count = 0
-    day = payload.start_date
-    while day <= payload.end_date:
-        day_str = day.isoformat()
-        for person in people:
-            if not active_on(person, day_str):
-                continue
-            record_id = key("shift", person["id"], day_str)
-            if payload.duty == "Default":
-                await db.attendance_shift_overrides.delete_one({"_id": record_id})
-            else:
-                await db.attendance_shift_overrides.update_one({"_id": record_id}, {"$set": {
-                    "company_id": company_id, "assignment_id": person["id"], "attendance_date": day_str,
-                    "duty": payload.duty, "source": "admin",
-                }}, upsert=True)
-            count += 1
-        day += timedelta(days=1)
+    months = sorted({(payload.start_date + timedelta(days=i)).isoformat()[:7] for i in range((payload.end_date-payload.start_date).days+1)})
+    async with AsyncExitStack() as stack:
+        for month in months:
+            await stack.enter_async_context(period_guard(db, company_id, month))
+        count = 0
+        day = payload.start_date
+        while day <= payload.end_date:
+            day_str = day.isoformat()
+            for person in people:
+                if not active_on(person, day_str):
+                    continue
+                record_id = key("shift", person["id"], day_str)
+                if payload.duty == "Default":
+                    await db.attendance_shift_overrides.delete_one({"_id": record_id})
+                else:
+                    await db.attendance_shift_overrides.update_one({"_id": record_id}, {"$set": {
+                        "company_id": company_id, "assignment_id": person["id"], "attendance_date": day_str,
+                        "duty": payload.duty, "source": "admin",
+                    }}, upsert=True)
+                count += 1
+            day += timedelta(days=1)
     return {"updated": count}
 
 
@@ -745,6 +750,12 @@ async def change_period(payload: PeriodChange, request: Request):
                 unresolved += sum(bool(row["issue"]) for row in rows)
             if unresolved:
                 raise HTTPException(409, f"{unresolved} employee-days need attendance or approval before locking. Review the register.")
+            from routers.workforce_phase2 import client_companies_for, monthly_snapshot
+            if await client_companies_for(payload.company_id):
+                report = await monthly_snapshot(payload.company_id, payload.month)
+                if not report["current_verification"]:
+                    raise HTTPException(409, "The assigned client verifier must approve the current monthly attendance before locking.")
+
         event = {"timestamp": utcnow(), "actor": request.state.admin["name"], "locked": payload.locked, "reason": payload.reason}
         await db.attendance_periods.update_one({"_id": period["_id"], "writer": period["writer"]}, {"$set": {
             "locked": payload.locked, "history": [*period.get("history", []), event]}})
@@ -945,3 +956,15 @@ async def _remember_notice(person, day, event):
             "created_at": utcnow(), "type": "Reminder offered to device", "message": event["message"]})
     except DuplicateKeyError:
         pass
+
+
+@router.get("/app-release")
+async def app_release():
+    """Public non-sensitive release metadata; never offers a pilot as a trusted update."""
+    import os
+    trusted=os.getenv("BWS_ANDROID_SIGNER_SHA256","").strip().lower()
+    if len(trusted)!=64:
+        return {"release":None}
+    doc=await db.settings.find_one({"id":"attendance_release"}) or {}
+    release=doc.get("release")
+    return {"release":release if release and release.get("signer_sha256")==trusted else None}
