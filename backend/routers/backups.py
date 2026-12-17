@@ -12,7 +12,7 @@ from bson import json_util
 from bson.binary import Binary
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response, StreamingResponse
-from pydantic import ValidationError
+from pydantic import StrictBool, ValidationError
 from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 from starlette.background import BackgroundTask
@@ -40,9 +40,17 @@ from lib.attendance_management import period_guard, period_id
 from models.operations import AttendancePeriod, AttendanceReviewRequest, AttendanceNotice, AttendanceRecord, RequirementRecord, RecruitmentRecord, DocumentRecord, AuditRecord
 
 router = APIRouter(prefix="/admin/backups", dependencies=[Depends(require_owner)])
+
+
+class StoredInvoiceCompany(InvoiceCompany):
+    # Archive state is written by the company routes. Older billing-only records may predate created_at.
+    archived: StrictBool = False
+    created_at: datetime | None = None
+
+
 BASE_COLLECTIONS = ("clients", "invoice_companies", "workers", "jobs", "assignments", "company_requests", "shortlists", "invoices", "payroll", "expenses", "resume_files", "client_logos", "settings")
 COLLECTIONS = (*BASE_COLLECTIONS, "cash_scenarios", "cash_events", "employee_requests", "work_tasks", "month_reviews", "quotations", "attendance", "staffing_requirements", "recruitment", "documents", "audit_events", "capital_contributions", "balance_sheets", "accounting_vouchers", "bank_accounts", "bank_statement_rows", "bank_entries", "bank_links", "bank_periods", "attendance_requests", "attendance_notification_history", "attendance_shift_configs", "attendance_shift_overrides", "attendance_periods")
-MODELS = {"attendance_periods": AttendancePeriod, "attendance_requests": AttendanceReviewRequest, "attendance_notification_history": AttendanceNotice, "cash_scenarios": CashScenario, "cash_events": CashEvent, "employee_requests": EmployeeRequest, "work_tasks": WorkTask, "month_reviews": MonthReview, "quotations": Quote, "bank_accounts": BankAccount, "bank_statement_rows": StatementRow, "bank_entries": BankEntry, "bank_links": BankLink, "bank_periods": BankPeriod, "balance_sheets": BalanceSheetRecord, "accounting_vouchers": PostedVoucher, "capital_contributions": CapitalRecord, "attendance": AttendanceRecord, "staffing_requirements": RequirementRecord, "recruitment": RecruitmentRecord, "documents": DocumentRecord, "audit_events": AuditRecord,"clients": Client, "invoice_companies": InvoiceCompany, "workers": Worker, "jobs": Job,
+MODELS = {"attendance_periods": AttendancePeriod, "attendance_requests": AttendanceReviewRequest, "attendance_notification_history": AttendanceNotice, "cash_scenarios": CashScenario, "cash_events": CashEvent, "employee_requests": EmployeeRequest, "work_tasks": WorkTask, "month_reviews": MonthReview, "quotations": Quote, "bank_accounts": BankAccount, "bank_statement_rows": StatementRow, "bank_entries": BankEntry, "bank_links": BankLink, "bank_periods": BankPeriod, "balance_sheets": BalanceSheetRecord, "accounting_vouchers": PostedVoucher, "capital_contributions": CapitalRecord, "attendance": AttendanceRecord, "staffing_requirements": RequirementRecord, "recruitment": RecruitmentRecord, "documents": DocumentRecord, "audit_events": AuditRecord,"clients": Client, "invoice_companies": StoredInvoiceCompany, "workers": Worker, "jobs": Job,
           "assignments": Assignment, "company_requests": CompanyRequest, "shortlists": Shortlist,
           "invoices": Invoice, "payroll": Payroll, "expenses": Expense}
 MAX_BYTES = 64 * 1024 * 1024
@@ -211,7 +219,13 @@ async def write_backup(output, *, validate=False):
                     if validate:
                         try:
                             validate_record(name, row.copy(), seen)
-                        except (ValueError, KeyError, TypeError, ValidationError, RuntimeError, OverflowError) as exc:
+                        except ValidationError as exc:
+                            issue = exc.errors(include_input=False, include_context=False, include_url=False)[0]
+                            field = next(iter(issue["loc"]), None)
+                            model = MODELS.get(name)
+                            location = f".{field}" if model and field in model.model_fields else ""
+                            raise HTTPException(422, f"A record in {name}{location} could not be verified ({issue['type']}).") from exc
+                        except (ValueError, KeyError, TypeError, RuntimeError, OverflowError) as exc:
                             raise HTTPException(422, f"A record in {name} could not be verified for backup.") from exc
                     if count:
                         write(member, b",")

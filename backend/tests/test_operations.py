@@ -1058,6 +1058,7 @@ async def test_phase2_backup_export_recovery_round_trip(store,monkeypatch):
     async with session() as c:
         await login(c)
         co=await company(c,"Private Backup QA")
+        await store.invoice_companies.insert_one({"id": "archived-billing-qa", "name": "Archived Billing QA", "archived": True})
         await c.put("/api/admin/operations/attendance/access/schedule/config",params={"company_id":co["id"]},json=sr.defaults())
         await c.put("/api/admin/operations/attendance/access/phase2/staffing-target",json={"company_id":co["id"],"target":7})
         a=await auto.run_backup()
@@ -1066,6 +1067,7 @@ async def test_phase2_backup_export_recovery_round_trip(store,monkeypatch):
         raw=auto.recover_backup(today())
         _,data=backups.read_archive(raw)
         assert any(r["id"]==co["id"] and r["staffing_target"]==7 for r in data["attendance_shift_configs"])
+        assert any(r["id"] == "archived-billing-qa" and r["archived"] for r in data["invoice_companies"])
         downloaded=await c.get("/api/admin/backups/automatic/"+today()+"/download")
         assert downloaded.status_code==200 and downloaded.content==raw
         # Simulate a removed schedule record in the isolated fake database only.
