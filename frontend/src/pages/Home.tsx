@@ -38,7 +38,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiGet } from "@/lib/api";
 import { BRAND, IMAGES } from "@/lib/brand";
-import { candidateCopy, useCandidateLanguage } from "@/lib/candidateLanguage";
+import { candidateCopy, useCandidateLanguage, type CandidateLanguage } from "@/lib/candidateLanguage";
 import { trackVisit, watchContactActions } from "@/lib/track";
 import type { Client, Job } from "@/types";
 
@@ -217,6 +217,7 @@ export default function Home() {
           <Heading overline={copy.recruitment} title={copy.jobs} subtitle={copy.jobsIntro + " " + copy.noFee} />
           <CandidateLanguageToggle language={candidateLang} onChange={setCandidateLang} />
         </div>
+        <EngineeringPlasticsTraining language={candidateLang} />
         <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/80 p-4 shadow-sm backdrop-blur" data-reveal>
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-[#0F2444] p-2.5 text-white shadow-lg">
@@ -696,6 +697,44 @@ export default function Home() {
       <Footer />
       <BusinessChat jobs={jobsQuery.data ?? null} clients={clientsQuery.data ?? null} />
     </div>
+  );
+}
+
+function EngineeringPlasticsTraining({ language }: { language: CandidateLanguage }) {
+  const kn = language === "kn";
+  const message = kn
+    ? "ನಮಸ್ಕಾರ BWS, 28 ಡಿಸೆಂಬರ್ 2026ರಂದು ಆರಂಭವಾಗುವ ಇಂಜಿನಿಯರಿಂಗ್ ಪ್ಲಾಸ್ಟಿಕ್ಸ್‌ನ ಉಚಿತ ಯಂತ್ರ ನಿರ್ವಾಹಕರ ತರಬೇತಿಗೆ ನೋಂದಾಯಿಸಲು ಬಯಸುತ್ತೇನೆ."
+    : "Hello BWS, I'd like to register for the free Engineering Plastics machine operator training starting 28 December 2026 in Hebbal, Mysuru.";
+
+  return (
+    <article id="engineering-plastics-training" aria-labelledby="engineering-plastics-training-title" lang={language}
+      className="mt-8 scroll-mt-32 rounded-2xl border border-slate-200 border-l-4 border-l-[#C2410C] bg-white p-5 shadow-sm sm:p-7">
+      <div className="flex flex-wrap items-start justify-between gap-5">
+        <div className="max-w-3xl">
+          <Badge className="bg-orange-50 text-[#9A3412]">{kn ? "ಉಚಿತ ತರಬೇತಿ" : "Free training"}</Badge>
+          <h3 id="engineering-plastics-training-title" className="mt-2 text-2xl font-bold text-[#0F2444]">
+            {kn ? "ಇಂಜೆಕ್ಷನ್ ಮೋಲ್ಡಿಂಗ್ ಯಂತ್ರ ನಿರ್ವಾಹಕರ ತರಬೇತಿ" : "Injection Moulding Machine Operator Training"}
+          </h3>
+          <p className="mt-2 text-slate-700">{kn ? "ಇಂಜಿನಿಯರಿಂಗ್ ಪ್ಲಾಸ್ಟಿಕ್ಸ್ ಮೈಸೂರು ಒಂದು ವಾರದ ಪ್ರಾಯೋಗಿಕ ತರಬೇತಿ ನೀಡುತ್ತದೆ. ಅನುಭವ ಅಗತ್ಯವಿಲ್ಲ." : "Engineering Plastics Mysore offers one week of hands-on training. No experience is required."}</p>
+        </div>
+        <div>
+          <a href={`${BRAND.whatsapp}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer"
+            aria-describedby="engineering-plastics-registration-help"
+            className="inline-flex min-h-11 items-center gap-2 rounded-md bg-[#C2410C] px-5 py-2.5 font-semibold text-white hover:bg-[#9A3412]">
+            <MessageSquare aria-hidden="true" className="h-4 w-4" />
+            {kn ? "ಈಗ ನೋಂದಾಯಿಸಿ" : "Register Now"}
+          </a>
+          <p id="engineering-plastics-registration-help" className="mt-2 text-sm text-slate-600">
+            {kn ? "ಸೀಟಿಗಾಗಿ BWS ಗೆ ವಾಟ್ಸ್ಆ್ಯಪ್‌ನಲ್ಲಿ ಸಂದೇಶ ಕಳುಹಿಸಿ." : "Request a seat with BWS on WhatsApp."}
+          </p>
+        </div>
+      </div>
+      <dl className="mt-5 grid gap-3 border-t border-slate-200 pt-4 text-sm text-slate-700 sm:grid-cols-3">
+        <div><dt className="font-semibold text-[#0F2444]">{kn ? "ಆರಂಭದ ದಿನಾಂಕ" : "Starts"}</dt><dd><time dateTime="2026-12-28">{kn ? "28 ಡಿಸೆಂಬರ್ 2026" : "28 December 2026"}</time></dd></div>
+        <div><dt className="font-semibold text-[#0F2444]">{kn ? "ಸ್ಥಳ" : "Location"}</dt><dd>{kn ? "ಹೆಬ್ಬಾಳ ಕೈಗಾರಿಕಾ ಪ್ರದೇಶ, ಮೇಟಗಳ್ಳಿ, ಮೈಸೂರು" : "Hebbal Industrial Estate, Metagalli, Mysuru"}</dd></div>
+        <div><dt className="font-semibold text-[#0F2444]">{kn ? "ಸೀಟುಗಳು" : "Batch size"}</dt><dd>{kn ? "12 ಸೀಟುಗಳು" : "12 seats"}</dd></div>
+      </dl>
+    </article>
   );
 }
 
