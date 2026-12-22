@@ -4,7 +4,9 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+
+from lib.jobs import DEFAULT_JOB_TITLE, has_job_search_details
 
 
 def _now() -> datetime:
@@ -106,9 +108,9 @@ class JobCreate(BaseModel):
     benefits_kn: Optional[str] = Field(default=None, max_length=4000)
     salary_basis: Optional[str] = Field(default=None, max_length=4000)
     schema_ready: bool = False
-    title: str
-    location: str
-    skill_category: str
+    title: str = DEFAULT_JOB_TITLE
+    location: str = "Mysore, Karnataka"
+    skill_category: str = "Skilled"
     experience: Optional[str] = None
     salary: Optional[str] = None
     shift: Optional[str] = None
@@ -118,21 +120,23 @@ class JobCreate(BaseModel):
     closing_date: Optional[str] = None
     employer_name: Optional[str] = None
 
+    @field_validator("title", "location", "skill_category", "openings", mode="before")
+    @classmethod
+    def use_default_for_blank_field(cls, value, info: ValidationInfo):
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return cls.model_fields[info.field_name].default
+        return value
+
     @model_validator(mode="after")
-    def verified_schema_details(self):
-        if self.schema_ready:
-            fields = (("title", "job title"), ("location", "location"), ("employer_name", "hiring company"),
-                      ("qualification", "qualification / eligibility"), ("working_hours", "working hours / days"))
-            missing = [label for key, label in fields if not (getattr(self, key) or "").strip()]
-            if len((self.description or "").strip()) < 100:
-                missing.append("full job description (at least 100 characters)")
-            if missing:
-                raise ValueError("For job search listings, complete: " + ", ".join(missing) + ". You can turn off job search verification and save the job on your website.")
+    def verify_job_search_details(self):
+        if self.schema_ready and not has_job_search_details(self.model_dump()):
+            self.schema_ready = False
         return self
 
     @field_validator("closing_date")
     @classmethod
     def validate_closing_date(cls, value: Optional[str]) -> Optional[str]:
+        value = value.strip() if value else None
         if not value:
             return None
         try:

@@ -9,7 +9,6 @@ os.environ.setdefault("DB_NAME", "bws_test")
 from lib.frontend import _job_schema
 from lib.jobs import open_jobs_query
 from models.bws import JobCreate
-from pydantic import ValidationError
 import pytest
 
 
@@ -29,6 +28,7 @@ def test_schema_requires_full_description_and_named_employer():
     assert _job_schema({**job, "working_hours": ""}, url) == ""
     assert _job_schema({**job, "employer_name": ""}, url) == ""
     assert _job_schema({**job, "description": "Assembler opening"}, url) == ""
+    assert _job_schema({**job, "title": "Job opening"}, url) == ""
 
 
 def test_open_job_query_includes_undated_jobs_and_excludes_past_dates():
@@ -47,17 +47,19 @@ def verified_job(**changes):
             "schema_ready": True, **changes}
 
 
-@pytest.mark.parametrize("changes,missing", [
-    ({"employer_name": ""}, "hiring company"),
-    ({"working_hours": " "}, "working hours / days"),
-    ({"qualification": None}, "qualification / eligibility"),
-    ({"description": "Brief role"}, "full job description (at least 100 characters)"),
+@pytest.mark.parametrize("changes", [
+    {"title": ""},
+    {"employer_name": ""},
+    {"working_hours": " "},
+    {"qualification": None},
+    {"description": "Brief role"},
 ])
-def test_verified_job_errors_name_the_actual_missing_detail(changes, missing):
-    with pytest.raises(ValidationError) as error:
-        JobCreate(**verified_job(**changes))
-    assert missing in str(error.value)
-    assert "turn off job search verification" in str(error.value)
+def test_incomplete_job_can_be_saved_and_is_ineligible_for_job_search(changes):
+    assert not JobCreate(**verified_job(**changes)).schema_ready
+
+
+def test_full_job_can_still_be_verified_for_job_search():
+    assert JobCreate(**verified_job()).schema_ready
 
 
 def test_confidential_employer_does_not_block_saving_a_website_job():

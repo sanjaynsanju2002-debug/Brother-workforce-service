@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from lib.db import db
-from lib.jobs import open_jobs_query
+from lib.jobs import has_job_search_details, open_jobs_query
 
 
 DOMAIN = "https://brothersworkforcesolutions.in"
@@ -59,7 +59,7 @@ def _job_schema(job: dict, url: str) -> str:
     """Only advertise complete, on-page job descriptions as JobPosting data."""
     description = (job.get("description") or "").strip()
     employer = (job.get("employer_name") or "").strip()
-    if not job.get("schema_ready") or not employer or len(description) < 100 or not all((job.get(key) or "").strip() for key in ("qualification", "working_hours", "location", "title")):
+    if not job.get("schema_ready") or not has_job_search_details(job):
         return ""
     description += "\nQualification: " + job["qualification"] + "\nWorking hours: " + job["working_hours"]
     if job.get("benefits"):

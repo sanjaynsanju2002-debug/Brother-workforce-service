@@ -3,22 +3,12 @@ import type { JobCreate } from "@/types";
 
 export function missingJobSearchDetails(job: JobCreate): string[] {
   const missing = ([
-    ["job title", job.title], ["location", job.location], ["hiring company", job.employer_name],
+    ["job title", job.title.trim().toLowerCase() === "job opening" ? "" : job.title],
+    ["hiring company", job.employer_name],
     ["qualification / eligibility", job.qualification], ["working hours / days", job.working_hours],
   ] as const).filter(([, value]) => !value?.trim()).map(([label]) => label as string);
   if ((job.description || "").trim().length < 100) missing.push("full job description (at least 100 characters)");
   return missing;
-}
-
-export function jobValidationError(job: JobCreate, editing: boolean): string | null {
-  if (!job.title.trim() || !job.location.trim()) return "Title and location are required";
-  if (!Number.isInteger(job.openings) || job.openings < 1) return "Enter at least 1 opening";
-  if (!editing && (job.description || "").trim().length < 40) return "Add a full job description with duties, qualifications, skills and working hours";
-  if (job.schema_ready) {
-    const missing = missingJobSearchDetails(job);
-    if (missing.length) return `For job search listings, complete: ${missing.join(", ")}. You can turn off job search verification and save the job on your website.`;
-  }
-  return null;
 }
 
 export function jobSaveError(error: unknown): string {

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
-import { missingJobDetails } from "./jobContent";
-import { jobSaveError, jobValidationError, missingJobSearchDetails } from "./jobValidation";
+import { jobSaveError, missingJobSearchDetails } from "./jobValidation";
 import type { JobCreate } from "@/types";
 
 export const completedCandidateJob: JobCreate = {
@@ -15,18 +14,15 @@ export const completedCandidateJob: JobCreate = {
 
 describe("job search verification", () => {
   it("identifies the hiring company even when all candidate detail fields are filled", () => {
-    expect(missingJobDetails(completedCandidateJob)).toEqual([]);
     expect(missingJobSearchDetails(completedCandidateJob)).toEqual(["hiring company"]);
-    expect(jobValidationError(completedCandidateJob, true)).toContain("hiring company");
   });
-  it("allows a website listing with a confidential employer when verification is off", () => {
-    expect(jobValidationError({ ...completedCandidateJob, schema_ready: false }, true)).toBeNull();
-    expect(jobValidationError({ ...completedCandidateJob, employer_name: "Example company" }, true)).toBeNull();
+  it("uses the default website location when verifying a complete role", () => {
+    expect(missingJobSearchDetails({ ...completedCandidateJob, employer_name: "Example company", location: "" })).toEqual([]);
   });
   it("checks the full description and whitespace-only search requirements", () => {
     const missing = missingJobSearchDetails({ ...completedCandidateJob, employer_name: "Company", working_hours: " ", qualification: "\t", description: "Brief role" });
     expect(missing).toEqual(["qualification / eligibility", "working hours / days", "full job description (at least 100 characters)"]);
-    expect(jobValidationError({ ...completedCandidateJob, openings: 0 }, true)).toBe("Enter at least 1 opening");
+    expect(missingJobSearchDetails({ ...completedCandidateJob, employer_name: "Company", title: "Job opening" })).toEqual(["job title"]);
   });
   it("shows server validation messages instead of a generic save error", () => {
     expect(jobSaveError(new ApiError(422, { detail: [{ msg: "Value error, Hiring company is required", loc: ["body"] }] }))).toBe("Hiring company is required");

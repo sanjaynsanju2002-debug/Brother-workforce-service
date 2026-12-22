@@ -105,15 +105,41 @@ async def test_health_is_unready_without_database_and_ready_after_ping(monkeypat
         assert (await c.post('/api/status', json={"client_name": "spam"})).status_code in {404, 405}
 
 @pytest.mark.asyncio
-async def test_jobs_remain_drafts_until_details_confirmed_and_archive_preserves_links(store):
+async def test_jobs_can_be_saved_and_activated_without_input_and_archive_preserves_links(store):
     async with session() as c:
         await login(c)
-        created = await c.post('/api/admin/jobs', json={"title": "Test role", "location": "Mysore", "skill_category": "General Worker"})
+        created = await c.post('/api/admin/jobs', json={})
         assert created.status_code == 200, created.text
-        job = created.json(); assert job['active'] is False
-        assert (await c.patch(f"/api/admin/jobs/{job['id']}", json={"active": True})).status_code == 422
-        assert (await c.delete(f"/api/admin/jobs/{job['id']}")).status_code == 200
-        assert await store.jobs.find_one({"id": job['id']})
+        job = created.json()
+        assert job["active"] is False
+        assert (job["title"], job["location"], job["openings"]) == ("Job opening", "Mysore, Karnataka", 1)
+        public_path = f"/api/jobs/{job['id']}"
+        admin_path = f"/api/admin/jobs/{job['id']}"
+        assert (await c.get(public_path)).status_code == 404
+        activated = await c.patch(admin_path, json={"active": True})
+        assert activated.status_code == 200, activated.text
+        assert activated.json()["closing_date"] is None
+        assert (await c.get(public_path)).json()["id"] == job["id"]
+        assert (await c.delete(admin_path)).status_code == 200
+        assert (await c.get(public_path)).status_code == 404
+        assert await store.jobs.find_one({"id": job["id"]})
+
+
+@pytest.mark.asyncio
+async def test_reactivating_a_job_clears_expired_closing_date_and_keeps_a_future_date(store):
+    async with session() as c:
+        await login(c)
+        for closing_date, expected in (("2000-01-01", None), ("2099-12-31", "2099-12-31")):
+            details = {"title": "Machine Operator", "location": "Hebbal, Mysuru", "openings": 5, "closing_date": closing_date}
+            created = await c.post("/api/admin/jobs", json=details)
+            assert created.status_code == 200, created.text
+            job_id = created.json()["id"]
+            activated = await c.patch(f"/api/admin/jobs/{job_id}", json={"active": True})
+            assert activated.status_code == 200, activated.text
+            public_job = await c.get(f"/api/jobs/{job_id}")
+            assert public_job.status_code == 200, public_job.text
+            assert public_job.json()["closing_date"] == expected
+            assert all(public_job.json()[field] == details[field] for field in ("title", "location", "openings"))
 
 @pytest.mark.asyncio
 async def test_profit_uses_gross_payroll_and_employer_costs_once(store):
