@@ -2,6 +2,17 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+DEFAULT_JOB_TITLE = "Job opening"
+
+
+def has_job_search_details(job: dict) -> bool:
+    title = (job.get("title") or "").strip()
+    return (
+        bool(title and title.casefold() != DEFAULT_JOB_TITLE.casefold())
+        and len((job.get("description") or "").strip()) >= 100
+        and all((job.get(field) or "").strip() for field in ("location", "employer_name", "qualification", "working_hours"))
+    )
+
 
 def open_jobs_query() -> dict:
     today = datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()

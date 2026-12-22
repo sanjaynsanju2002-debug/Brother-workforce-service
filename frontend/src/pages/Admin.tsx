@@ -8,8 +8,9 @@ import { DailyWork, MonthlyReview } from "@/components/workflows/BusinessWorkflo
 import { Quotations } from "@/components/workflows/Quotations";
 import type { InvoiceDraftSeed } from "@/components/site/Invoices";
 import ArnaChat from "@/components/dashboard/ArnaChat";
-import { jobSaveError, jobValidationError } from "@/lib/jobValidation";
-import { CandidateDetailsStatus, JobSearchVerification } from "@/components/site/JobReadiness";
+import { jobSaveError } from "@/lib/jobValidation";
+import { JobSearchVerification } from "@/components/site/JobReadiness";
+import { indiaToday } from "@/lib/finance";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -70,6 +71,7 @@ import { BRAND, SKILL_CATEGORIES } from "@/lib/brand";
 import type { AdminStats, AdminCompanyRequest, EnquiryAging, Job, JobApplicationCount, JobCreate, Ok, Shortlist, TrafficStats, Worker, WorkerFilters } from "@/types";
 
 const EMPTY_FILTERS = { skill_category: "", location: "", availability: "", status: "", q: "" };
+const EMPTY_JOB: JobCreate = { title: "", location: "Mysore, Karnataka", skill_category: "Skilled", openings: 1 };
 
 const WORKER_STATUS = ["New", "Contacted", "Deployed", "Archived"];
 type EnquiryView = "all" | "pending" | "follow-ups";
@@ -418,7 +420,7 @@ function Dashboard({
     onSuccess: () => {
       invalidate();
       setJobProblem("");
-      toast.success("Job saved as a draft. Complete its details before activating.");
+      toast.success("Job draft saved. Select Activate to publish it.");
     },
     onError: showJobError,
   });
@@ -426,7 +428,11 @@ function Dashboard({
   const toggleJob = useMutation({
     mutationFn: (v: { id: string; active: boolean }) =>
       apiPatch<Job>(`/admin/jobs/${v.id}${q}`, { active: v.active }),
-    onSuccess: invalidate,
+    onSuccess: (saved) => {
+      invalidate();
+      setJobProblem("");
+      toast.success(saved.active ? "Job published on your website" : "Job deactivated");
+    },
     onError: showJobError,
   });
 
@@ -438,19 +444,7 @@ function Dashboard({
     },
   });
 
-  const [job, setJob] = useState<JobCreate>({
-    title: "",
-    location: "Mysore, Karnataka",
-    skill_category: "Skilled",
-    experience: "",
-    salary: "",
-    shift: "",
-    openings: 1,
-    description: "",
-    description_kn: "",
-    closing_date: "",
-    employer_name: "",
-  });
+  const [job, setJob] = useState<JobCreate>(EMPTY_JOB);
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const editJob = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: JobCreate }) => apiPut<Job>(`/admin/jobs/${id}`, payload),
@@ -458,7 +452,7 @@ function Dashboard({
       invalidate();
       setJobProblem("");
       setEditingJobId(null);
-      setJob({ title: "", location: "Mysore, Karnataka", skill_category: "Skilled", experience: "", salary: "", shift: "", openings: 1, description: "", description_kn: "", closing_date: "", employer_name: "" });
+      setJob(EMPTY_JOB);
       toast.success("Job updated");
     },
     onError: showJobError,
@@ -466,6 +460,7 @@ function Dashboard({
 
   const s = stats.data;
   const t = trafficQ.data;
+  const jobDate = indiaToday();
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
@@ -908,6 +903,7 @@ function Dashboard({
             <Card className="border-slate-200 bg-white">
               <CardContent className="p-4 sm:p-6">
                 <h3 className="mb-4 text-lg font-semibold text-[#0F2444]">{editingJobId ? "Edit Job" : "Post a New Job"}</h3>
+                <p className="mb-4 text-sm text-slate-600">All fields are optional. Blank title, location and openings use “Job opening”, Mysore, Karnataka and 1 opening.</p>
                 <form
                   className="space-y-3"
                   data-testid="admin-job-form"
@@ -915,32 +911,16 @@ function Dashboard({
                   onSubmit={(e) => {
                     e.preventDefault();
                     setJobProblem("");
-                    const problem = jobValidationError(job, !!editingJobId);
-                    if (problem) { setJobProblem(problem); toast.error(problem); return; }
+                    const payload = { ...job, openings: job.openings || 1 };
                     if (editingJobId) {
-                      editJob.mutate({ id: editingJobId, payload: job });
+                      editJob.mutate({ id: editingJobId, payload });
                       return;
                     }
-                    createJob.mutate(job, {
-                      onSuccess: () =>
-                        setJob({
-                          title: "",
-                          location: "Mysore, Karnataka",
-                          skill_category: "Skilled",
-                          experience: "",
-                          salary: "",
-                          shift: "",
-                          openings: 1,
-                          description: "",
-                          description_kn: "",
-                          closing_date: "",
-                          employer_name: "",
-                        }),
-                    });
+                    createJob.mutate(payload, { onSuccess: () => setJob(EMPTY_JOB) });
                   }}
                 >
                   <Input
-                    placeholder="Job title *"
+                    placeholder="Job title"
                     value={job.title}
                     onChange={(e) => setJob({ ...job, title: e.target.value })}
                     data-testid="admin-job-title"
@@ -967,7 +947,7 @@ function Dashboard({
                     </SelectContent>
                   </Select>
                   <Input
-                    placeholder="Experience required"
+                    placeholder="Experience"
                     value={job.experience ?? ""}
                     onChange={(e) => setJob({ ...job, experience: e.target.value })}
                     data-testid="admin-job-experience"
@@ -985,15 +965,13 @@ function Dashboard({
                     data-testid="admin-job-shift"
                   />
                   <div>
-                  <Label htmlFor="admin-job-employer" className="mb-2 block text-sm">Hiring company{job.schema_ready ? " *" : " (optional)"}</Label>
+                  <Label htmlFor="admin-job-employer" className="mb-2 block text-sm">Hiring company</Label>
                   <Input id="admin-job-employer"
                     placeholder="Leave blank if confidential"
-                    aria-required={!!job.schema_ready} aria-describedby="admin-job-employer-help"
                     value={job.employer_name ?? ""}
                     onChange={(e) => setJob({ ...job, employer_name: e.target.value })}
                     data-testid="admin-job-employer"
                   />
-                  <p id="admin-job-employer-help" className="mt-1 text-xs text-slate-500">Required when job search verification is enabled. Otherwise optional.</p>
                   </div>
                   <div>
                     <Label htmlFor="admin-job-closing-date" className="mb-2 block text-sm">Application closing date (optional)</Label>
@@ -1003,11 +981,12 @@ function Dashboard({
                       onValueChange={(value) => setJob({ ...job, closing_date: value })}
                       data-testid="admin-job-closing-date"
                     />
-                    <p className="mt-1 text-xs text-slate-500">After this date, the job automatically stops accepting applications.</p>
+                    <p className="mt-1 text-xs text-slate-500">Applications close after this date. Activating a closed job clears its expired date.</p>
                   </div>
                   <div>
-                    <Label className="mb-2 block text-sm">Number of openings *</Label>
+                    <Label htmlFor="admin-job-openings" className="mb-2 block text-sm">Number of openings</Label>
                     <Input
+                      id="admin-job-openings"
                       type="number"
                       min={1}
                       step={1}
@@ -1019,16 +998,11 @@ function Dashboard({
                         const value = e.target.value;
                         setJob({ ...job, openings: value === "" ? 0 : Number(value) });
                       }}
-                      onBlur={() => {
-                        if (!Number.isInteger(job.openings) || job.openings < 1) {
-                          setJob({ ...job, openings: 1 });
-                        }
-                      }}
                       data-testid="admin-job-openings"
                     />
                   </div>
                   <div>
-                    <Label htmlFor="admin-job-description" className="mb-2 block text-sm">Full job description *</Label>
+                    <Label htmlFor="admin-job-description" className="mb-2 block text-sm">Job description</Label>
                     <Textarea
                       id="admin-job-description"
                       rows={7}
@@ -1037,7 +1011,6 @@ function Dashboard({
                       onChange={(e) => setJob({ ...job, description: e.target.value })}
                       data-testid="admin-job-description"
                     />
-                    <p className="mt-1 text-xs text-slate-500">Use verified job details. Existing jobs missing a description can be completed here; do not guess employer requirements.</p>
                   </div>
                   <div>
                     <Label htmlFor="admin-job-description-kn" className="mb-2 block text-sm">Kannada job description (optional)</Label>
@@ -1050,7 +1023,6 @@ function Dashboard({
                       data-testid="admin-job-description-kn"
                     />
                   </div>
-                  <CandidateDetailsStatus job={job} />
                   <div><Label htmlFor="job-salary-basis">Salary basis</Label><select id="job-salary-basis" className="h-11 w-full rounded-lg border px-3" value={job.salary_basis || ""} onChange={(e) => setJob({ ...job, salary_basis: e.target.value })}><option value="">Not yet confirmed</option>{["Gross monthly", "Take-home monthly", "Daily", "Hourly"].map((v) => <option key={v}>{v}</option>)}</select></div>
                   {([['qualification', 'Qualification / eligibility'], ['working_hours', 'Working hours / days'], ['benefits', 'Benefits / deductions']] as const).map(([key, label]) => <div key={key}><Label htmlFor={`job-${key}`}>{label}</Label><Textarea id={`job-${key}`} maxLength={4000} value={job[key] || ""} onChange={(e) => setJob({ ...job, [key]: e.target.value })} />{key === "working_hours" && <p className="mt-1 text-xs text-slate-500">Enter actual hours and days, for example 8 hours/day, 6 days/week. Enter General or Rotational in the Shift field.</p>}</div>)}
                   <details className="rounded-lg border p-3"><summary className="cursor-pointer font-medium">Kannada role details</summary><div className="mt-3 grid gap-3">{([['title_kn', 'Job title'], ['location_kn', 'Location'], ['experience_kn', 'Experience'], ['shift_kn', 'Shift'], ['qualification_kn', 'Qualification'], ['working_hours_kn', 'Working hours'], ['benefits_kn', 'Benefits']] as const).map(([key, label]) => <div key={key}><Label htmlFor={`job-${key}`}>{label} in Kannada</Label><Textarea id={`job-${key}`} maxLength={4000} value={job[key] || ""} onChange={(e) => setJob({ ...job, [key]: e.target.value })} /></div>)}</div></details>
@@ -1068,7 +1040,7 @@ function Dashboard({
                     <Button type="button" variant="outline" className="w-full" onClick={() => {
                       setJobProblem("");
                       setEditingJobId(null);
-                      setJob({ title: "", location: "Mysore, Karnataka", skill_category: "Skilled", experience: "", salary: "", shift: "", openings: 1, description: "", description_kn: "", closing_date: "", employer_name: "" });
+                      setJob(EMPTY_JOB);
                     }}>Cancel edit</Button>
                   )}
                 </form>
@@ -1095,14 +1067,17 @@ function Dashboard({
                         </TableCell>
                       </TableRow>
                     )}
-                    {(jobs.data ?? []).map((j) => (
+                    {(jobs.data ?? []).map((j) => {
+                      const expired = !!j.closing_date && j.closing_date < jobDate;
+                      const published = j.active && !expired;
+                      return (
                       <TableRow key={j.id} data-testid={`admin-job-row-${j.id}`}>
-                        <TableCell className="font-medium text-[#0F2444]">{j.title}{!(j.description ?? "").trim() && <span className="block text-xs font-normal text-amber-700">Add job description</span>}</TableCell>
+                        <TableCell className="font-medium text-[#0F2444]">{j.title}</TableCell>
                         <TableCell>{j.location}</TableCell>
                         <TableCell>{j.openings}</TableCell>
                         <TableCell>
-                          <Badge variant={j.active ? "default" : "secondary"}>
-                            {j.active ? "Active" : "Inactive"}
+                          <Badge variant={published ? "default" : "secondary"}>
+                            {published ? "Active" : expired && j.active ? "Closed" : "Inactive"}
                           </Badge>
                         </TableCell>
                         <TableCell>
@@ -1124,16 +1099,17 @@ function Dashboard({
                             <Button
                               size="xs"
                               variant="outline"
-                              onClick={() => toggleJob.mutate({ id: j.id, active: !j.active })}
+                              onClick={() => toggleJob.mutate({ id: j.id, active: !published })}
+                              disabled={toggleJob.isPending}
                               data-testid={`admin-job-toggle-${j.id}`}
                             >
-                              {j.active ? "Deactivate" : "Activate"}
+                              {published ? "Deactivate" : "Activate"}
                             </Button>
                             <Button
                               size="icon-xs"
                               variant="destructive"
                               aria-label={`Archive ${j.title}`}
-                              onClick={() => { if (window.confirm(`Archive ${j.title}? Applications and history will be kept. You can reactivate it after completing its details.`)) removeJob.mutate(j.id); }}
+                              onClick={() => { if (window.confirm(`Archive ${j.title}? Applications and history will be kept.`)) removeJob.mutate(j.id); }}
                               data-testid={`admin-job-delete-${j.id}`}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -1141,7 +1117,8 @@ function Dashboard({
                           </div>
                         </TableCell>
                       </TableRow>
-                    ))}
+                      );
+                    })}
                   </TableBody>
                 </Table>
                 {matchJobId && (jobs.data ?? []).some((j) => j.id === matchJobId) && (

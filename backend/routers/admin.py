@@ -556,19 +556,17 @@ async def edit_job(job_id: str, payload: JobCreate) -> Job:
 
 @router.patch("/jobs/{job_id}", response_model=Job)
 async def toggle_job(job_id: str, payload: ActiveUpdate) -> Job:
+    match = {"id": job_id}
+    changes = {"active": payload.active, "updated_at": datetime.now(timezone.utc)}
+    doc = None
     if payload.active:
-        existing = await db.jobs.find_one({"id": job_id})
-        if not existing:
-            raise HTTPException(404, "Job not found")
-        required = ("salary", "salary_basis", "shift", "working_hours", "qualification", "benefits", "description", "closing_date")
-        missing = [field.replace("_", " ") for field in required if not str(existing.get(field) or "").strip()]
-        if missing:
-            raise HTTPException(422, "Before publishing, confirm: " + ", ".join(missing))
-        if existing["closing_date"] < today():
-            raise HTTPException(422, "Set a current closing date before publishing")
-    doc = await db.jobs.find_one_and_update(
-        {"id": job_id}, {"$set": {"active": payload.active, "updated_at": datetime.now(timezone.utc)}}, return_document=True
-    )
+        doc = await db.jobs.find_one_and_update(
+            {**match, "closing_date": {"$lt": today()}},
+            {"$set": {**changes, "closing_date": None}},
+            return_document=True,
+        )
+    if doc is None:
+        doc = await db.jobs.find_one_and_update(match, {"$set": changes}, return_document=True)
     if not doc:
         raise HTTPException(status_code=404, detail="Not found")
     doc.pop("_id", None)

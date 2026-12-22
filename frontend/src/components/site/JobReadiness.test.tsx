@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { CandidateDetailsStatus, JobSearchVerification } from "./JobReadiness";
+import { JobSearchVerification } from "./JobReadiness";
 import type { JobCreate } from "@/types";
 
 const job: JobCreate = {
@@ -12,20 +12,11 @@ const job: JobCreate = {
 };
 
 describe("job form readiness messages", () => {
-  it("shows a completed status without a contradictory missing-details warning", () => {
-    const html = renderToStaticMarkup(<CandidateDetailsStatus job={job} />);
-    expect(html).toContain("All candidate detail fields are filled");
-    expect(html).toContain("bg-green-50");
-    expect(html).not.toContain("details to complete");
-    expect(html).not.toContain("bg-amber-50");
-  });
-  it("names missing candidate details and the separate job search requirement", () => {
-    const candidate = renderToStaticMarkup(<CandidateDetailsStatus job={{ ...job, working_hours: "" }} />);
-    expect(candidate).toContain("Candidate details to complete: working hours");
+  it("explains that missing search verification details do not block publishing", () => {
     const search = renderToStaticMarkup(<JobSearchVerification job={job} onChange={() => {}} />);
-    expect(search).toContain("Job search details to complete: hiring company");
-    expect(search).toContain("you can still save the job on your website");
+    expect(search).toContain("Job search verification will be off until you add hiring company");
+    expect(search).toContain("You can save and activate the job");
     const optional = renderToStaticMarkup(<JobSearchVerification job={{ ...job, schema_ready: false }} onChange={() => {}} />);
-    expect(optional).not.toContain('role="alert"');
+    expect(optional).not.toContain("job-search-missing");
   });
 });

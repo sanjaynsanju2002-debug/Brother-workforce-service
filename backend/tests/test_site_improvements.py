@@ -72,7 +72,7 @@ async def company(client, name="Example Factory"):
 
 
 @pytest.mark.asyncio
-async def test_job_edit_explains_missing_hiring_company_and_can_save_without_search_verification(business):
+async def test_job_edit_saves_a_confidential_role_with_job_search_verification_off(business):
     async with session() as client:
         await client.post("/api/admin/login", json={"pin": "123456"})
         details = {"title": "Assembler", "location": "Mysore", "skill_category": "General Worker", "openings": 20,
@@ -83,11 +83,7 @@ async def test_job_edit_explains_missing_hiring_company_and_can_save_without_sea
         created = await client.post("/api/admin/jobs", json=details)
         assert created.status_code == 200, created.text
         path = f"/api/admin/jobs/{created.json()['id']}"
-        blocked = await client.put(path, json={**details, "schema_ready": True})
-        assert blocked.status_code == 422
-        assert "hiring company" in blocked.json()["detail"][0]["msg"]
-        assert "turn off job search verification" in blocked.json()["detail"][0]["msg"]
-        saved = await client.put(path, json={**details, "working_hours": "8 hours/day, 6 days/week"})
+        saved = await client.put(path, json={**details, "schema_ready": True, "working_hours": "8 hours/day, 6 days/week"})
         assert saved.status_code == 200, saved.text
         assert saved.json()["working_hours"] == "8 hours/day, 6 days/week"
         assert saved.json()["schema_ready"] is False and saved.json()["employer_name"] == ""

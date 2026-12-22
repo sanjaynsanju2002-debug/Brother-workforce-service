@@ -2,7 +2,7 @@ import type { JobCreate } from "@/types";
 import type { CandidateLanguage } from "./candidateLanguage";
 
 const known: Record<string, string> = {
-  "general worker": "ಸಾಮಾನ್ಯ ಕೆಲಸಗಾರ", "assembler": "ಅಸೆಂಬ್ಲರ್", "iti graduate": "ಐಟಿಐ ಪದವೀಧರ",
+  "job opening": "ಉದ್ಯೋಗಾವಕಾಶ", "general worker": "ಸಾಮಾನ್ಯ ಕೆಲಸಗಾರ", "assembler": "ಅಸೆಂಬ್ಲರ್", "iti graduate": "ಐಟಿಐ ಪದವೀಧರ",
   "inbound customer service agent": "ಒಳಬರುವ ಕರೆಗಳ ಗ್ರಾಹಕ ಸೇವಾ ಪ್ರತಿನಿಧಿ", "telecaller": "ದೂರವಾಣಿ ಕರೆ ಪ್ರತಿನಿಧಿ",
   "mysore": "ಮೈಸೂರು", "mysuru": "ಮೈಸೂರು", "mangalore": "ಮಂಗಳೂರು", "mysore, karnataka": "ಮೈಸೂರು, ಕರ್ನಾಟಕ",
   "hebbal mysore": "ಹೆಬ್ಬಾಳ, ಮೈಸೂರು", "hebbal, mysore": "ಹೆಬ್ಬಾಳ, ಮೈಸೂರು", "fresher": "ಹೊಸ ಅಭ್ಯರ್ಥಿ",
@@ -18,7 +18,4 @@ export function salaryText(job: JobCreate, language: CandidateLanguage): string 
   if (!job.salary?.trim()) return language === "kn" ? "ಸಂಬಳ ಇನ್ನೂ ದೃಢಪಟ್ಟಿಲ್ಲ — ತಂಡವನ್ನು ಸಂಪರ್ಕಿಸಿ" : "Salary not yet confirmed — contact our team";
   const salary = /^\d+$/.test(job.salary.trim()) ? `₹${Number(job.salary).toLocaleString("en-IN")}` : job.salary;
   return `${salary} · ${job.salary_basis ? jobText(job.salary_basis, language) : language === "kn" ? "ಒಟ್ಟು / ಕೈಗೆ ಸಿಗುವ ಮೊತ್ತ ದೃಢಪಡಿಸಿ" : "Confirm gross / take-home basis"}`;
-}
-export function missingJobDetails(job: JobCreate): string[] {
-  return [["closing date", job.closing_date], ["shift", job.shift], ["salary", job.salary], ["salary basis", job.salary_basis], ["description", job.description], ["qualification", job.qualification], ["working hours", job.working_hours], ["benefits", job.benefits], ["Kannada description", job.description_kn]].filter(([, v]) => !v?.trim()).map(([k]) => k!);
 }
