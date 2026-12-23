@@ -107,7 +107,7 @@ export default function Navbar({ language }: { language: CandidateLanguage }) {
           <Link
             to="/admin"
             reloadDocument
-            className="rounded border border-slate-200 p-2 text-slate-500 transition-colors hover:text-[#0F2444]"
+            className="bws-btn-soft-lift rounded border border-slate-200 p-2 text-slate-500 transition-colors hover:text-[#0F2444]"
             aria-label="Admin access"
             data-testid="nav-btn-admin-access"
           >

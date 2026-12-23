@@ -145,7 +145,7 @@ export default function Shortlists({ pin }: { pin: string }) {
                     </Button>
                     <a
                       href={`/api/admin/shortlists/${sl.id}/export.csv${q}`}
-                      className="inline-flex items-center gap-2 rounded-md bg-[#0F2444] px-3 py-2 text-xs font-semibold text-white transition-transform duration-150 hover:bg-[#0A172C] active:scale-98"
+                      className="bws-btn-soft-lift inline-flex items-center gap-2 rounded-md bg-[#0F2444] px-3 py-2 text-xs font-semibold text-white transition-transform duration-150 hover:bg-[#0A172C] active:scale-98"
                       data-testid={`shortlist-export-${sl.id}`}
                     >
                       <Download className="h-3.5 w-3.5" /> Export
@@ -183,7 +183,7 @@ export default function Shortlists({ pin }: { pin: string }) {
                                 href={waLink(w.whatsapp || w.mobile, workerMessage(w.full_name))}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-md bg-[#16A34A] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#15803D]"
+                                className="bws-btn-soft-lift inline-flex items-center gap-1.5 rounded-md bg-[#16A34A] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#15803D]"
                                 data-testid={`shortlist-wa-${w.id}`}
                               >
                                 <MessageSquare className="h-3.5 w-3.5" /> WhatsApp

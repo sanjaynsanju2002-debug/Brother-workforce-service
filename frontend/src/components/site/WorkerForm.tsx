@@ -300,7 +300,7 @@ export default function WorkerForm({ job, language = "en" }: { job?: Job; langua
         <Button
           type="submit"
           disabled={mutation.isPending}
-          className="bws-btn-3d h-auto w-full whitespace-normal bg-[#C2410C] py-3 text-base font-semibold text-white hover:bg-[#9A3412] sm:w-auto sm:px-10"
+          className="h-auto w-full whitespace-normal bg-[#C2410C] py-3 text-base font-semibold text-white hover:bg-[#9A3412] sm:w-auto sm:px-10"
           data-testid="worker-registration-submit"
         >
           {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

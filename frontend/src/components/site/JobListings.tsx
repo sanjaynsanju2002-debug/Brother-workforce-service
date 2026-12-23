@@ -24,7 +24,7 @@ export function PayEnquiry({ job, language }: { job: Job; language: CandidateLan
 export function JobShare({ job, language }: { job: Job; language: CandidateLanguage }) {
   const url = `https://brothersworkforcesolutions.in/jobs/${encodeURIComponent(job.id)}`;
   const text = `${jobText(job.title, language, job.title_kn)} — ${jobText(job.location, language, job.location_kn)}\n${url}`;
-  return <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-emerald-300 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50" aria-label={language === "kn" ? "ಈ ಉದ್ಯೋಗವನ್ನು ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ" : `Share ${job.title} on WhatsApp`}>{language === "kn" ? "ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ" : "Share on WhatsApp"}</a>;
+  return <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer" className="bws-btn-soft-lift inline-flex min-h-11 items-center justify-center rounded-lg border border-emerald-300 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50" aria-label={language === "kn" ? "ಈ ಉದ್ಯೋಗವನ್ನು ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ" : `Share ${job.title} on WhatsApp`}>{language === "kn" ? "ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ" : "Share on WhatsApp"}</a>;
 }
 
 export default function JobListings({ jobs, language }: { jobs: Job[]; language: CandidateLanguage }) {
@@ -55,7 +55,7 @@ export default function JobListings({ jobs, language }: { jobs: Job[]; language:
         {j.closing_date && <div><dt className="font-medium">{kn ? "ಕೊನೆಯ ದಿನ" : "Apply by"}</dt><dd className="text-slate-600">{new Date(`${j.closing_date}T12:00:00`).toLocaleDateString(kn ? "kn-IN" : "en-IN", { day: "numeric", month: "short", year: "numeric" })}</dd></div>}
       </dl>
       {(j.description || j.description_kn) && <p className="mb-5 line-clamp-3 whitespace-pre-line text-sm text-slate-600">{jobText(j.description, language, j.description_kn)}</p>}
-      <div className="mt-auto grid gap-2"><Link to={`/jobs/${j.id}`} className="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#C2410C] px-4 py-3 text-center font-semibold text-white hover:bg-[#9A3412]" data-testid={`job-apply-${j.id}`}>{kn ? "ವಿವರ ನೋಡಿ ಅರ್ಜಿ ಸಲ್ಲಿಸಿ" : "View & Apply"}</Link><JobShare job={j} language={language} /></div>
+      <div className="mt-auto grid gap-2"><Link to={`/jobs/${j.id}`} className="bws-btn-soft-lift inline-flex min-h-11 items-center justify-center rounded-lg bg-[#C2410C] px-4 py-3 text-center font-semibold text-white hover:bg-[#9A3412]" data-testid={`job-apply-${j.id}`}>{kn ? "ವಿವರ ನೋಡಿ ಅರ್ಜಿ ಸಲ್ಲಿಸಿ" : "View & Apply"}</Link><JobShare job={j} language={language} /></div>
     </article>)}</div>
   </div>;
 }

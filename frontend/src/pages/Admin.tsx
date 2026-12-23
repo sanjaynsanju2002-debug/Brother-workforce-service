@@ -487,7 +487,7 @@ function Dashboard({
           <div className="ml-auto flex w-full gap-2 sm:w-auto">
             {account.data?.role === "owner" && <AdminNotificationCenter onNavigate={navigateSection} accountKey={account.data.name} />}
             <DashboardThemeToggle />
-            <Link to="/" onClick={event => { if (!leaveDashboard()) event.preventDefault(); }} className="flex-1 rounded-md border border-slate-200 px-3 py-2 text-center text-sm text-slate-600 hover:text-[#0F2444] sm:flex-none sm:px-4">
+            <Link to="/" onClick={event => { if (!leaveDashboard()) event.preventDefault(); }} className="bws-btn-soft-lift flex-1 rounded-md border border-slate-200 px-3 py-2 text-center text-sm text-slate-600 hover:text-[#0F2444] sm:flex-none sm:px-4">
               View Site
             </Link>
             <Button variant="outline" onClick={() => { if (leaveDashboard()) onLogout(); }} className="flex-1 sm:flex-none" data-testid="admin-logout">
@@ -649,7 +649,7 @@ function Dashboard({
             <div className="mb-4 flex justify-end">
               <a
                 href={`/api/admin/export/workers.csv${q}`}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0F2444] px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 hover:bg-[#0A172C] active:scale-98 sm:w-auto"
+                className="bws-btn-soft-lift inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0F2444] px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 hover:bg-[#0A172C] active:scale-98 sm:w-auto"
                 data-testid="admin-export-workers"
               >
                 <Download className="h-4 w-4" /> Download Spreadsheet
@@ -722,7 +722,7 @@ function Dashboard({
                               href={waLink(w.whatsapp || w.mobile, workerMessage(w.full_name))}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1.5 rounded-md bg-[#16A34A] px-2.5 py-1.5 text-xs font-semibold text-white transition-transform duration-150 hover:bg-[#15803D] active:scale-98"
+                              className="bws-btn-soft-lift inline-flex items-center gap-1.5 rounded-md bg-[#16A34A] px-2.5 py-1.5 text-xs font-semibold text-white transition-transform duration-150 hover:bg-[#15803D] active:scale-98"
                               data-testid={`admin-worker-whatsapp-${w.id}`}
                             >
                               <MessageSquare className="h-3.5 w-3.5" /> WhatsApp
@@ -807,7 +807,7 @@ function Dashboard({
               </label>
               <a
                 href={`/api/admin/export/company-requests.csv${q}`}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0F2444] px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 hover:bg-[#0A172C] active:scale-98 sm:w-auto"
+                className="bws-btn-soft-lift inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0F2444] px-4 py-2 text-sm font-semibold text-white transition-transform duration-150 hover:bg-[#0A172C] active:scale-98 sm:w-auto"
                 data-testid="admin-export-requests"
               >
                 <Download className="h-4 w-4" /> Download Spreadsheet
@@ -901,7 +901,7 @@ function Dashboard({
                               href={waLink(r.mobile, companyMessage(r.company_name, r.job_role, r.worker_count))}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1.5 rounded-md bg-[#16A34A] px-2.5 py-1.5 text-xs font-semibold text-white transition-transform duration-150 hover:bg-[#15803D] active:scale-98"
+                              className="bws-btn-soft-lift inline-flex items-center gap-1.5 rounded-md bg-[#16A34A] px-2.5 py-1.5 text-xs font-semibold text-white transition-transform duration-150 hover:bg-[#15803D] active:scale-98"
                               data-testid={`admin-request-whatsapp-${r.id}`}
                             >
                               <MessageSquare className="h-3.5 w-3.5" /> WhatsApp
@@ -1125,7 +1125,7 @@ function Dashboard({
                               setEditingJobId(j.id);
                               setJob({ ...j, title: j.title, location: j.location, skill_category: j.skill_category, experience: j.experience ?? "", salary: j.salary ?? "", shift: j.shift ?? "", openings: j.openings, description: j.description ?? "", description_kn: j.description_kn ?? "", closing_date: j.closing_date ?? "", employer_name: j.employer_name ?? "" });
                             }} data-testid={`admin-job-edit-${j.id}`}>Edit</Button>
-                            <Link to={`/jobs/${j.id}`} target="_blank" className="inline-flex items-center rounded-md border border-slate-200 px-2.5 text-xs font-medium">View</Link>
+                            <Link to={`/jobs/${j.id}`} target="_blank" className="bws-btn-soft-lift inline-flex items-center rounded-md border border-slate-200 px-2.5 text-xs font-medium">View</Link>
                             <Button
                               size="xs"
                               variant="outline"

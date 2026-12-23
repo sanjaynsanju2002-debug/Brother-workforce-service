@@ -83,7 +83,7 @@ export default function JobDetail() {
               <p className="text-xs font-bold uppercase tracking-widest text-orange-300">{copy.currentOpening} · {job.data.skill_category}</p>
               <h1 className="mt-3 text-3xl font-bold sm:text-4xl">{jobText(job.data.title, language, job.data.title_kn)}</h1>
               <p className="mt-3 flex items-center gap-2 text-slate-200"><MapPin className="h-4 w-4" />{jobText(job.data.location, language, job.data.location_kn)}</p>
-              <a href="#apply" className="mt-6 inline-flex rounded-md bg-[#C2410C] px-6 py-3 font-semibold text-white hover:bg-[#9A3412]">{copy.applyForJob}</a><div className="mt-3 inline-block rounded-lg bg-white p-1"><JobShare job={job.data} language={language} /></div>
+              <a href="#apply" className="bws-btn-soft-lift mt-6 inline-flex rounded-md bg-[#C2410C] px-6 py-3 font-semibold text-white hover:bg-[#9A3412]">{copy.applyForJob}</a><div className="mt-3 inline-block rounded-lg bg-white p-1"><JobShare job={job.data} language={language} /></div>
             </div>
             <div className="mt-7 grid gap-7 lg:grid-cols-[1fr_1.25fr]">
               <section className="self-start rounded-xl border border-slate-200 bg-white p-6 sm:p-8">

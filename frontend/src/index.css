@@ -442,37 +442,33 @@
   box-shadow: 0 26px 60px rgba(15,36,68,.18);
 }
 
-.bws-btn-3d {
-  transition: transform .2s cubic-bezier(.16,1,.3,1), box-shadow .2s ease, background-color .2s ease, color .2s ease;
-}
-
-.bws-btn-3d {
-  box-shadow: 0 9px 0 #9A3412, 0 18px 34px rgba(234,88,12,.22);
-}
-
-.bws-btn-3d:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 11px 0 #9A3412, 0 22px 40px rgba(234,88,12,.28);
-}
-
-.bws-btn-3d:active {
-  transform: translateY(6px);
-  box-shadow: 0 3px 0 #9A3412, 0 9px 20px rgba(234,88,12,.20);
-}
-
-.bws-btn-soft-lift {
-  transition: translate .18s ease, box-shadow .18s ease, background-color .18s ease, color .18s ease;
-}
-
-@media (hover: hover) {
-  .bws-btn-soft-lift:hover {
-    translate: 0 -3px;
-    box-shadow: 0 8px 16px #061325a6;
+/* Native buttons get the same lift as links styled as buttons. */
+:where(.bws-website) :is(
+  button, summary, [role="button"], [data-slot="button"], .bws-btn-soft-lift,
+  input:is([type="button"], [type="submit"], [type="reset"])
+):not(:disabled, [aria-disabled="true"], [data-disabled], [role="checkbox"], [role="radio"], [role="switch"]) {
+  @media (prefers-reduced-motion: no-preference) {
+    transition: translate .18s ease, box-shadow .18s ease, background-color .18s ease,
+      border-color .18s ease, color .18s ease, opacity .18s ease, scale .18s ease, transform .18s ease;
   }
-}
 
-.bws-btn-soft-lift:active {
-  translate: none;
+  @media (hover: hover) {
+    &:hover:not(:focus-visible) { box-shadow: 0 8px 16px #061325a6; }
+
+    @media (prefers-reduced-motion: no-preference) {
+      &:hover:not(:active) { translate: 0 -3px; }
+    }
+  }
+
+  &:active { translate: none; }
+
+  @media (hover: none) {
+    &:active:not(:focus-visible) { box-shadow: 0 8px 16px #061325a6; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &:active { scale: none; }
+  }
 }
 
 .bws-nav-link {
@@ -742,7 +738,6 @@
 .bws-contact-action {
   position: relative;
   overflow: hidden;
-  transition: transform .22s cubic-bezier(.16,1,.3,1), box-shadow .22s ease, background-color .22s ease;
   box-shadow: 0 9px 20px rgba(15,36,68,.12);
 }
 
@@ -753,11 +748,6 @@
   opacity: 0;
   transform: translateX(-7px);
   transition: opacity .22s ease, transform .22s ease;
-}
-
-.bws-contact-action:hover {
-  transform: translateY(-3px) translateZ(10px);
-  box-shadow: 0 16px 30px rgba(15,36,68,.18);
 }
 
 .bws-contact-action:hover::after {
@@ -910,14 +900,8 @@
   .bws-industry-card,
   .bws-panel-3d,
   .bws-glass-card,
-  .bws-image-shell,
-  .bws-btn-3d,
-  .bws-btn-soft-lift {
+  .bws-image-shell {
     transition: none !important;
-  }
-
-  .bws-btn-soft-lift:hover {
-    translate: none;
   }
 }
 
@@ -957,7 +941,6 @@
   .bws-flow-panel { box-shadow: 0 12px 30px rgba(15,36,68,.10); }
 }
 
-.bws-btn-3d:focus-visible,
 .bws-btn-soft-lift:focus-visible,
 .bws-nav-link:focus-visible,
 .bws-contact-action:focus-visible,
