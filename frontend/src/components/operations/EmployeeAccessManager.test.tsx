@@ -7,9 +7,9 @@ import EmployeeAccessManager from "./EmployeeAccessManager";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-it("sets and disables an employee PIN in the dedicated website Attendance Access section", async () => {
+it("sets and disables an upcoming employee's PIN in Attendance Access", async () => {
   let enabled = false;
-  const employee = { assignment_id: "worker-1", full_name: "Test Employee", employee_id: "BWS-TEST", role: "Operator", shift: "Morning" };
+  const employee = { assignment_id: "worker-1", full_name: "Test Employee", employee_id: "BWS-TEST", role: "Operator", shift: "Morning", upcoming_start_date: "2099-12-24" };
   const fetchStub = vi.fn(async (path: string, request?: RequestInit) => {
     if (path.endsWith("/attendance-companies")) return Response.json([{ id: "company-1", name: "Test Company" }]);
     if (path.includes("/access/schedule/config")) return Response.json({ configured: false, config: { shifts: { General: {start:"09:00",end:"18:00"}, Morning: {start:"06:00",end:"14:00"}, Afternoon: {start:"14:00",end:"22:00"}, Night: {start:"22:00",end:"06:00"} }, workdays:[0,1,2,3,4],holidays:[],first_after_minutes:30,second_before_minutes:60,allow_self_select:true } });
@@ -37,6 +37,7 @@ it("sets and disables an employee PIN in the dedicated website Attendance Access
       select.value="company-1"; select.dispatchEvent(new Event("change",{bubbles:true}));
     });
     await wait(()=>expect(button("Enable access")).toBeTruthy());
+    expect(host.textContent).toContain("Starts 24/12/2099. App sign-in opens on this date.");
     expect(button("Enable access").disabled).toBe(true);
     await act(async()=>{
       const pin=host.querySelector<HTMLInputElement>("#access-pin-worker-1")!;
@@ -54,6 +55,7 @@ it("sets and disables an employee PIN in the dedicated website Attendance Access
     // Workforce row shortcuts open this same page for the chosen employee.
     await act(async()=>root.render(<QueryClientProvider client={qc}><EmployeeAccessManager key="shortcut" initialCompanyId="company-1" initialAssignmentId="worker-1"/></QueryClientProvider>));
     await wait(()=>expect(host.querySelector<HTMLInputElement>("#access-pin-worker-1")).not.toBeNull());
+    expect(host.textContent).toContain("Starts 24/12/2099");
     expect(host.querySelector<HTMLSelectElement>("select")?.value).toBe("company-1");
     expect(button("Show all employees & shifts")).toBeTruthy();
     await act(async()=>button("Show all employees & shifts").click());
