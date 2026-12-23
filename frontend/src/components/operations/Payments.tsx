@@ -1,3 +1,4 @@
+import type { Cycle } from "@/components/dashboard/MonthSummary";
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -38,8 +39,8 @@ export function InvoicePayments<T extends InvoicePaymentRecord>({ invoice, onUpd
 }
 
 type SalaryRow = { payroll_id: string; revision: number; company_id: string; company_name: string; assignment_id: string; full_name: string; employee_id: string | null; month: string; payable: string; paid: string; balance: string; advances: string; cost_responsibility: string; payments: PaymentEntry[] };
-export default function SalaryPayments() {
-  const [month, setMonth] = useState(indiaToday().slice(0, 7)); const [company, setCompany] = useState(""); const [search, setSearch] = useState("");
+export default function SalaryPayments({ initial }: { initial?: Cycle }) {
+  const [month, setMonth] = useState(initial?.month ?? indiaToday().slice(0, 7)); const [company, setCompany] = useState(initial?.company ?? ""); const [search, setSearch] = useState("");
   const companies = useQuery({ queryKey: ["ops", "companies"], queryFn: getCompanies });
   const query = useQuery({ queryKey: ["ops", "salary", month, company], queryFn: () => apiGet<{ items: SalaryRow[] }>(`${OPS}/salary-register?month=${month}${company ? `&company_id=${company}` : ""}`) });
   const [dueOnly, setDueOnly] = useState(false);

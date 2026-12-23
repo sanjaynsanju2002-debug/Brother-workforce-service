@@ -87,3 +87,45 @@ async def profile(db, kind, identifier, month):
     for (approval, status), count in attendance.items():
         add("Attendance", approval, status, f"{count} staff-days")
     return {"name": person.get("name" if company else "full_name"), "sections": sections}
+
+
+async def month_summary(db, company_id, month):
+    """Read-only handoff report. Never infer rates or change an attendance lock."""
+    from lib.months import service_month
+    if not await db.clients.find_one({"id": company_id}):
+        raise HTTPException(404, "Company unavailable")
+    match = {"company_id": company_id}
+    cycle = {**match, "month": month}
+    period = await db.attendance_periods.find_one(cycle)
+    sheets = await db.attendance.find({**match, "attendance_date": {"$regex": "^" + re.escape(month) + "-"}}).to_list(None)
+    approved = {s["id"]: s["revision"] for s in sheets if s["status"] == "Approved"}
+    registers = await db.payroll.find(cycle).to_list(None)
+    invoices = [i for i in await db.invoices.find(match).to_list(None) if service_month(i) == month]
+    checks = []
+    if not approved:
+        checks.append("No approved attendance.")
+    if len(sheets) != len(approved):
+        checks.append("Some attendance is still in draft.")
+    if not period or not period.get("locked"):
+        checks.append("Attendance is not locked.")
+    if not registers:
+        checks.append("No payroll register saved.")
+    if any(not p.get("attendance_refs") for p in registers):
+        checks.append("Manual payroll needs an attendance comparison.")
+    if any(p.get("attendance_refs") and p["attendance_refs"] != approved for p in registers):
+        checks.append("Payroll references an earlier attendance revision.")
+    if any(i.get("locked_attendance_refs") and i["locked_attendance_refs"] != approved for i in invoices):
+        checks.append("An invoice references an earlier attendance revision.")
+    if invoices:
+        checks.append("Review existing invoices before preparing another for this month.")
+    else:
+        checks.append("No invoice linked to this service month.")
+    agency = [p for p in registers if p.get("cost_responsibility", "Agency") == "Agency"]
+    billed = sum((amount(i["totals"]["total"]) for i in invoices), Decimal(0))
+    collected = sum((received(i) for i in invoices), Decimal(0))
+    payable = sum((amount(p["totals"]["payable"]) for p in agency), Decimal(0))
+    paid = sum((salary_paid(p) for p in agency), Decimal(0))
+    return {"approved": len(approved), "saved": len(sheets), "checks": checks,
+            "invoices": [i["invoice_number"] for i in invoices], "registers": len(registers),
+            "billed": money(billed), "received": money(collected), "outstanding": money(billed - collected),
+            "payable": money(payable), "paid": money(paid), "salary_due": money(payable - paid)}

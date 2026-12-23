@@ -1,3 +1,4 @@
+import type { Cycle } from "@/components/dashboard/MonthSummary";
 import { TaskLinks } from "@/components/dashboard/TaskLinks";
 import JourneyCounts from "@/components/site/JourneyCounts";
 import { allowedTab } from "@/lib/adminNavigation";
@@ -274,9 +275,11 @@ function Dashboard({
     if (arnaPending.current.dirty && !window.confirm("Discard unsaved changes in Arna before leaving the dashboard?")) return false;
     return leaveAttendance();
   };
-  const navigateSection = (tab: string, action?: string) => {
+  const [cycle, setCycle] = useState<Cycle>();
+  const navigateSection = (tab: string, action?: string, nextCycle?: Cycle) => {
     if (tab === "arna") { if (account.data?.role === "owner") setArnaOpen(true); return; }
     if (tab !== activeTab && !leaveAttendance()) return;
+    if (tab !== activeTab) setCycle(nextCycle);
     if (tab !== "requirements") setRequirementSeed(undefined);
     if (tab !== "payroll") setPayrollSeed(undefined);
     if (tab !== "workforce") setDeployment(undefined);
@@ -506,7 +509,7 @@ function Dashboard({
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[224px_minmax(0,1fr)]">
           <AdminNavigation role={account.data?.role} activeTab={activeTab} onNavigate={navigateSection} />
           <div className="min-w-0">
-            <TaskLinks role={account.data?.role} active={activeTab} navigate={navigateSection} />
+            <TaskLinks role={account.data?.role} active={activeTab} navigate={navigateSection} openCycle={(tab, next) => navigateSection(tab, undefined, next)} />
             <AdminSection activeTab={activeTab} value="cash-planning" className="mt-0">{account.data?.role === "owner" && <CashPlanning onPendingChange={s => { workflowPending.current = s; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="employee-services" className="mt-0">{account.data?.role === "owner" && <EmployeeServicesAdmin onNavigate={navigateSection} onPendingChange={s => { workflowPending.current = s; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="daily-work" className="mt-0">{account.data?.role === "owner" && <><DailyWork onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} /><BusinessOverview onNavigate={navigateSection} /></>}</AdminSection>
@@ -1206,7 +1209,7 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="balance-sheet" className="mt-0"><BalanceSheet onPendingChange={state => { balancePending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="profit-loss" className="mt-0"><ProfitLoss canManageCapital={account.data?.role === "owner"} onPendingChange={state => { capitalPending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="payroll" className="mt-0"><Payroll key={payrollSeed ? payrollSeed.companyId+payrollSeed.month : "regular"} initialCompanyId={payrollSeed?.companyId} initialMonth={payrollSeed?.month} guided={!!payrollSeed} lockedDraft={!!payrollSeed} onPendingChange={state => {payrollPending.current = state;}} /></AdminSection>
-          <AdminSection activeTab={activeTab} value="workforce-operations" className="mt-0">{account.data?.role==="owner" && <WorkforcePhase2 onPendingChange={s=>{workflowPending.current=s;}} onPayroll={(companyId,month)=>{setPayrollSeed({companyId,month});setActiveTab("payroll");}} onInvoice={seed=>{setInvoiceSeed(seed);setActiveTab("invoices");}} onNavigate={navigateSection}/>}</AdminSection>
+          <AdminSection activeTab={activeTab} value="workforce-operations" className="mt-0">{account.data?.role==="owner" && <WorkforcePhase2 initial={cycle} onPendingChange={s=>{workflowPending.current=s;}} onPayroll={(companyId,month)=>{setPayrollSeed({companyId,month});setActiveTab("payroll");}} onInvoice={seed=>{setInvoiceSeed(seed);setActiveTab("invoices");}} onNavigate={navigateSection}/>}</AdminSection>
           <AdminSection activeTab={activeTab} value="client-attendance" className="mt-0">{account.data?.role==="client" && <ClientAttendance onPendingChange={s=>{workflowPending.current=s;}}/>}</AdminSection>
           <AdminSection activeTab={activeTab} value="attendance" className="mt-0">
             <Attendance canManage={account.data?.role === "owner"} onPendingChange={state => { attendancePending.current = state; }} />
@@ -1216,9 +1219,9 @@ function Dashboard({
           </AdminSection>
           <AdminSection activeTab={activeTab} value="requirements" className="mt-0"><Staffing initial={requirementSeed} /></AdminSection>
           <AdminSection activeTab={activeTab} value="recruitment" className="mt-0"><Recruitment prepare={["owner", "operator"].includes(account.data?.role ?? "") ? draft => { setDeployment(draft); navigateSection("workforce"); } : undefined} /></AdminSection>
-          <AdminSection activeTab={activeTab} value="salary-payments" className="mt-0"><SalaryPayments /></AdminSection>
+          <AdminSection activeTab={activeTab} value="salary-payments" className="mt-0"><SalaryPayments initial={cycle} /></AdminSection>
           <AdminSection activeTab={activeTab} value="documents" className="mt-0"><Documents /></AdminSection>
-          <AdminSection activeTab={activeTab} value="company-profitability" className="mt-0"><CompanyProfitability /></AdminSection>
+          <AdminSection activeTab={activeTab} value="company-profitability" className="mt-0"><CompanyProfitability initialMonth={cycle?.month} /></AdminSection>
           <AdminSection activeTab={activeTab} value="activity" className="mt-0">{account.data?.role === "owner" && <ActivityHistory />}</AdminSection>
           <AdminSection activeTab={activeTab} value="workforce" className="mt-6">
             <WorkforceManager pin={pin} draft={deployment} onOpenAttendanceAccess={account.data?.role === "owner" ? (companyId, assignmentId) => { setAttendanceAccessTarget({ companyId, assignmentId }); navigateSection("attendance-access"); } : undefined} />

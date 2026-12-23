@@ -8,8 +8,8 @@ import { Field, Heading, QueryStatus } from "./Common";
 import { box } from "@/lib/operations";
 
 type Row = { company_id: string | null; company_name: string; archived: boolean; revenue: string; service_charge_income: string; payroll_cost: string; operating_expenses: string; salary_cash_expenses: string; profit: string; payroll_registers: number; invoice_count: number };
-export default function CompanyProfitability() {
-  const [month, setMonth] = useState(indiaToday().slice(0, 7));
+export default function CompanyProfitability({initialMonth}: {initialMonth?: string}) {
+  const [month, setMonth] = useState(initialMonth ?? indiaToday().slice(0, 7));
   const [order, setOrder] = useState("original");
   const query = useQuery({ queryKey: ["ops", "profitability", month], queryFn: () => apiGet<{ items: Row[]; unassigned_month_revenue: string }>(`${OPS}/profitability?month=${month}`) });
   return <section className="space-y-5" data-testid="company-profitability-panel"><Heading title="Company Profitability" text="Compare invoice revenue before GST with agency payroll including employer ESI/PF contributions and operating expenses for each company. Revenue follows the service month; expenses follow their service month. Bank interest is included under unassigned company income."><Field label="Month"><DateInput aria-label="Company profitability month" type="month" required value={month} onValueChange={(v) => v ? setMonth(v) : false} /></Field></Heading>

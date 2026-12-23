@@ -640,3 +640,9 @@ async def directory_profile(kind: str, identifier: str, month: str = Query(patte
     if kind not in {"company", "worker", "assignment"}:
         raise HTTPException(404, "Record unavailable")
     return await profile(db, kind, identifier, month)
+
+
+@router.get("/month-summary", dependencies=[Depends(require_owner)])
+async def company_month_summary(company_id: str, month: str = Query(pattern=MONTH_PATTERN)):
+    from lib.directory import month_summary
+    return await month_summary(db, company_id, month)

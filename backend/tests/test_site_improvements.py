@@ -410,3 +410,42 @@ async def test_owner_directory_separates_same_name_workers(business):
             assert hidden not in result.text
         hits = await client.post(path + "search", json={"query": "Person"})
         assert hits.status_code == 200 and len(hits.json()) >= 2 and "private" not in hits.text
+
+
+@pytest.mark.asyncio
+async def test_month_summary_preserves_opening_receipts_and_ignores_voids(business):
+    cycle = {"company_id": "acme", "month": "2026-11"}
+    business.clients.records = [{"id": "acme"}]
+    business.attendance.records = [{"id": "s", "company_id": "acme", "revision": 2,
+                                    "status": "Approved", "attendance_date": "2026-11-01"}]
+    business.payroll.records = [{**cycle, "totals": {"payable": "600"}, "attendance_refs": {"s": 1},
+                                 "salary_payments": [{"amount": "100"}, {"amount": "500", "voided_at": "yesterday"}]}]
+    business.invoices.records = [{"invoice_number": "X", "company_id": "acme", "service_month": "2026-11",
+                                  "totals": {"total": "800"}, "opening_paid_amount": "250",
+                                  "payments": [{"amount": "100"}, {"amount": "20", "voided_at": "yesterday"}]}]
+    async with session() as client:
+        await client.post("/api/admin/login", json={"pin": "123456"})
+        response = await client.get("/api/admin/operations/month-summary", params=cycle)
+        assert response.status_code == 200
+        result = response.json()
+        assert result["outstanding"] == "450.00" and result["salary_due"] == "500.00"
+        assert result["approved"] == 1 and "earlier attendance revision" in str(result["checks"])
+        assert business.attendance_periods.records == []
+
+
+@pytest.mark.asyncio
+async def test_recovery_verifier_detects_different_content_and_missing_files(business):
+    from scripts.verify_recovery import check_manifest, compare
+    data = {key: [] for key in backups.COLLECTIONS}
+    data["workers"] = [{"id": "a", "resume_filename": "a.pdf"}]
+    manifest = {"counts": {key: len(rows) for key, rows in data.items()}}
+    with pytest.raises(ValueError):
+        check_manifest(manifest, data)
+    data["resume_files"] = [{"worker_id": "a", "data": b"expected"}]
+    manifest["counts"]["resume_files"] = 1
+    check_manifest(manifest, data)
+    for key, rows in data.items():
+        business[key].records = copy.deepcopy(rows)
+    assert await compare(business, data) == []
+    business.resume_files.records[0]["data"] = b"different"
+    assert await compare(business, data) == ["resume_files"]

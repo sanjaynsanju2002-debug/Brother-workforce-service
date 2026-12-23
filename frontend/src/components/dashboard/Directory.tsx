@@ -1,3 +1,4 @@
+import MonthSummary, { type Cycle } from "./MonthSummary";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiGet, apiPost } from "@/lib/api";
@@ -7,7 +8,7 @@ import { OPS } from "@/lib/operations";
 type Hit = { kind: string; id: string; label: string; detail: string };
 type Profile = { name: string; sections: Record<string, string[]> };
 
-export default function Directory() {
+export default function Directory({active, open}: {active: string; open: (tab: string, cycle: Cycle) => void}) {
   const [term, setTerm] = useState("");
   const [results, setResults] = useState<Hit[]>();
   const [selected, setSelected] = useState<Hit>();
@@ -44,6 +45,7 @@ export default function Directory() {
       <button className="underline" type="button" onClick={() => setSelected(undefined)}>Back to results</button>
       <h2 className="text-lg font-semibold">{profile.data?.name || selected.label}</h2>
       <label>Attendance and salary month <input type="month" className="min-h-11 rounded border bg-white px-2" value={month} onChange={e => setMonth(e.target.value)} /></label>
+      {month && selected.kind === "company" && <MonthSummary company={selected.id} month={month} open={open} active={active} />}
       {!month ? <p>Select a month.</p> : profile.isPending ? <p role="status">Loading profile…</p> : profile.isError ?
         <button type="button" onClick={() => profile.refetch()}>Could not load profile. Retry</button> :
         Object.keys(profile.data.sections).length === 0 ? <p>No linked records available.</p> :

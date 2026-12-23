@@ -1,3 +1,4 @@
+import type { Cycle } from "./MonthSummary";
 import Directory from "./Directory";
 import { useState } from "react";
 import { adminGroups, allowedTab, groupTabs } from "@/lib/adminNavigation";
@@ -14,7 +15,8 @@ const workflows: [string, string[]][] = [
   ["Reports", ["monthly-review", "company-profitability", "profit-loss", "balance-sheet", "accounting"]],
 ];
 
-export function TaskLinks({ role, active, navigate }: {
+export function TaskLinks({ role, active, navigate, openCycle }: {
+  openCycle?: (tab: string, cycle: Cycle) => void;
   role?: string;
   active: string;
   navigate: (key: string) => void;
@@ -61,6 +63,6 @@ export function TaskLinks({ role, active, navigate }: {
       {available.filter(([key]) => pins.includes(key) && key !== active).map(([key,label]) =>
         <button type="button" className="rounded border px-3 py-2" key={key} onClick={() => navigate(key)}>{label}</button>)}
     </div>
-    {role === "owner" && <Directory />}
+    {role === "owner" && <Directory active={active} open={openCycle ?? navigate} />}
   </div>;
 }
