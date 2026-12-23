@@ -43,9 +43,9 @@ import { trackVisit, watchContactActions } from "@/lib/track";
 import { cn } from "@/lib/utils";
 import type { Client, Job } from "@/types";
 
-const HERO_ACTION = "px-5 text-base font-semibold text-white";
+const HERO_ACTION = "bws-btn-soft-lift px-5 text-base font-semibold text-white";
 const HERO_SECONDARY_ACTION = cn(buttonVariants({ size: "lg", variant: "outline" }), HERO_ACTION,
-  "bws-btn-glass border-white/40 bg-white/10 backdrop-blur hover:bg-white hover:text-[#0F2444]");
+  "border-white/40 bg-white/10 backdrop-blur hover:bg-white hover:text-[#0F2444]");
 
 const TRUST = [
   { icon: FileBadge, title: "Licensed Labour Contractor", desc: "Contract labour staffing services" },
@@ -173,7 +173,7 @@ export default function Home() {
             </p>
             <div className="mt-5 flex flex-wrap gap-x-3 gap-y-5">
               <a href="#jobs"
-                className={cn(buttonVariants({ size: "lg" }), HERO_ACTION, "bws-btn-3d bg-[#C2410C] hover:bg-[#9A3412]")}
+                className={cn(buttonVariants({ size: "lg" }), HERO_ACTION, "bg-[#C2410C] hover:bg-[#9A3412]")}
                 data-testid="hero-btn-apply-jobs"
               >
                 {copy.applyJob}
