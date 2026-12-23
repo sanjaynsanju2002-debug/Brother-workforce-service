@@ -264,7 +264,9 @@ function Dashboard({
   const [payrollSeed, setPayrollSeed] = useState<{ companyId: string; month: string }>();
   const [invoiceSeed, setInvoiceSeed] = useState<InvoiceDraftSeed>();
   const arnaPending = useRef({ dirty: false, busy: false });
+  const recruitmentGuard = useRef<(() => boolean) | null>(null);
   const leaveAttendance = () => {
+    if (activeTab === "recruitment" || activeTab === "requirements") return recruitmentGuard.current?.() ?? true;
     if (!["attendance", "profit-loss", "accounting", "balance-sheet", "banking", "expenses", "daily-work", "monthly-review", "quotations", "invoices", "cash-planning", "employee-services", "payroll", "workforce-operations", "client-attendance"].includes(activeTab)) return true;
     const pending = activeTab === "payroll" ? payrollPending.current : ["workforce-operations", "client-attendance"].includes(activeTab) ? workflowPending.current : activeTab === "accounting" ? accountingPending.current : ["daily-work", "monthly-review", "quotations", "cash-planning", "employee-services"].includes(activeTab) ? workflowPending.current : activeTab === "invoices" ? invoicePending.current : activeTab === "banking" ? bankPending.current : activeTab === "expenses" ? expensePending.current : activeTab === "attendance" ? attendancePending.current : activeTab === "balance-sheet" ? balancePending.current : capitalPending.current;
     if (pending.busy) { toast.info("Wait for the current save to finish before leaving."); return false; }
@@ -294,6 +296,7 @@ function Dashboard({
       setRequestView(action === "enquiry-callbacks" ? "follow-ups" : "pending");
     }
     setActiveTab(tab);
+    return true;
   };
   const sectionEnabled = (...tabs: string[]) => !!account.data && allowedTab(account.data.role, activeTab) && tabs.includes(activeTab);
 
@@ -1217,8 +1220,8 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="attendance-access" className="mt-0">
             {account.data?.role === "owner" && <EmployeeAccessManager initialCompanyId={attendanceAccessTarget?.companyId} initialAssignmentId={attendanceAccessTarget?.assignmentId} />}
           </AdminSection>
-          <AdminSection activeTab={activeTab} value="requirements" className="mt-0"><Staffing initial={requirementSeed} /></AdminSection>
-          <AdminSection activeTab={activeTab} value="recruitment" className="mt-0"><Recruitment prepare={["owner", "operator"].includes(account.data?.role ?? "") ? draft => { setDeployment(draft); navigateSection("workforce"); } : undefined} /></AdminSection>
+          <AdminSection activeTab={activeTab} value="requirements" className="mt-0"><Staffing guard={recruitmentGuard} initial={requirementSeed} /></AdminSection>
+          <AdminSection activeTab={activeTab} value="recruitment" className="mt-0"><Recruitment guard={recruitmentGuard} prepare={["owner", "operator"].includes(account.data?.role ?? "") ? draft => { if (navigateSection("workforce")) setDeployment(draft); } : undefined} /></AdminSection>
           <AdminSection activeTab={activeTab} value="salary-payments" className="mt-0"><SalaryPayments initial={cycle} /></AdminSection>
           <AdminSection activeTab={activeTab} value="documents" className="mt-0"><Documents /></AdminSection>
           <AdminSection activeTab={activeTab} value="company-profitability" className="mt-0"><CompanyProfitability initialMonth={cycle?.month} /></AdminSection>
