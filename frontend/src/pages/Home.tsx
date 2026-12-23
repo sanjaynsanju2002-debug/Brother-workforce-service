@@ -34,13 +34,18 @@ import CandidateLanguageToggle from "@/components/site/CandidateLanguageToggle";
 import WorkerForm from "@/components/site/WorkerForm";
 import CompanyForm from "@/components/site/CompanyForm";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiGet } from "@/lib/api";
 import { BRAND, IMAGES } from "@/lib/brand";
 import { candidateCopy, useCandidateLanguage, type CandidateLanguage } from "@/lib/candidateLanguage";
 import { trackVisit, watchContactActions } from "@/lib/track";
+import { cn } from "@/lib/utils";
 import type { Client, Job } from "@/types";
+
+const HERO_ACTION = "px-5 text-base font-semibold text-white";
+const HERO_SECONDARY_ACTION = cn(buttonVariants({ size: "lg", variant: "outline" }), HERO_ACTION,
+  "bws-btn-glass border-white/40 bg-white/10 backdrop-blur hover:bg-white hover:text-[#0F2444]");
 
 const TRUST = [
   { icon: FileBadge, title: "Licensed Labour Contractor", desc: "Contract labour staffing services" },
@@ -136,7 +141,7 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
-      <Navbar />
+      <Navbar language={candidateLang} />
 
       {/* HERO */}
       <section id="home" className="bws-hero-3d relative overflow-hidden bg-[#0F2444]">
@@ -166,22 +171,25 @@ export default function Home() {
             <p className="mt-6 max-w-2xl text-base leading-relaxed text-slate-200 sm:text-lg">
               {candidateLang === "kn" ? "ಮೈಸೂರಿನ ಉದ್ಯೋಗಾವಕಾಶಗಳನ್ನು ನೋಡಿ ಅಥವಾ ನಿಮ್ಮ ಕೆಲಸದ ಸ್ಥಳಕ್ಕೆ ಸಿಬ್ಬಂದಿ ಕೋರಿಕೆ ಸಲ್ಲಿಸಿ." : "Explore local openings or request staff for your worksite in Mysore."}
             </p>
-            <div className="mt-5 flex flex-wrap gap-3">
-              <Button
-                onClick={() => scrollTo("#manpower-request")}
-                className="bws-btn-3d bg-[#C2410C] px-7 py-6 text-base font-semibold text-white hover:bg-[#9A3412]"
-                data-testid="hero-btn-request-manpower"
-              >
-                {candidateLang === "kn" ? "ಕೆಲಸಗಾರರನ್ನು ನೇಮಿಸಿಕೊಳ್ಳಿ" : "Hire workers"}
-              </Button>
-              <Button
-                onClick={() => scrollTo("#jobs")}
-                variant="outline"
-                className="bws-btn-glass border-white/40 bg-white/10 px-7 py-6 text-base font-semibold text-white backdrop-blur hover:bg-white hover:text-[#0F2444]"
+            <div className="mt-5 flex flex-wrap gap-x-3 gap-y-5">
+              <a href="#jobs"
+                className={cn(buttonVariants({ size: "lg" }), HERO_ACTION, "bws-btn-3d bg-[#C2410C] hover:bg-[#9A3412]")}
                 data-testid="hero-btn-apply-jobs"
               >
-                {candidateLang === "kn" ? "ಕೆಲಸ ಹುಡುಕಿ" : "Find a job"}
-              </Button>
+                {copy.applyJob}
+              </a>
+              <a href="#manpower-request"
+                className={HERO_SECONDARY_ACTION}
+                data-testid="hero-btn-request-manpower"
+              >
+                {copy.hireWorkers}
+              </a>
+              <a href="#worker-registration"
+                className={HERO_SECONDARY_ACTION}
+                data-testid="hero-btn-register-job"
+              >
+                {copy.registerJob}
+              </a>
             </div>
           </div>
 

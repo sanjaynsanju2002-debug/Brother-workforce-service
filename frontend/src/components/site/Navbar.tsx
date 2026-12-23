@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { Menu, Phone, ShieldCheck, X, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BRAND } from "@/lib/brand";
+import { candidateCopy, type CandidateLanguage } from "@/lib/candidateLanguage";
 import { cn } from "@/lib/utils";
 
 const LINKS = [
@@ -11,16 +12,19 @@ const LINKS = [
   { label: "Services", href: "#services" },
   { label: "Industries", href: "#industries" },
   { label: "Compliance", href: "#compliance" },
-  { label: "Find a job", href: "#jobs" },
-  { label: "Register for future jobs", href: "#worker-registration" },
-  { label: "Hire workers", href: "#manpower-request" },
   { label: "Contact", href: "#contact" },
 ];
 
-export default function Navbar() {
+export default function Navbar({ language }: { language: CandidateLanguage }) {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const { pathname } = useLocation();
+  const copy = candidateCopy[language];
+  const actions = [
+    { label: copy.applyJob, href: "#jobs", testId: "nav-btn-find-jobs" },
+    { label: copy.hireWorkers, href: "#manpower-request", testId: "nav-btn-hire-workforce" },
+    { label: copy.registerJob, href: "#worker-registration", testId: "nav-btn-register-job" },
+  ];
 
   useEffect(() => setOpen(false), [pathname]);
 
@@ -74,8 +78,8 @@ export default function Navbar() {
           </span>
         </Link>
 
-        <nav className="ml-auto hidden items-center gap-1 xl:flex">
-          {LINKS.filter((l) => !["#jobs", "#manpower-request", "#worker-registration"].includes(l.href)).map((l) => (
+        <nav className="ml-auto hidden flex-wrap items-center justify-end gap-1 xl:flex">
+          {LINKS.map((l) => (
             <button
               key={l.href}
               onClick={() => go(l.href)}
@@ -88,21 +92,18 @@ export default function Navbar() {
         </nav>
 
         <div className="ml-auto flex items-center gap-2 xl:ml-2">
-          <Button
-            className="hidden bg-[#C2410C] text-white transition-transform duration-150 hover:bg-[#9A3412] active:scale-98 sm:inline-flex"
-            onClick={() => go("#manpower-request")}
-            data-testid="nav-btn-hire-workforce"
-          >
-            Hire workers
-          </Button>
-          <Button
-            variant="outline"
-            className="hidden border-[#0F2444] text-[#0F2444] transition-transform duration-150 hover:bg-[#0F2444] hover:text-white active:scale-98 sm:inline-flex"
-            onClick={() => go("#jobs")}
-            data-testid="nav-btn-find-jobs"
-          >
-            Find a job
-          </Button>
+          {actions.map(({ label, href, testId }, index) => (
+            <Button key={href} variant={index === 0 ? "default" : "outline"}
+              className={cn(
+                "hidden transition-transform duration-150 active:scale-98",
+                index === 2 ? "lg:inline-flex" : "sm:inline-flex",
+                index === 0 ? "bg-[#C2410C] text-white hover:bg-[#9A3412]" : "border-[#0F2444] text-[#0F2444] hover:bg-[#0F2444] hover:text-white",
+              )}
+              onClick={() => go(href)} data-testid={testId}
+            >
+              {label}
+            </Button>
+          ))}
           <Link
             to="/admin"
             reloadDocument
@@ -125,7 +126,7 @@ export default function Navbar() {
 
       <div id="mobile-navigation" className={cn("border-t border-slate-200 bg-white xl:hidden", open ? "block" : "hidden")}>
         <nav className="mx-auto grid max-w-7xl gap-1 px-4 py-3">
-          {LINKS.map((l) => (
+          {[...LINKS, ...actions].map((l) => (
             <button
               key={l.href}
               onClick={() => go(l.href)}
