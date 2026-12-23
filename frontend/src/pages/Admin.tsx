@@ -11,6 +11,7 @@ import ArnaChat from "@/components/dashboard/ArnaChat";
 import { jobSaveError } from "@/lib/jobValidation";
 import { JobSearchVerification } from "@/components/site/JobReadiness";
 import { indiaToday } from "@/lib/finance";
+import { formatIndianDate } from "@/lib/calendarDate";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,6 +28,7 @@ import { AdminNavigation, AdminSection } from "@/components/dashboard/AdminNavig
 import EmailSettings from "@/components/site/EmailSettings";
 import EnquiryFollowUp, { enquiryEmailLabel } from "@/components/site/EnquiryFollowUp";
 import ClientsManager from "@/components/site/ClientsManager";
+import CompanyForm from "@/components/site/CompanyForm";
 import WorkforceManager, { type DeploymentDraft } from "@/components/site/WorkforceManager";
 import Security from "@/components/site/Security";
 import TrafficChart from "@/components/site/TrafficChart";
@@ -771,6 +773,18 @@ function Dashboard({
           </AdminSection>
 
           <AdminSection activeTab={activeTab} value="requests" className="mt-6">
+            {activeTab === "requests" && account.data?.role === "owner" && <details className="mb-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+              <summary className="cursor-pointer font-semibold">Add company enquiry</summary>
+              <div className="mt-4">
+                <p className="mb-4 text-sm text-slate-600">Record a request received by phone or message. An email address is optional.</p>
+                <CompanyForm internal onSaved={(saved) => {
+                  setRequestView("all");
+                  setRequestPage(1);
+                  setRequestSearch(saved.reference || saved.id);
+                  refreshEnquiries();
+                }} />
+              </div>
+            </details>}
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
               <label className="grid gap-1 text-sm font-medium">Show enquiries
                 <select className="h-9 rounded-md border border-slate-300 bg-white px-2" value={requestView}
@@ -832,7 +846,15 @@ function Dashboard({
                           {r.email && <span className="block break-all text-xs text-slate-500">{r.email}</span>}
                           <span className="mt-1 block whitespace-normal text-xs text-slate-600">Thank-you email · {r.acknowledgement_status ? enquiryEmailLabel[r.acknowledgement_status] : "Status unavailable"}</span>
                         </TableCell>
-                        <TableCell>{r.job_role}</TableCell>
+                        <TableCell>
+                          {r.job_role}
+                          {(r.shift_details || r.joining_date || r.description) && <details className="mt-1 min-w-36 whitespace-normal text-xs text-slate-600">
+                            <summary className="cursor-pointer font-medium">View requirement details</summary>
+                            {r.shift_details && <p className="mt-2">Working hours {r.shift_details}</p>}
+                            {r.joining_date && <p className="mt-1">Expected joining date {formatIndianDate(r.joining_date) || r.joining_date}</p>}
+                            {r.description && <p className="mt-2 whitespace-pre-line">{r.description}</p>}
+                          </details>}
+                        </TableCell>
                         <TableCell>{r.worker_count}</TableCell>
                         <TableCell>
                           {r.work_location?.trim() || "Worksite not provided"}
