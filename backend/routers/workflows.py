@@ -203,8 +203,25 @@ async def save_quotation(quote_id: UUID, payload: QuoteInput):
     c = await quotation_client(payload)
     # Validate every saved pricing combination with the existing invoice engine.
     calculate_invoice(quote_invoice(payload, c, payload.quote_date.isoformat()[:7]))
+    enquiry_reference = None
+    if payload.enquiry_id:
+        enquiry = await db.company_requests.find_one(
+            {"id": payload.enquiry_id}, {"company_name": 1, "reference": 1},
+        )
+        if enquiry is None:
+            # A saved quotation keeps its reference when the source enquiry is deleted.
+            enquiry = await db.quotations.find_one(
+                {"id": str(quote_id), "enquiry_id": payload.enquiry_id},
+                {"company_name": 1, "enquiry_reference": 1},
+            )
+        if enquiry is None:
+            raise HTTPException(422, "The selected company enquiry is no longer available. Choose another enquiry or remove the link.")
+        if enquiry["company_name"].strip() != c["name"]:
+            raise HTTPException(422, "The company name must match the linked enquiry. Select the enquiry again or remove the link.")
+        enquiry_reference = enquiry.get("reference", enquiry.get("enquiry_reference"))
     return await write("quotations", str(quote_id), {**payload.model_dump(mode="json", exclude={"revision"}),
-        "company_name": c["name"], "number": "BWS-Q-" + str(quote_id).replace("-", "").upper()}, payload.revision)
+        "company_name": c["name"], "enquiry_reference": enquiry_reference,
+        "number": "BWS-Q-" + quote_id.hex.upper()}, payload.revision)
 
 
 @router.delete("/quotations/{quote_id}", status_code=204)

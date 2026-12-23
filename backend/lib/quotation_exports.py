@@ -137,6 +137,8 @@ def export_quotation_pdf(quote: Quote, totals: InvoiceTotals) -> bytes:
     client = section("Prepared for", quote.company_name, bold)
     if quote.contact_name:
         client += [p(quote.contact_name, small)]
+    if quote.enquiry_reference:
+        client += [p(f"Enquiry {quote.enquiry_reference}", small)]
     if quote.worksite:
         story.append(_table([[client, section("Worksite", quote.worksite, bold)]], [width * .56, width * .44]))
     else:
