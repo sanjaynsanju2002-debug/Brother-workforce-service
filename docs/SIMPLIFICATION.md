@@ -23,7 +23,7 @@ Render logged seven verified automatic business backups dated December 17–23, 
 
 Run the recovery comparison only from a private environment with existing BWS storage settings and read access to the live database and an independently restored copy. Set the expected host and database independently of the live connection string. Supply a separate recovery URI and database through private environment settings. See the variables in [the verification script](../backend/scripts/verify_recovery.py).
 
-From the backend folder run `python -m scripts.verify_recovery YYYY-MM-DD` for the recovery date. This reads the encrypted archive, validates its checksum and file coverage, compares its records to the isolated recovery and flags changes in key live counts. It never creates a restore or updates records. A successful comparison covers the portable archive only. Check a full provider snapshot and excluded data independently. Resolve any later legitimate changes by comparing the snapshot timestamp with the change history.
+From the backend folder run `python -m scripts.verify_recovery YYYY-MM-DD` for the recovery date. This reads the encrypted archive, validates its checksum and file coverage, compares its records to the isolated recovery and streams the same exportable live records and attachments to detect missing, added or edited content, even when record counts match. It never creates a restore or updates records. A successful comparison covers the portable archive only. Check a full provider snapshot and excluded data independently. Resolve any later legitimate changes by comparing the snapshot timestamp with the change history.
 
 ## Data and release checks
 
@@ -32,3 +32,9 @@ No migration, bulk update, restore, payment instruction or change to wage or tax
 Render showed the website at `2a234a0` and attendance at `ebc2419` during review. Recheck both before deploying. Follow [the earlier release notes](WEBSITE_RELEASE.md) to resolve the recorded discrepancy between live and database totals. Verify the active database, owner access and backup coverage for both records and files. Restore into a separate test environment and compare record counts, attachment retrieval, attendance approvals, monthly payroll, invoice balances and payments. Keep credentials and personal data out of logs.
 
 Exercise operator, finance, recruiter, client and owner accounts in staging. Check that restricted modules stay inaccessible and draft changes still prompt before navigation. Use test data for submissions. Verify deep links, status lookup, email acknowledgements and failed upload retries. On a regression, revert the affected service to its previously verified build. Preserve records created since rollout. A build rollback does not reverse database writes.
+
+## Overnight verification notes
+
+Dashboard shortcuts prompt before discarding changed recruitment and staffing forms and prevent leaving during a save. The owner’s outstanding invoice list now uses the same all-month invoice balances as the overview, including opening receipts and excluding voids. Monthly checks flag discrepancies without editing payroll, invoices or receipts.
+
+The recovery comparison reports only collection names. Changes after a snapshot can be legitimate. Reconcile each difference against dated activity before release. A successful application readiness response and automatic backup readback cannot establish cluster identity or prove that a restore is usable.

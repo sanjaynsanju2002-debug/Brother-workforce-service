@@ -12,8 +12,9 @@ import os
 import sys
 from urllib.parse import urlsplit
 
+from bson import json_util
 from motor.motor_asyncio import AsyncIOMotorClient
-from routers.backups import COLLECTIONS, identity, read_archive
+from routers.backups import COLLECTIONS, backup_records, identity, read_archive, validate_record
 from lib.automatic_backups import recover_backup
 from lib.db import db, mongo_url
 
@@ -46,6 +47,26 @@ async def compare(target, data):
     return errors
 
 
+async def compare_live(data):
+    """Stream the same redacted fields and external files used by the exporter."""
+    errors = []
+    missing = []
+    for name, rows in data.items():
+        expected = {next(iter(identity(name, row).values())): row for row in rows}
+        seen = set()
+        mismatch = False
+        async for live in backup_records(name, missing):
+            # Match the BSON date precision and binary representation of read_archive.
+            row = json_util.loads(json_util.dumps(live))
+            validate_record(name, row, seen)
+            key = next(iter(identity(name, row).values()))
+            if expected.pop(key, None) != row:
+                mismatch = True
+        if mismatch or expected or (name == "resume_files" and missing):
+            errors.append(name)
+    return errors
+
+
 async def verify(day):
     if urlsplit(mongo_url).hostname != os.environ["BWS_EXPECTED_HOST"] or db.name != os.environ["BWS_EXPECTED_DATABASE"]:
         raise ValueError("Source mismatch")
@@ -68,10 +89,7 @@ async def verify(day):
         if errors:
             print("Recovery differences in", ", ".join(errors))
             return 1
-        changed = []
-        for collection in ("clients", "workers", "jobs", "assignments", "attendance", "payroll", "invoices"):
-            if await db[collection].count_documents({}) != len(data[collection]):
-                changed.append(collection)
+        changed = await compare_live(data)
         if changed:
             print("Reconcile changes since the snapshot in", ", ".join(changed))
             return 1

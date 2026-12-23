@@ -1100,6 +1100,13 @@ async def test_phase2_backup_export_recovery_round_trip(store,monkeypatch):
         assert (await auto.run_backup())["already_exists"]
         raw=auto.recover_backup(today())
         _,data=backups.read_archive(raw)
+        from scripts.verify_recovery import compare_live
+        assert await compare_live(data) == []
+        # Equal counts must not hide a changed field.
+        original = data["invoice_companies"][0]["name"]
+        data["invoice_companies"][0]["name"] = "Older invoice company"
+        assert await compare_live(data) == ["invoice_companies"]
+        data["invoice_companies"][0]["name"] = original
         assert any(r["id"]==co["id"] and r["staffing_target"]==7 for r in data["attendance_shift_configs"])
         assert any(r["id"] == "archived-billing-qa" and r["archived"] for r in data["invoice_companies"])
         downloaded=await c.get("/api/admin/backups/automatic/"+today()+"/download")
