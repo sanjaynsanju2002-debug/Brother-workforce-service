@@ -587,6 +587,12 @@ async def overview():
     payrolls = await db.payroll.find({"month": month, "cost_responsibility": {"$ne": "Client"}}, {"_id": 0}).to_list(None)
     receipts = sum((amount(p["amount"]) for i in invoices for p in i.get("payments", []) if not p.get("voided_at") and p["payment_date"].startswith(month)), Decimal("0"))
     balances = [(i, max(Decimal("0"), amount(i["totals"]["total"]) - received(i))) for i in invoices]
+    open_invoices = [
+        {"client": invoice.get("client_name") or "Unassigned", "number": invoice.get("invoice_number") or "Unnumbered",
+         "balance": money(balance), "due": invoice.get("due_date")}
+        for invoice, balance in balances if balance > 0
+    ]
+    open_invoices.sort(key=lambda i: (i["due"] or "9999-12-31", i["client"], i["number"]))
     reqs = [r for r in await requirements() if r["status"] == "Open" and not r["company_archived"]]
     reminders = []
     active_company_ids = {c["id"] for c in await db.clients.find({"archived": {"$ne": True}}, {"id": 1}).to_list(None)}
@@ -619,6 +625,7 @@ async def overview():
             "absent": sum(r["status"] == "Absent" for r in marked), "leave": sum(r["status"] == "Leave" for r in marked),
             "half_days": sum(r["status"] == "Half-day" for r in marked), "unmarked": len(assignment_ids - {r["assignment_id"] for r in marked}),
             "draft_sheets": sum(s["status"] == "Draft" for s in sheets), "shortages": sum(r["shortage"] for r in reqs),
+            "open_invoices": open_invoices,
             "receipts_month": money(receipts), "outstanding": money(sum((b for _, b in balances), Decimal("0"))),
             "overdue": money(sum((b for i, b in balances if i.get("due_date") and i["due_date"] < day), Decimal("0"))),
             "salary_payable": money(payable), "salary_paid": money(paid), "salary_balance": money(max(Decimal("0"), payable - paid)),

@@ -1134,3 +1134,21 @@ async def test_phase2_absence_streak_excludes_planned_days_off(store):
         response=await c.get(access+"/phase2/alerts",params={"company_id":cid,"report_date":last.isoformat()})
         assert response.status_code==200,response.text
         assert response.json()["absence_alerts"][0]["dates"]==[last.isoformat(),first.isoformat()]
+
+
+@pytest.mark.asyncio
+async def test_all_month_open_invoices_reconcile_to_overview(store):
+    store.invoices.records = [
+        {"id": "i1", "invoice_number": "FIRST", "client_name": "Factory", "service_month": "2023-01",
+         "totals": {"total": "125.80"}, "opening_paid_amount": "25.30", "due_date": "2023-02-01"},
+        {"id": "i2", "invoice_number": "SECOND", "client_name": "Factory", "totals": {"total": "20"},
+         "payments": [{"amount": "5", "payment_date": today()}, {"amount": "15", "voided_at": today()}]},
+        {"id": "i3", "invoice_number": "PAID", "client_name": "Factory", "totals": {"total": "90"},
+         "payment_status": "Paid"},
+    ]
+    async with session() as c:
+        await login(c)
+        data = (await c.get("/api/admin/operations/overview")).json()
+        assert [row["number"] for row in data["open_invoices"]] == ["FIRST", "SECOND"]
+        assert sum(Decimal(row["balance"]) for row in data["open_invoices"]) == Decimal(data["outstanding"]) == Decimal("115.50")
+        assert data["overdue"] == "100.50"

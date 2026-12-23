@@ -102,6 +102,16 @@ async def month_summary(db, company_id, month):
     registers = await db.payroll.find(cycle).to_list(None)
     invoices = [i for i in await db.invoices.find(match).to_list(None) if service_month(i) == month]
     checks = []
+    if len(registers) > 1:
+        checks.append("Multiple saved payroll registers found. Reconcile before payment.")
+    for register in registers:
+        lines = register.get("lines", [])
+        if lines and sum((amount(line["payable"]) for line in lines), Decimal(0)) != amount(register["totals"]["payable"]):
+            checks.append("Salary lines do not match the register total. Check payroll before payment.")
+        if any(salary_paid(register, line["assignment_id"]) > amount(line["payable"]) for line in lines):
+            checks.append("Payments exceed a salary line. Review advances and payments.")
+    if any(received(i) > amount(i["totals"]["total"]) for i in invoices):
+        checks.append("Receipts exceed an invoice total. Review credits before collecting balances.")
     if not approved:
         checks.append("No approved attendance.")
     if len(sheets) != len(approved):

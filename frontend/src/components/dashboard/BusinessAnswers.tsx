@@ -14,6 +14,7 @@ const questions = [
   ["What needs follow-up today?", "daily-work"],
 ] as const;
 type Snapshot = { date: string; month: string; absent: number; unmarked: number; outstanding: string; overdue: string;
+  open_invoices?: {client:string; number:string; balance:string; due:string|null}[];
   salary_balance: string; expiring_documents: number; reminders: {date:string; title:string; tab:string}[] };
 
 async function answer(index: number) {
@@ -28,14 +29,14 @@ async function answer(index: number) {
     return [ranked.length ? `${month} · Highest reported result · ${ranked[0].company_name} · ${rupees(ranked[0].profit)}` : "No company results available.",
       ...(report.missing_payroll_companies ? ["Some payroll registers are missing. Results may change."] : [])];
   }
-  if (index === 1) {
-    const report = await apiGet<{items:{company_name:string;unpaid:string}[]}>(OPS + "/profitability?month=" + month);
-    const balances = report.items.filter(r => Number(r.unpaid) > 0);
-    const overview = await apiGet<Snapshot>(OPS + "/overview");
-    return [`All months · ${rupees(overview.outstanding)} outstanding · ${rupees(overview.overdue)} overdue`,
-      ...balances.map(r => `${month} · ${r.company_name} · ${rupees(r.unpaid)}`)];
-  }
   const s = await apiGet<Snapshot>(OPS + "/overview");
+  if (index === 1) {
+    return [`All months · ${rupees(s.outstanding)} outstanding · ${rupees(s.overdue)} overdue`,
+      ...(s.open_invoices ?? []).map(row => {
+        const due = !row.due ? "No due date" : row.due < s.date ? "Overdue since " + row.due : "Due " + row.due;
+        return `${row.client} · ${row.number} · ${rupees(row.balance)} · ${due}`;
+      })];
+  }
   if (index === 0) return [`${s.date} · ${s.absent} marked absent · ${s.unmarked} unmarked. Open attendance for names.`];
   if (index === 2) return [`${s.month} · ${rupees(s.salary_balance)} outstanding on saved agency payroll.`];
   const reminders = s.reminders.filter(r => index === 3 ? r.tab === "documents" && r.date >= s.date : r.date <= s.date);
