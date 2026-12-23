@@ -194,6 +194,43 @@ async def test_quotation_uses_a_typed_company_name_without_registering_it(workfl
 
 
 @pytest.mark.asyncio
+async def test_quotation_links_an_enquiry_by_record_id_and_preserves_its_reference(workflow_store):
+    enquiry = CompanyRequest(
+        company_name="Sample Ceramics", contact_person="Manager", mobile="9876543210",
+        company_location="Mysuru", job_role="Sales", worker_count="2", reference="BWS-ENQ-001",
+    )
+    await workflow_store.company_requests.insert_one(enquiry.model_dump())
+    async with session() as c:
+        await login(c)
+        for term in ("sample ceramics", "bws-enq-001"):
+            found = await c.get("/api/admin/company-requests", params={"page": 1, "q": term})
+            assert found.status_code == 200, found.text
+            assert [item["id"] for item in found.json()["items"]] == [enquiry.id]
+        path = f"{ROOT}/quotations"
+        route = f"{path}/{uuid4()}"
+        body = quote_payload(None, company_name=enquiry.company_name, enquiry_id=enquiry.id)
+        assert (await c.put(route, json={**body, "company_name": "Another Company"})).status_code == 422
+        assert (await c.put(route, json={**body, "enquiry_id": str(uuid4())})).status_code == 422
+        saved = await c.put(route, json=body)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["enquiry_id"] == enquiry.id
+        assert saved.json()["enquiry_reference"] == "BWS-ENQ-001"
+        assert (await c.get(path)).json()[0]["enquiry_reference"] == "BWS-ENQ-001"
+        pdf = await c.get(route + "/download/pdf")
+        assert pdf.status_code == 200, pdf.text
+        pages = PdfReader(io.BytesIO(pdf.content)).pages
+        assert "Enquiry BWS-ENQ-001" in pages[0].extract_text()
+
+        await workflow_store.company_requests.delete_one({"id": enquiry.id})
+        edited = await c.put(route, json={**body, "revision": 1, "title": "Updated sales quotation"})
+        assert edited.status_code == 200, edited.text
+        assert edited.json()["enquiry_reference"] == "BWS-ENQ-001"
+        unlinked = await c.put(route, json={**body, "revision": 2, "enquiry_id": None})
+        assert unlinked.status_code == 200, unlinked.text
+        assert unlinked.json()["enquiry_reference"] is None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "service_type, unit, rates, charges, fee, subtotal, total, label",
     [

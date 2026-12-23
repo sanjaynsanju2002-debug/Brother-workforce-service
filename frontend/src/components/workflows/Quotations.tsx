@@ -10,6 +10,7 @@ import type { InvoiceDraftSeed } from "@/components/site/Invoices";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
 import { indiaToday, previousMonth, rupees } from "@/lib/finance";
 import { operationError, selectClass } from "@/lib/operations";
+import type { AdminCompanyRequest } from "@/types";
 import { usePending, type Pending } from "./BusinessWorkflows";
 
 const ROOT = "/admin/workflows/quotations";
@@ -24,6 +25,7 @@ type ServiceType = keyof typeof serviceNames;
 type QuoteLine = { description: string; unit: string; quantity: string; rate: string };
 type QuoteForm = {
   company_id: string | null;
+  enquiry_id?: string | null;
   company_name: string;
   title: string;
   status: string;
@@ -47,7 +49,9 @@ type QuoteForm = {
   terms: string;
   revision: number | null;
 };
-type Quote = QuoteForm & { id: string; number: string; updated_at: string; created_at: string; revision: number };
+type Quote = QuoteForm & {
+  id: string; number: string; enquiry_reference?: string | null; updated_at: string; created_at: string; revision: number;
+};
 type Estimate = {
   base_amount: string; service_charge: string; esi_amount: string; pf_amount: string;
   subtotal: string; cgst_amount: string; sgst_amount: string; total: string;
@@ -82,13 +86,24 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
   const [problem, setProblem] = useState("");
   const [month, setMonth] = useState(previousMonth(indiaToday()));
   const [notice, setNotice] = useState("");
+  const [enquirySearch, setEnquirySearch] = useState("");
+  const [enquiryTerm, setEnquiryTerm] = useState("");
+  const [enquiryReference, setEnquiryReference] = useState<string | null>(null);
   const quotes = useQuery({ queryKey: quotesKey, queryFn: () => apiGet<Quote[]>(ROOT) });
+  const showEnquiries = !form.enquiry_id && !!enquiryTerm && enquirySearch.trim() === enquiryTerm;
+  const enquiries = useQuery({
+    queryKey: ["quotation-enquiries", enquiryTerm], enabled: showEnquiries,
+    queryFn: () => apiGet<{ items: AdminCompanyRequest[]; total: number }>(`/admin/company-requests?page=1&q=${encodeURIComponent(enquiryTerm)}`),
+  });
   const onError = (error: unknown) => setProblem(operationError(error));
 
   const preview = useMutation({ mutationFn: () => apiPost<Estimate>(ROOT + "/preview", form), onError });
-  const loadQuote = ({ id: nextId, number: _n, created_at: _a, updated_at: _b, ...input }: Quote) => {
+  const loadQuote = ({ id: nextId, number: _n, enquiry_reference, created_at: _a, updated_at: _b, ...input }: Quote) => {
     setId(nextId);
     setForm(input);
+    setEnquiryReference(enquiry_reference ?? null);
+    setEnquirySearch("");
+    setEnquiryTerm("");
     setDirty(false);
     setProblem("");
     preview.reset();
@@ -143,9 +158,26 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
     });
   };
   const confirmDiscard = () => !dirty || window.confirm("Discard unsaved quotation changes?");
+  const selectEnquiry = (enquiry: AdminCompanyRequest) => {
+    edit({
+      enquiry_id: enquiry.id, company_id: null, company_name: enquiry.company_name.trim(),
+      contact_name: enquiry.contact_person, worksite: enquiry.work_location || enquiry.company_location,
+    });
+    setEnquiryReference(enquiry.reference ?? null);
+    setEnquirySearch("");
+    setEnquiryTerm("");
+  };
+  const searchEnquiries = () => {
+    const term = enquirySearch.trim();
+    if (term && term === enquiryTerm) void enquiries.refetch();
+    setEnquiryTerm(term);
+  };
   function clearForm() {
     setForm(blankQuote());
     setId(crypto.randomUUID());
+    setEnquiryReference(null);
+    setEnquirySearch("");
+    setEnquiryTerm("");
     setDirty(false);
     setProblem("");
     setNotice("");
@@ -182,9 +214,35 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
       <Problem text={problem} />
       <fieldset disabled={busy} className={panel}>
         <h2 className="text-lg font-semibold">Company and requirements</h2>
+        {form.enquiry_id ? <div className="flex flex-wrap items-center gap-3">
+          <span className="text-sm font-medium">Linked enquiry{enquiryReference ? ` ${enquiryReference}` : ""}</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => {
+            edit({ enquiry_id: null });
+            setEnquiryReference(null);
+          }}>Remove enquiry link</Button>
+        </div> : <Field label="Company enquiry (optional)">
+          <div className="flex gap-2">
+            <Input type="search" aria-label="Company enquiry search" className="min-w-0" maxLength={150}
+              placeholder="Company name or enquiry ID" value={enquirySearch} onChange={e => setEnquirySearch(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); searchEnquiries(); } }} />
+            <Button type="button" variant="outline" onClick={searchEnquiries} disabled={!enquirySearch.trim()}>Search</Button>
+          </div>
+          {showEnquiries && <div className="space-y-2">
+            <QueryStatus pending={enquiries.isPending} error={enquiries.error} retry={() => enquiries.refetch()} />
+            {enquiries.isSuccess && (enquiries.data.items.length ? <ul className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-1">
+              {enquiries.data.items.map(enquiry => <li key={enquiry.id}>
+                <button type="button" className="w-full rounded-md p-2 text-left text-sm hover:bg-slate-100" onClick={() => selectEnquiry(enquiry)}>
+                  <span className="block break-words font-medium">{enquiry.company_name}{enquiry.reference && ` · ${enquiry.reference}`}</span>
+                  <span className="block break-words text-slate-600">{[enquiry.job_role, enquiry.work_location || enquiry.company_location].filter(Boolean).join(" · ")}</span>
+                </button>
+              </li>)}
+            </ul> : <p role="status" className="text-sm text-slate-600">No matching company enquiries.</p>)}
+            {enquiries.data && enquiries.data.total > enquiries.data.items.length && <p className="text-sm text-slate-600">Enter a more specific name or enquiry ID to see more matches.</p>}
+          </div>}
+        </Field>}
         <div className={grid}>
           <Field label="Company name">
-            <Input required maxLength={150} aria-label="Company name" value={form.company_name}
+            <Input required readOnly={!!form.enquiry_id} maxLength={150} aria-label="Company name" value={form.company_name}
               onChange={e => edit({ company_name: e.target.value, company_id: null })} />
           </Field>
           <Field label="Contact person (optional)"><Input maxLength={150} aria-label="Quotation contact person" value={form.contact_name ?? ""} onChange={e => edit({ contact_name: e.target.value })} /></Field>
@@ -298,6 +356,7 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
       {quotes.data?.map(quote => <article key={quote.id} className="space-y-3 rounded-lg border border-slate-200 p-4">
         <h3 className="font-semibold">{quote.company_name} · {quote.title}</h3>
         <p className="break-all text-xs text-slate-500">{quote.number}</p>
+        {quote.enquiry_reference && <p className="break-words text-sm text-slate-600">Enquiry {quote.enquiry_reference}</p>}
         <p className="text-sm text-slate-600">{quote.status} · Valid until {quote.valid_until}{quote.service_type && ` · ${serviceNames[quote.service_type]}`}</p>
         <ul className="space-y-1 text-sm">{quote.lines.map((line, index) => <li key={index}>{line.description} · {line.quantity} × {rupees(line.rate)} per {line.unit.toLowerCase()}</li>)}</ul>
         <div className="flex flex-wrap gap-3">

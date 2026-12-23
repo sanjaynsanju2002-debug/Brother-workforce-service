@@ -234,3 +234,50 @@ it("previews and saves a recruitment quotation for a typed company name", async 
     expect(companyLookups).toEqual([]);
   } finally { cleanup(); }
 });
+
+it("selects an enquiry by reference and retains the link when reopening a quotation", async () => {
+  const enquiry = { id: "enquiry", reference: "BWS-ENQ-001", company_name: "Sample Ceramics", contact_person: "Manager", work_location: "Bannimantap, Mysuru", job_role: "Sales" };
+  const search = vi.fn();
+  const save = vi.fn();
+  let quotes: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes("/company-requests?")) {
+      search(new URL(url, "https://example.test").searchParams.get("q"));
+      return Response.json({ items: [enquiry], total: 1 });
+    }
+    if (init?.method === "PUT") {
+      const body = JSON.parse(String(init.body));
+      save(body);
+      const saved = { ...exampleQuote, ...body, revision: 1, enquiry_reference: enquiry.reference };
+      quotes = [saved];
+      return Response.json(saved);
+    }
+    return Response.json(quotes);
+  }));
+  const cleanup = mount(<Quotations onInvoiceDraft={vi.fn()} />);
+  const companyField = () => document.querySelector<HTMLInputElement>('[aria-label="Company name"]')!;
+  try {
+    enter("Company enquiry search", "BWS-ENQ-001");
+    click("Search");
+    await wait(() => expect(document.body.textContent).toContain("Sample Ceramics · BWS-ENQ-001"));
+    expect(search).toHaveBeenCalledWith("BWS-ENQ-001");
+    click("Sample Ceramics · BWS-ENQ-001");
+    expect(companyField().value).toBe("Sample Ceramics");
+    expect(companyField().readOnly).toBe(true);
+    expect(document.querySelector<HTMLInputElement>('[aria-label="Quotation contact person"]')?.value).toBe("Manager");
+    expect(document.querySelector<HTMLInputElement>('[aria-label="Quotation worksite"]')?.value).toBe("Bannimantap, Mysuru");
+    expect(save).not.toHaveBeenCalled();
+    enter("Quotation item 1 description", "Sales staff");
+    enter("Quotation item 1 rate", "18000");
+    act(() => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await wait(() => expect(document.body.textContent).toContain("Quotation saved."));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ company_name: "Sample Ceramics", enquiry_id: "enquiry", company_id: null }));
+    click("New quotation");
+    await wait(() => expect(document.body.textContent).toContain("Enquiry BWS-ENQ-001"));
+    click("Review / edit");
+    expect(document.body.textContent).toContain("Linked enquiry BWS-ENQ-001");
+    click("Remove enquiry link");
+    expect(companyField().readOnly).toBe(false);
+    expect(companyField().value).toBe("Sample Ceramics");
+  } finally { cleanup(); }
+});
