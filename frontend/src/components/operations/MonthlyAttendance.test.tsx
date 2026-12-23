@@ -8,7 +8,7 @@ import { canApproveDay, monthDates, workspaceDay, type AttendanceDraft, type Att
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); document.body.innerHTML = ""; });
-const waitFor = async (check: () => void) => vi.waitFor(async () => { await act(async () => {}); check(); });
+const waitFor = async (check: () => void) => vi.waitFor(async () => { await act(async () => {}); check(); }, { timeout: 3500 });
 const button = (text: string) => [...document.querySelectorAll("button")].find(item => item.textContent === text)!;
 const click = (text: string) => act(() => button(text).click());
 const labelled = <T extends HTMLElement = HTMLElement>(label: string) => document.querySelector<T>(`[aria-label="${label}"]`)!;

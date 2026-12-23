@@ -1,3 +1,4 @@
+import ApplicationLookup from "@/components/site/ApplicationLookup";
 import { watchPageReveals } from "@/lib/pageReveals";
 import RecruitmentFAQ from "@/components/site/RecruitmentFAQ";
 import JobListings from "@/components/site/JobListings";
@@ -299,6 +300,7 @@ export default function Home() {
               {copy.workerTitle}
             </h2>
             <p className="mt-4 text-slate-600">{copy.workerIntro}</p>
+            <ApplicationLookup kn={candidateLang === "kn"} />
             <div className="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
               {(candidateLang === "kn" ? [
                 ["01", "ವಿವರಗಳನ್ನು ನೀಡಿ"],

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Maximize2, MessageCircle, Minimize2, X } from "lucide-react";
-import Arna from "./Arna";
+const Arna = lazy(() => import("./Arna"));
 
 /** Keep the guided workspace mounted when minimised so edits and requests survive. */
 export default function ArnaChat({ open, onOpenChange, onPendingChange, onNavigate }: {
@@ -35,7 +35,7 @@ export default function ArnaChat({ open, onOpenChange, onPendingChange, onNaviga
           className="rounded-lg p-2 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"><X className="size-5" aria-hidden="true" /></button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#F8FAFC] p-4">
-        <Arna chat onNavigate={onNavigate} onPendingChange={onPendingChange} onWorkspaceChange={setExpanded} />
+        <Suspense fallback={<p role="status">Loading Arna…</p>}><Arna chat onNavigate={onNavigate} onPendingChange={onPendingChange} onWorkspaceChange={setExpanded} /></Suspense>
       </div>
       <p className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 text-center text-sm text-slate-500">Guided tasks · Review before saving</p>
     </section>}

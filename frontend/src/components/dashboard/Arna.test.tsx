@@ -144,7 +144,7 @@ it("minimises and reopens Arna without discarding attendance edits or saving rec
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     click("Ask Arna");
     expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Arna admin assistant");
-    expect(document.body.textContent).toContain("Hi! I’m Arna");
+    await wait(() => expect(document.body.textContent).toContain("Hi! I’m Arna"));
     await openTask("Record leave & attendance");
     await wait(() => expect(document.querySelector('[aria-label="Select 2026-02-01"]')).toBeTruthy());
     expect(document.querySelector('[aria-label="Compact Arna"]')).toBeTruthy();

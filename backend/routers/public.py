@@ -19,7 +19,8 @@ from pymongo.errors import DuplicateKeyError
 from fastapi.responses import FileResponse, StreamingResponse
 
 from lib.auth import require_admin
-from lib.applications import worker_input
+from pydantic import BaseModel, Field
+from lib.applications import indian_mobile, worker_input
 from lib.db import db
 from lib.enquiries import save_enquiry
 from lib.submission_limits import limit_submission
@@ -65,6 +66,30 @@ class WorkerReceipt(Worker):
 def receipt(doc: dict, token: str) -> WorkerReceipt:
     return WorkerReceipt(**Worker(**doc).model_dump(), upload_token=token,
                          application_reference='BWS-' + doc['id'].replace('-', '')[:12].upper())
+
+
+class ApplicationLookup(BaseModel):
+    reference: str = Field(max_length=24)
+    mobile: str = Field(max_length=24)
+
+
+@router.post("/application-status")
+async def application_status(payload: ApplicationLookup, request: Request):
+    await limit_submission(db, request, "application-status", limit=10)
+    reference = payload.reference.strip().upper()
+    if not re.fullmatch(r"BWS-[A-F0-9]{12}", reference):
+        raise HTTPException(422, "Invalid application reference")
+    # Receipt identifiers contain the first twelve hex digits of the UUID.
+    prefix = reference[4:].lower()
+    record = await db.workers.find_one({
+        "mobile": indian_mobile(payload.mobile),
+        "id": {"$regex": "^" + prefix[:8] + "-" + prefix[8:] + "-"},
+        "source": {"$ne": "Talent Bank"},
+    }, {"_id": 0, "status": 1})
+    if not record:
+        raise HTTPException(404, "No matching application")
+    status = record.get("status")
+    return {"status": status if status in ("New", "Contacted", "Deployed", "Archived") else "Received"}
 
 
 @router.post("/workers", response_model=WorkerReceipt)

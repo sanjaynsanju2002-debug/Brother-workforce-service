@@ -25,6 +25,11 @@ export default function JobDetail() {
     retry: false,
   });
 
+  const closed = job.error instanceof ApiError && job.error.status === 404;
+  const alternatives = useQuery({
+    queryKey: ["jobs"], queryFn: () => apiGet<Job[]>("/jobs"), enabled: closed,
+  });
+
   useEffect(() => {
     const previous = document.title;
     const title = job.data ? `${job.data.title} in ${job.data.location} | ${BRAND.name}` : `Job Opening | ${BRAND.name}`;
@@ -75,6 +80,11 @@ export default function JobDetail() {
             <p className="mt-3 text-slate-600">{job.error instanceof ApiError && job.error.status === 404 ? "You can see current openings or register your profile for future opportunities." : "Please try again. Our recruitment team can also help by phone or WhatsApp."}</p>
             {!(job.error instanceof ApiError && job.error.status === 404) && <button type="button" className="mr-5 mt-5 font-semibold text-[#C2410C] underline" onClick={() => job.refetch()}>Try again</button>}
             <Link to="/#jobs" className="mt-5 inline-block font-semibold text-[#C2410C] underline">View current jobs</Link>
+            <Link to="/#worker-registration" className="ml-4 inline-block font-semibold underline">{copy.registerJob}</Link>
+            {closed && alternatives.data?.filter(item => item.id !== jobId).slice(0, 3).map(item =>
+              <Link key={item.id} to={`/jobs/${item.id}`} className="mt-4 block rounded-lg border p-4 hover:bg-slate-50">
+                <strong>{jobText(item.title, language, item.title_kn)}</strong> · {jobText(item.location, language, item.location_kn)}
+              </Link>)}
           </div>
         )}
         {job.data && (
