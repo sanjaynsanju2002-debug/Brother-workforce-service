@@ -442,6 +442,11 @@
   box-shadow: 0 26px 60px rgba(15,36,68,.18);
 }
 
+.bws-website {
+  --bws-lift-distance: -3px;
+  --bws-lift-shadow: 0 8px 16px #061325a6;
+}
+
 /* Native buttons get the same lift as links styled as buttons. */
 :where(.bws-website) :is(
   button, summary, [role="button"], [data-slot="button"], .bws-btn-soft-lift,
@@ -453,18 +458,14 @@
   }
 
   @media (hover: hover) {
-    &:hover:not(:focus-visible) { box-shadow: 0 8px 16px #061325a6; }
+    &:hover:not(:focus-visible) { box-shadow: var(--bws-lift-shadow); }
 
     @media (prefers-reduced-motion: no-preference) {
-      &:hover:not(:active) { translate: 0 -3px; }
+      &:hover:not(:active) { translate: 0 var(--bws-lift-distance); }
     }
   }
 
   &:active { translate: none; }
-
-  @media (hover: none) {
-    &:active:not(:focus-visible) { box-shadow: 0 8px 16px #061325a6; }
-  }
 
   @media (prefers-reduced-motion: reduce) {
     &:active { scale: none; }
