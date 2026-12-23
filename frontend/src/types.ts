@@ -55,6 +55,7 @@ export interface CompanyRequest extends Omit<CompanyRequestCreate, "email"> {
 }
 
 export interface AdminCompanyRequest extends CompanyRequest {
+  reference_number?: number | null;
   follow_up_on?: string | null;
   acknowledgement_status?: "queued" | "sent" | "failed" | "skipped" | null;
 }

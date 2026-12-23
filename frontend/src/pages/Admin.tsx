@@ -400,6 +400,15 @@ function Dashboard({
     onError: () => toast.error("Could not update enquiry status"),
   });
 
+  const shortenReference = useMutation({
+    mutationFn: (id: string) => apiPost<AdminCompanyRequest>(`/admin/company-requests/${id}/short-reference`),
+    onSuccess: (saved) => {
+      refreshEnquiries();
+      toast.success(`Enquiry reference updated to ${saved.reference}`);
+    },
+    onError: () => toast.error("Could not update enquiry reference"),
+  });
+
   const removeRequest = useMutation({
     mutationFn: (id: string) => apiDelete<Ok>(`/admin/company-requests/${id}${q}`),
     onSuccess: () => {
@@ -839,7 +848,14 @@ function Dashboard({
                     )}
                     {(requests.data?.items ?? []).map((r) => (
                       <TableRow key={r.id} data-testid={`admin-request-row-${r.id}`}>
-                        <TableCell className="font-medium text-[#0F2444]">{r.company_name}<span className="block text-xs text-slate-500">{r.reference || r.id}</span></TableCell>
+                        <TableCell className="font-medium text-[#0F2444]">
+                          {r.company_name}
+                          <span className="block text-xs text-slate-500">{r.reference || r.id}</span>
+                          {account.data?.role === "owner" && !r.reference_number && <Button
+                            type="button" variant="ghost" size="xs" className="mt-1" disabled={shortenReference.isPending}
+                            onClick={() => shortenReference.mutate(r.id)}
+                          >Shorten reference</Button>}
+                        </TableCell>
                         <TableCell>
                           {r.contact_person}
                           <span className="block text-xs text-slate-500">{r.mobile}</span>
