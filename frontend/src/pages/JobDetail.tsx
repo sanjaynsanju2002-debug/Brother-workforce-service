@@ -61,13 +61,13 @@ export default function JobDetail() {
       <header className="border-b bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4">
           <Link to="/" className="flex items-center gap-3 font-semibold"><img src={BRAND.logo} alt="" className="h-10 w-10 object-contain" />{BRAND.name}</Link>
-          <div className="flex flex-wrap items-center justify-end gap-3">
-            <CandidateLanguageToggle language={language} onChange={setLanguage} />
-            <Link to="/#jobs" className="text-sm font-semibold text-[#C2410C]">{copy.allOpenings}</Link>
-          </div>
+          <Link to="/#jobs" className="text-right text-sm font-semibold text-[#C2410C]">{copy.allOpenings}</Link>
         </div>
       </header>
-      <main lang={language} className="mx-auto max-w-6xl px-5 py-10">
+      <main lang={language} className="mx-auto max-w-6xl px-5 pb-10 pt-3">
+        <div className="mb-5 flex justify-end">
+          <CandidateLanguageToggle language={language} onChange={setLanguage} />
+        </div>
         {job.isPending && <p className="rounded-xl bg-white p-8">{copy.loading}</p>}
         {job.isError && (
           <div role="alert" className="rounded-xl border bg-white p-8">
