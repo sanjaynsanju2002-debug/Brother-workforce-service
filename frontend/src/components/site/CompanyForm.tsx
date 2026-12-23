@@ -38,21 +38,25 @@ const EMPTY: CompanyRequestCreate = {
   description: "",
 };
 
-export default function CompanyForm() {
+export default function CompanyForm({ internal = false, onSaved }: { internal?: boolean; onSaved?: (saved: CompanyRequest) => void }) {
   const [form, setForm] = useState<CompanyRequestCreate>(EMPTY);
   const [receipt, setReceipt] = useState<CompanyRequest | null>(null);
   const requestId = useRef(crypto.randomUUID());
-  const service = useQuery({ queryKey: ["service-info"], queryFn: () => apiGet<{ enquiry_response_target: string }>("/service-info") });
+  const service = useQuery({ queryKey: ["service-info"], enabled: !internal, queryFn: () => apiGet<{ enquiry_response_target: string }>("/service-info") });
 
   const set = (k: keyof CompanyRequestCreate, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   const mutation = useMutation({
-    mutationFn: (payload: CompanyRequestCreate) => apiPost<CompanyRequest>("/company-requests", { ...payload, request_id: requestId.current }),
+    mutationFn: (payload: CompanyRequestCreate) => apiPost<CompanyRequest>(
+      internal ? "/admin/company-requests" : "/company-requests",
+      { ...payload, email: payload.email?.trim() || null, request_id: requestId.current },
+    ),
     onSuccess: (saved) => {
-      trackJourney("employer_saved");
+      if (!internal) trackJourney("employer_saved");
       setReceipt(saved);
       setForm(EMPTY);
-      toast.success("Manpower request submitted");
+      onSaved?.(saved);
+      toast.success(internal ? "Company enquiry saved" : "Manpower request submitted");
     },
     onError: (error) => {
       const detail = error instanceof ApiError ? (error.body as { detail?: unknown })?.detail : null;
@@ -72,11 +76,11 @@ export default function CompanyForm() {
       >
         <CheckCircle2 className="mx-auto mb-3 h-10 w-10 text-green-600" />
         <p className="text-lg font-semibold text-[#0F2444]">
-          Thank you. Our workforce team will review your requirement and contact you to confirm the details.
+          {internal ? "Company enquiry saved" : "Thank you. Our workforce team will review your requirement and contact you to confirm the details."}
         </p>
         {service.data?.enquiry_response_target && <p className="mt-3 text-sm text-slate-700">Response target: {service.data.enquiry_response_target}</p>}
         <p className="mt-4 text-sm text-slate-700">Your reference: <strong className="break-all">{receipt.reference || receipt.id}</strong></p>
-        <p className="mt-2 text-sm text-slate-600">Keep this reference when following up. For urgent hiring, <a className="font-semibold text-[#C2410C] underline" href={`tel:${BRAND.phoneRaw}`}>call {BRAND.phone}</a>.</p>
+        {!internal && <p className="mt-2 text-sm text-slate-600">Keep this reference when following up. For urgent hiring, <a className="font-semibold text-[#C2410C] underline" href={`tel:${BRAND.phoneRaw}`}>call {BRAND.phone}</a>.</p>}
         <Button
           variant="outline"
           className="mt-5"
@@ -91,7 +95,7 @@ export default function CompanyForm() {
 
   return (
     <form
-      onFocus={() => trackJourney("employer_start")}
+      onFocus={internal ? undefined : () => trackJourney("employer_start")}
       className="bws-premium-form grid gap-5 sm:grid-cols-2"
       data-testid="company-manpower-request-form"
       onSubmit={(e) => {
@@ -100,11 +104,11 @@ export default function CompanyForm() {
           "company_name",
           "contact_person",
           "mobile",
-          "email",
           "work_location",
           "job_role",
           "worker_count",
         ];
+        if (!internal) required.push("email");
         if (required.some((k) => !form[k]?.trim())) {
           toast.error("Please fill all required fields");
           return;
@@ -137,11 +141,11 @@ export default function CompanyForm() {
           data-testid="company-input-mobile"
         />
       </Field>
-      <Field label="Email Address *">
+      <Field label={internal ? "Email Address (optional)" : "Email Address *"}>
         <Input
           type="email"
           autoComplete="email"
-          required
+          required={!internal}
           value={form.email}
           onChange={(e) => set("email", e.target.value)}
           data-testid="company-input-email"
@@ -177,7 +181,7 @@ export default function CompanyForm() {
       </Field>
       <details className="sm:col-span-2 rounded-lg border border-slate-200 bg-white p-4">
         <summary className="cursor-pointer font-semibold text-[#0F2444]">Add optional details, including shift and joining date</summary>
-        <p className="mt-2 text-sm text-slate-500">You can also discuss these with our team after we receive your request.</p>
+        {!internal && <p className="mt-2 text-sm text-slate-500">You can also discuss these with our team after we receive your request.</p>}
         <div className="mt-4 grid gap-5 sm:grid-cols-2">
           <Field label="Company office location">
             <Input value={form.company_location} onChange={(e) => set("company_location", e.target.value)} />
@@ -231,11 +235,11 @@ export default function CompanyForm() {
           data-testid="manpower-request-submit"
         >
           {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          Request Manpower
+          {internal ? "Save Company Enquiry" : "Request Manpower"}
         </Button>
-        <p className="mt-3 text-xs leading-relaxed text-slate-600">
+        {!internal && <p className="mt-3 text-xs leading-relaxed text-slate-600">
           We use your details to respond to this request. Read our <Link to="/privacy" className="text-[#0F2444] underline">Privacy Notice</Link>.
-        </p>
+        </p>}
       </div>
     </form>
   );

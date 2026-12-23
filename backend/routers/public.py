@@ -1,7 +1,6 @@
 """Public API: worker registrations, company manpower requests, job listings."""
 
 import io
-import json
 import hashlib
 import hmac
 import logging
@@ -21,14 +20,15 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import EmailStr
 
 from lib.auth import require_admin
-from lib.applications import worker_input, company_input
+from lib.applications import worker_input
 from lib.db import db
+from lib.enquiries import save_enquiry
 from lib.submission_limits import limit_submission
 from lib.jobs import open_jobs_query
 from lib.notify import build_html, send_company_acknowledgement, send_notification
 from models.bws import (
     CompanyRequest,
-    CompanyRequestCreate,
+    CompanyEnquirySubmission,
     Job,
     Ok,
     Worker,
@@ -266,9 +266,8 @@ async def download_resume(worker_id: str):
     return FileResponse(stored, filename=doc["resume_filename"])
 
 
-class CompanySubmission(CompanyRequestCreate):
+class CompanySubmission(CompanyEnquirySubmission):
     email: EmailStr
-    request_id: UUID | None = None
 
 
 async def record_company_acknowledgement(req_id: str, recipient: str, contact_name: str, reference: str) -> None:
@@ -284,25 +283,10 @@ async def create_company_request(
     payload: CompanySubmission, background: BackgroundTasks, request: Request
 ) -> CompanyRequest:
     await limit_submission(db, request, "company")
-    data = company_input(payload.model_dump(exclude={"request_id"}))
-    fingerprint = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
-    request_id = str(payload.request_id) if payload.request_id else None
-    if request_id:
-        existing = await db.company_requests.find_one({"id": request_id})
-        if existing:
-            if existing.get("submission_hash") != fingerprint:
-                raise HTTPException(409, "This request was already saved. Use Submit another request for a new requirement.")
-            return CompanyRequest(**existing)
-    req = CompanyRequest(**data, **({"id": request_id} if request_id else {}))
-    reference = "BWS-ENQ-" + req.id.replace("-", "").upper()[:12]
-    req.reference = reference
-    try:
-        await db.company_requests.insert_one({"_id": req.id, **req.model_dump(), "submission_hash": fingerprint, "acknowledgement_status": "queued"})
-    except DuplicateKeyError:
-        existing = await db.company_requests.find_one({"id": req.id})
-        if not existing or existing.get("submission_hash") != fingerprint:
-            raise HTTPException(409, "This request could not be saved. Please try again.")
-        return CompanyRequest(**existing)
+    record, created = await save_enquiry(db, payload, "queued")
+    req = CompanyRequest(**record)
+    if not created:
+        return req
     background.add_task(
         send_notification,
         "New Manpower Requirement",
@@ -326,7 +310,7 @@ async def create_company_request(
             ],
         ),
     )
-    background.add_task(record_company_acknowledgement, req.id, payload.email, req.contact_person, reference)
+    background.add_task(record_company_acknowledgement, req.id, payload.email, req.contact_person, req.reference)
     return req
 
 

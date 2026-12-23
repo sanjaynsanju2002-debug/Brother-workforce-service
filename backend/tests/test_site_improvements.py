@@ -90,6 +90,30 @@ async def test_job_edit_saves_a_confidential_role_with_job_search_verification_o
 
 
 @pytest.mark.asyncio
+async def test_owner_can_record_a_company_enquiry_without_email(business):
+    data = {
+        "request_id": str(uuid4()), "company_name": "Test Showroom", "contact_person": "Test Contact",
+        "mobile": "9876543210", "company_location": "Mysuru", "work_location": "Bannimantap, Mysuru",
+        "job_role": "Sales and warehouse", "worker_count": "8", "description": "8–9 hires across several roles",
+    }
+    admin_path = "/api/admin/company-requests"
+    async with session() as client:
+        assert (await client.post(admin_path, json=data)).status_code == 401
+        assert (await client.post("/api/company-requests", json=data)).status_code == 422
+        await client.post("/api/admin/login", json={"pin": "123456"})
+        saved = await client.post(admin_path, json=data)
+        assert saved.status_code == 200, saved.text
+        enquiry = saved.json()
+        assert enquiry["status"] == "Pending"
+        assert enquiry["reference"].startswith("BWS-ENQ-")
+        assert enquiry["email"] is None and enquiry["acknowledgement_status"] == "skipped"
+        assert enquiry["description"] == data["description"]
+        duplicate = await client.post(admin_path, json=data)
+        assert duplicate.json() == enquiry
+        assert len(business.company_requests.records) == 1
+
+
+@pytest.mark.asyncio
 async def test_multiple_deployments_and_linked_talent_protection(business):
     async with session() as client:
         await client.post("/api/admin/login", json={"pin": "123456"})

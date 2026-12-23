@@ -19,13 +19,14 @@ from fastapi.responses import StreamingResponse
 
 from lib.auth import require_owner, set_pin, uses_setup_pin, require_admin
 from lib.db import db
-from lib.enquiries import due_enquiries
+from lib.enquiries import due_enquiries, save_enquiry
 from lib.ledger import today
 from lib.notify import email_configured
 from models.bws import (
     ActiveUpdate,
     AdminStats,
     AdminCompanyRequest,
+    CompanyEnquirySubmission,
     EnquiryFollowUpUpdate,
     Job,
     JobCreate,
@@ -471,6 +472,12 @@ async def delete_talent(worker_id: str) -> Ok:
     await db.resume_files.delete_one({"worker_id": worker_id})
     await db.workers.delete_one({"id": worker_id})
     return Ok(ok=True)
+
+
+@router.post("/company-requests", response_model=AdminCompanyRequest, dependencies=[Depends(require_owner)])
+async def create_manual_enquiry(payload: CompanyEnquirySubmission):
+    record, _ = await save_enquiry(db, payload, "skipped")
+    return AdminCompanyRequest(**record)
 
 
 @router.get("/company-requests", response_model=list[AdminCompanyRequest] | dict)

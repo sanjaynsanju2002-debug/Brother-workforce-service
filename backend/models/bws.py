@@ -4,7 +4,7 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, ValidationInfo, field_validator, model_validator
 
 from lib.jobs import DEFAULT_JOB_TITLE, has_job_search_details
 
@@ -80,6 +80,11 @@ class CompanyRequest(CompanyRequestCreate):
     id: str = Field(default_factory=_uid)
     status: str = "Pending"
     created_at: datetime = Field(default_factory=_now)
+
+
+class CompanyEnquirySubmission(CompanyRequestCreate):
+    email: EmailStr | None = None
+    request_id: uuid.UUID | None = None
 
 
 AcknowledgementStatus = Literal["queued", "sent", "failed", "skipped"]
