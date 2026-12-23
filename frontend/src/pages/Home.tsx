@@ -151,7 +151,10 @@ export default function Home() {
         <div className="bws-industrial-grid absolute inset-0 opacity-25" aria-hidden="true" />
         <div className="bws-hero-orb bws-hero-orb-one" aria-hidden="true" />
         <div className="bws-hero-orb bws-hero-orb-two" aria-hidden="true" />
-        <div className="relative mx-auto max-w-7xl px-6 py-10 lg:py-20">
+        <div className="relative mx-auto flex max-w-7xl justify-end px-4 pt-3 sm:px-6">
+          <CandidateLanguageToggle language={candidateLang} onChange={setCandidateLang} />
+        </div>
+        <div className="relative mx-auto max-w-7xl px-6 pb-10 pt-4 lg:pb-20 lg:pt-6">
           <div className="grid items-center gap-12 lg:grid-cols-[1.08fr_.92fr]">
           <div className="max-w-3xl bws-rise">
             <p className="bws-overline text-orange-400">Manpower Supply Partner · Mysuru (Mysore), Karnataka</p>
@@ -163,7 +166,6 @@ export default function Home() {
             <p className="mt-6 max-w-2xl text-base leading-relaxed text-slate-200 sm:text-lg">
               {candidateLang === "kn" ? "ಮೈಸೂರಿನ ಉದ್ಯೋಗಾವಕಾಶಗಳನ್ನು ನೋಡಿ ಅಥವಾ ನಿಮ್ಮ ಕೆಲಸದ ಸ್ಥಳಕ್ಕೆ ಸಿಬ್ಬಂದಿ ಕೋರಿಕೆ ಸಲ್ಲಿಸಿ." : "Explore local openings or request staff for your worksite in Mysore."}
             </p>
-            <div className="mt-5"><CandidateLanguageToggle language={candidateLang} onChange={setCandidateLang} /></div>
             <div className="mt-5 flex flex-wrap gap-3">
               <Button
                 onClick={() => scrollTo("#manpower-request")}
@@ -213,10 +215,7 @@ export default function Home() {
 
       {/* JOBS */}
       <Section id="jobs" bg="bg-[#F1F5F9]">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <Heading overline={copy.recruitment} title={copy.jobs} subtitle={copy.jobsIntro + " " + copy.noFee} />
-          <CandidateLanguageToggle language={candidateLang} onChange={setCandidateLang} />
-        </div>
+        <Heading overline={copy.recruitment} title={copy.jobs} subtitle={copy.jobsIntro + " " + copy.noFee} />
         <EngineeringPlasticsTraining language={candidateLang} />
         <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/80 p-4 shadow-sm backdrop-blur" data-reveal>
           <div className="flex items-center gap-3">
@@ -523,10 +522,7 @@ export default function Home() {
       <Section id="worker-registration" bg="bg-white">
         <div className="grid gap-10 lg:grid-cols-[1fr_1.5fr]">
           <div>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="bws-overline">{candidateLang === "kn" ? "ಅಭ್ಯರ್ಥಿಗಳಿಗಾಗಿ" : "For Workers"}</p>
-              <CandidateLanguageToggle language={candidateLang} onChange={setCandidateLang} />
-            </div>
+            <p className="bws-overline">{candidateLang === "kn" ? "ಅಭ್ಯರ್ಥಿಗಳಿಗಾಗಿ" : "For Workers"}</p>
             <h2 className="mt-3 text-3xl font-bold tracking-tight text-[#0F2444] lg:text-4xl">
               {copy.workerTitle}
             </h2>
