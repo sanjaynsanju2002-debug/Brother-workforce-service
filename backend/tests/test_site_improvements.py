@@ -449,3 +449,17 @@ async def test_recovery_verifier_detects_different_content_and_missing_files(bus
     assert await compare(business, data) == []
     business.resume_files.records[0]["data"] = b"different"
     assert await compare(business, data) == ["resume_files"]
+
+
+@pytest.mark.asyncio
+async def test_staff_cannot_read_owner_directory_or_cycle(business):
+    async with session() as owner, session() as staff:
+        await owner.post("/api/admin/login", json={"pin": "123456"})
+        response = await owner.post("/api/admin/team", json={
+            "name": "Test Operator", "username": "test.operator", "pin": "12345678", "role": "operator"})
+        assert response.status_code == 200
+        assert (await staff.post("/api/admin/login", json={"username": "test.operator", "pin": "12345678"})).status_code == 200
+        prefix = "/api/admin/operations/"
+        assert (await staff.post(prefix + "directory/search", json={"query": "Factory"})).status_code == 403
+        assert (await staff.get(prefix + "directory/company/acme?month=2026-11")).status_code == 403
+        assert (await staff.get(prefix + "month-summary?company_id=acme&month=2026-11")).status_code == 403

@@ -73,12 +73,28 @@ export default function JobListings({ jobs, language }: { jobs: Job[]; language:
         {j.experience && <div><dt className="font-medium">{kn ? "ಅನುಭವ" : "Experience"}</dt><dd className="text-slate-600">{jobText(j.experience, language, j.experience_kn)}</dd></div>}
         {j.shift && <div><dt className="font-medium">{kn ? "ಪಾಳಿ" : "Shift"}</dt><dd className="text-slate-600">{jobText(j.shift, language, j.shift_kn)}</dd></div>}
         <div><dt className="font-medium">{kn ? "ಖಾಲಿ ಹುದ್ದೆಗಳು" : "Vacancies"}</dt><dd>{j.openings}</dd></div>
-        {j.qualification && <div><dt className="font-medium">{kn ? "ವಿದ್ಯಾರ್ಹತೆ" : "Qualification"}</dt><dd className="text-slate-600">{jobText(j.qualification, language, j.qualification_kn)}</dd></div>}
-        <div><dt className="font-medium">{kn ? "ಪ್ರಕಟಿಸಿದ ದಿನಾಂಕ" : "Posted"}</dt><dd className="text-slate-600">{new Date(j.created_at).toLocaleDateString(kn ? "kn-IN" : "en-IN", { day: "numeric", month: "short", year: "numeric" })}</dd></div>
         {j.closing_date && <div><dt className="font-medium">{kn ? "ಕೊನೆಯ ದಿನ" : "Apply by"}</dt><dd className="text-slate-600">{new Date(`${j.closing_date}T12:00:00`).toLocaleDateString(kn ? "kn-IN" : "en-IN", { day: "numeric", month: "short", year: "numeric" })}</dd></div>}
       </dl>
+      <details className="mb-4 text-sm text-slate-600">
+        <summary className="cursor-pointer py-2 font-medium text-[#0F2444]">{kn ? "ಹೆಚ್ಚಿನ ವಿವರಗಳು" : "More details"}</summary>
+        <dl className="space-y-2">
+        {j.qualification && <div><dt className="font-medium">{kn ? "ವಿದ್ಯಾರ್ಹತೆ" : "Qualification"}</dt><dd className="text-slate-600">{jobText(j.qualification, language, j.qualification_kn)}</dd></div>}
+        <div><dt className="font-medium">{kn ? "ಪ್ರಕಟಿಸಿದ ದಿನಾಂಕ" : "Posted"}</dt><dd className="text-slate-600">{new Date(j.created_at).toLocaleDateString(kn ? "kn-IN" : "en-IN", { day: "numeric", month: "short", year: "numeric" })}</dd></div>
+        </dl>
       {(j.description || j.description_kn) && <p className="mb-5 line-clamp-3 whitespace-pre-line text-sm text-slate-600">{jobText(j.description, language, j.description_kn)}</p>}
-      <div className="mt-auto grid gap-2"><Link to={`/jobs/${j.id}`} className="bws-btn-soft-lift inline-flex min-h-11 items-center justify-center rounded-lg bg-[#C2410C] px-4 py-3 text-center font-semibold text-white hover:bg-[#9A3412]" data-testid={`job-apply-${j.id}`}>{kn ? "ವಿವರ ನೋಡಿ ಅರ್ಜಿ ಸಲ್ಲಿಸಿ" : "View & Apply"}</Link><JobShare job={j} language={language} /></div>
+      </details>
+      <div className="mt-auto grid gap-2">
+        <div className="grid grid-cols-2 gap-2">
+          <Link to={`/jobs/${j.id}#apply`} state={{category: j.skill_category, location: j.location}}
+            className="bws-btn-soft-lift inline-flex min-h-11 items-center justify-center rounded-lg bg-[#C2410C] px-2 py-3 text-center font-semibold text-white hover:bg-[#9A3412]"
+            data-testid={`job-apply-${j.id}`}>{kn ? "ಅರ್ಜಿ ಸಲ್ಲಿಸಿ" : "Apply now"}</Link>
+          <Link to={`/jobs/${j.id}`} state={{category: j.skill_category, location: j.location}}
+            className="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 p-2 text-center font-semibold text-[#0F2444]">
+            {kn ? "ವಿವರ ನೋಡಿ" : "View details"}
+          </Link>
+        </div>
+        <JobShare job={j} language={language} />
+      </div>
     </article>)}</div>
   </div>;
 }

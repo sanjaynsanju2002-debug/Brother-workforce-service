@@ -1,7 +1,7 @@
 import { jobText, salaryText } from "@/lib/jobContent";
 import { PayEnquiry, JobShare } from "@/components/site/JobListings";
 import { useEffect } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Briefcase, CalendarDays, MapPin } from "lucide-react";
 import Footer from "@/components/site/Footer";
@@ -24,6 +24,12 @@ export default function JobDetail() {
     enabled: !!jobId,
     retry: false,
   });
+
+  const { hash, state } = useLocation();
+  const relatedScore = (item: Job) => Number(item.location === state?.location) + 2 * Number(item.skill_category === state?.category);
+  useEffect(() => {
+    if (job.data && hash === "#apply") document.getElementById("apply")?.scrollIntoView({ behavior: "instant" });
+  }, [job.data?.id, hash]);
 
   const closed = job.error instanceof ApiError && job.error.status === 404;
   const alternatives = useQuery({
@@ -81,7 +87,7 @@ export default function JobDetail() {
             {!(job.error instanceof ApiError && job.error.status === 404) && <button type="button" className="mr-5 mt-5 font-semibold text-[#C2410C] underline" onClick={() => job.refetch()}>Try again</button>}
             <Link to="/#jobs" className="mt-5 inline-block font-semibold text-[#C2410C] underline">View current jobs</Link>
             <Link to="/#worker-registration" className="ml-4 inline-block font-semibold underline">{copy.registerJob}</Link>
-            {closed && alternatives.data?.filter(item => item.id !== jobId).slice(0, 3).map(item =>
+            {closed && alternatives.data?.filter(item => item.id !== jobId).sort((a,b) => relatedScore(b) - relatedScore(a)).slice(0, 3).map(item =>
               <Link key={item.id} to={`/jobs/${item.id}`} className="mt-4 block rounded-lg border p-4 hover:bg-slate-50">
                 <strong>{jobText(item.title, language, item.title_kn)}</strong> · {jobText(item.location, language, item.location_kn)}
               </Link>)}

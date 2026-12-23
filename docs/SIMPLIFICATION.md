@@ -1,19 +1,29 @@
 # Simplification rollout
 
-## What changed
+## Branch checkpoint for PR #104
 
-| Phase | Changes on this branch | Remaining work |
+The December 24, 9 AM IST target covers the eight remaining phases. The table tracks code delivered and verification separately. The changes do not modify production until released.
+
+| Phase | Implemented | Verification still needed |
 | --- | --- | --- |
-| 1 | Jobs and forms come first. Company content expands from one heading. Desktop menus are shorter. Existing anchor links and mobile links remain. | Validate the main paths with Kannada and English speakers on phones. |
-| 2 | Four core registration fields plus consent. Optional education, skills and CV. Phone-only employer enquiries. Additional job filters and closed-job alternatives. Status lookup requires the receipt reference and mobile. | Verify delivery with the configured mail provider. Closed openings show current alternatives without matching to an unavailable description. |
-| 3 | Search permitted dashboard sections. Daily work includes the business overview and attendance count. | Cross-record search and custom shortcuts. |
-| 4 | Recruitment stage totals link to filtered records. Related modules link to existing deployment and staffing workflows. | Unified company profile and enquiry-to-job drafts. |
-| 5 | Employee and company search, attendance shortcuts and unmarked count. | Consolidated employee history and end-to-end client verification with test accounts. |
-| 6 | Attendance, payroll and payments link together. Filter outstanding salaries. | Validate pay-cycle handoffs against historical examples before automating any further transitions. |
-| 7 | Outstanding invoices show due or overdue dates. Quotation and billing links preserve existing approval steps. | Reconcile a full contract month in staging before extending automated billing. |
-| 8 | Company results sort by profit. Related reports are accessible together. | Reconcile against accounting exports. |
-| 9 | Cheri links to actions in both languages. Arna loads on first use and stays mounted when minimised. | Extend Arna's business questions beyond existing guided tasks. |
-| 10 | Regression checks, on-demand modules and larger stationary form targets. | Staging, backup verification and live release checks below. |
+| 1 | Shorter desktop navigation, two main calls to action, direct access to forms and expandable company information. | Device and language checks with actual users. |
+| 2 | Four core worker fields, optional CV and education, phone-only employer enquiries, persistent filters, direct application and status lookup. Closed jobs rank alternatives using listing context when available. | Mail delivery from staging. |
+| 3 | Permission-aware navigation, pinned shortcuts, daily overview, owner record search by name, ID or mobile. | Confirm production role assignments after release. |
+| 4 | Linked company profiles, stage counts, enquiry-to-requirement and job drafts. Staff choose the correct company before saving. Contact details stay out of job descriptions. | Check representative contracts in staging. |
+| 5 | Linked assignments, hiring history, document status, attendance, pay and advances. Client review opens with the selected company and month. | Compare historical assignments against the authoritative data source. |
+| 6 | Monthly payroll and salary balances, outstanding filter and warnings about stale or manual attendance references. Existing approval and lock rules apply. | Reconcile a real closed period in a restored environment. |
+| 7 | Company-specific billing and receipts, duplicate billing warnings, due dates and links into existing locked-attendance drafts. Rates, approvals and issuance remain explicit. | Reconcile contract rates, invoice totals and payments in staging. |
+| 8 | Profit sorting, monthly comparisons, opening balances and voided payment handling. | Check reports against actual accounting exports. |
+| 9 | Cheri links to registration, applications, status, staffing and contact in both languages. Arna answers seven preset owner questions from reports. | Confirm business responses against the restored records. |
+| 10 | On-demand dashboard modules, regression tests, role isolation and recovery comparison tooling. | Production identity, snapshot, isolated recovery and release remain open. |
+
+## Read-only recovery checks
+
+Render logged seven verified automatic business backups dated December 17–23, 2026. The live readiness endpoint returned ready. Neither establishes the authoritative Atlas cluster, the completeness of stored files or a successful recovery. The portable export excludes credentials, employee self-service access, payslip releases, attendance PINs, sessions, email credentials, analytics and hosting configuration.
+
+Run the recovery comparison only from a private environment with existing BWS storage settings and read access to the live database and an independently restored copy. Set the expected host and database independently of the live connection string. Supply a separate recovery URI and database through private environment settings. See the variables in [the verification script](../backend/scripts/verify_recovery.py).
+
+From the backend folder run `python -m scripts.verify_recovery YYYY-MM-DD` for the recovery date. This reads the encrypted archive, validates its checksum and file coverage, compares its records to the isolated recovery and flags changes in key live counts. It never creates a restore or updates records. A successful comparison covers the portable archive only. Check a full provider snapshot and excluded data independently. Resolve any later legitimate changes by comparing the snapshot timestamp with the change history.
 
 ## Data and release checks
 
