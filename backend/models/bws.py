@@ -91,6 +91,7 @@ AcknowledgementStatus = Literal["queued", "sent", "failed", "skipped"]
 
 
 class AdminCompanyRequest(CompanyRequest):
+    reference_number: int | None = None
     follow_up_on: date | None = None
     acknowledgement_status: AcknowledgementStatus | None = None
 

@@ -19,7 +19,7 @@ class Collection:
     def __init__(self, records=None):
         self.records = list(records or [])
 
-    async def find_one(self, query, projection=None):
+    async def find_one(self, query, projection=None, *, sort=None):
         def matches(record, conditions):
             for key, value in conditions.items():
                 if key == "$or":
@@ -36,10 +36,10 @@ class Collection:
                     return False
             return True
 
-        for record in self.records:
-            if matches(record, query):
-                return record.copy()
-        return None
+        rows = [record for record in self.records if matches(record, query)]
+        for field, order in reversed(sort or []):
+            rows.sort(key=lambda row: row.get(field), reverse=order == -1)
+        return rows[0].copy() if rows else None
 
     async def insert_one(self, record):
         self.records.append(record.copy())

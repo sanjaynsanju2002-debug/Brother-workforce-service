@@ -19,7 +19,7 @@ from fastapi.responses import StreamingResponse
 
 from lib.auth import require_owner, set_pin, uses_setup_pin, require_admin
 from lib.db import db
-from lib.enquiries import due_enquiries, save_enquiry
+from lib.enquiries import due_enquiries, save_enquiry, shorten_enquiry_reference
 from lib.ledger import today
 from lib.notify import email_configured
 from models.bws import (
@@ -487,7 +487,7 @@ async def list_requests(
     view: Literal["all", "pending", "follow-ups"] = "all",
 ):
     term = q.strip()
-    fields = ("company_name", "contact_person", "mobile", "reference", "id", "work_location", "job_role")
+    fields = ("company_name", "contact_person", "mobile", "reference", "previous_reference", "id", "work_location", "job_role")
     filters = {"$or": [{field: {"$regex": re.escape(term), "$options": "i"}} for field in fields]} if term else {}
     if view == "pending":
         filters["status"] = "Pending"
@@ -499,6 +499,11 @@ async def list_requests(
         return [AdminCompanyRequest(**d) for d in await cursor.to_list(500)]
     docs = await cursor.skip((page - 1) * 50).limit(50).to_list(50)
     return {"items": [AdminCompanyRequest(**d) for d in docs], "total": await db.company_requests.count_documents(filters), "page": page, "page_size": 50}
+
+
+@router.post("/company-requests/{req_id}/short-reference", response_model=AdminCompanyRequest, dependencies=[Depends(require_owner)])
+async def update_enquiry_reference(req_id: str) -> AdminCompanyRequest:
+    return AdminCompanyRequest(**await shorten_enquiry_reference(db, req_id))
 
 
 @router.patch("/company-requests/{req_id}", response_model=AdminCompanyRequest)

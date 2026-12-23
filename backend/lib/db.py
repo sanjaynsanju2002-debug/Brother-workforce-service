@@ -58,6 +58,7 @@ INDEXES: dict[str, list[IndexModel]] = {
     ],
     "company_requests": [
         IndexModel([("id", ASCENDING)], name="id", unique=True),
+        IndexModel([("reference_number", ASCENDING)], name="reference_number", unique=True, sparse=True),
         IndexModel([("status", ASCENDING), ("created_at", DESCENDING)], name="status_created"),
     ],
     "jobs": [

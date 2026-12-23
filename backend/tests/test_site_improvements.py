@@ -24,8 +24,35 @@ from tests.test_shared_companies import CompanyCollection
 
 
 class BusinessCollection(CompanyCollection):
+    @classmethod
+    def matches(cls, row, query):
+        for key, condition in query.items():
+            if isinstance(condition, dict) and "$exists" in condition:
+                if (key in row) != condition["$exists"]:
+                    return False
+                continue
+            if isinstance(condition, dict) and "$regex" in condition and row.get(key) is None:
+                return False
+            if not super().matches(row, {key: condition}):
+                return False
+        return True
+
+    async def find_one(self, query, projection=None, *, sort=None):
+        matches = [row for row in self.records if self.matches(row, query)]
+        for field, order in reversed(sort or []):
+            matches.sort(key=lambda row: row.get(field), reverse=order == -1)
+        return self.project(matches[0], projection) if matches else None
+
     async def update_one(self, query, changes, **kwargs):
         row = next((row for row in self.records if self.matches(row, query)), None)
+        if "$max" in changes:
+            if row is None and kwargs.get("upsert"):
+                row = {**query}
+                self.records.append(row)
+            if row is not None:
+                for field, value in changes["$max"].items():
+                    row[field] = max(row.get(field, value), value)
+            return SimpleNamespace(matched_count=int(row is not None))
         if row is None and kwargs.get("upsert"):
             self.records.append({**query, **copy.deepcopy(changes.get("$set", {}))})
             return SimpleNamespace(matched_count=0, upserted_id=query.get("id"))
@@ -104,6 +131,7 @@ async def test_owner_can_record_a_company_enquiry_without_email(business):
         saved = await client.post(admin_path, json=data)
         assert saved.status_code == 200, saved.text
         enquiry = saved.json()
+        assert enquiry["reference"] == "BWS-ENQ-001"
         assert enquiry["status"] == "Pending"
         assert enquiry["reference"].startswith("BWS-ENQ-")
         assert enquiry["email"] is None and enquiry["acknowledgement_status"] == "skipped"
@@ -111,6 +139,38 @@ async def test_owner_can_record_a_company_enquiry_without_email(business):
         duplicate = await client.post(admin_path, json=data)
         assert duplicate.json() == enquiry
         assert len(business.company_requests.records) == 1
+
+
+@pytest.mark.asyncio
+async def test_shortening_an_existing_enquiry_preserves_its_old_reference_and_advances_the_sequence(business):
+    data = {
+        "company_name": "Example Showroom", "contact_person": "Test Contact", "mobile": "9876543210",
+        "company_location": "Mysuru", "job_role": "Sales", "worker_count": "8",
+    }
+    legacy_reference = "BWS-ENQ-123456ABCDEF"
+    old = {"id": "existing-enquiry", "created_at": "2026-12-23T08:00:00Z", "reference": legacy_reference, **data}
+    await business.company_requests.insert_one(old)
+    path = "/api/admin/company-requests"
+    shorten_path = f"{path}/{old['id']}/short-reference"
+    async with session() as client:
+        assert (await client.post(shorten_path)).status_code == 401
+        await client.post("/api/admin/login", json={"pin": "123456"})
+        saved = await client.post(shorten_path)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["reference"] == "BWS-ENQ-001"
+        assert (await client.post(shorten_path)).json() == saved.json()
+        previous = await business.company_requests.find_one({"id": old["id"]})
+        assert previous["previous_reference"] == legacy_reference
+        assert all(previous[field] == old[field] for field in data)
+
+        # A restored database can contain numbered requests before its counter exists.
+        business.settings.records = [row for row in business.settings.records if row["id"] != "company_enquiry_reference_counter"]
+        next_entry = await client.post(path, json={**data, "company_name": "Another Showroom"})
+        assert next_entry.status_code == 200, next_entry.text
+        assert next_entry.json()["reference"] == "BWS-ENQ-002"
+        assert (await client.delete(f"{path}/{next_entry.json()['id']}")).status_code == 200
+        third = await client.post(path, json={**data, "company_name": "Third Showroom"})
+        assert third.json()["reference"] == "BWS-ENQ-003"
 
 
 @pytest.mark.asyncio
