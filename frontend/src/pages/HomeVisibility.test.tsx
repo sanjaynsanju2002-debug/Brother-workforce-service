@@ -41,3 +41,34 @@ it("starts homepage scroll observation alongside contact tracking and cleans bot
     qc.clear(); host.remove(); remove.mockRestore(); vi.unstubAllGlobals();
   }
 });
+
+it("offers distinct job application, hiring and registration links in order", () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
+  const previousLanguage = localStorage.getItem("bws-candidate-language");
+  localStorage.setItem("bws-candidate-language", "en");
+  try {
+    act(() => root.render(<QueryClientProvider client={qc}><MemoryRouter><Home /></MemoryRouter></QueryClientProvider>));
+    const hero = [...host.querySelectorAll<HTMLAnchorElement>('#home a[data-testid^="hero-btn-"]')];
+    expect(hero.map(link => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["Apply for job", "#jobs"], ["Hire workers", "#manpower-request"], ["Register for job", "#worker-registration"],
+    ]);
+    for (const link of hero) expect(host.querySelector(link.hash)).not.toBeNull();
+    expect(host.querySelector("#worker-registration h2")?.textContent).toBe("Looking For Job Opportunities?");
+    expect([...host.querySelectorAll('[id="mobile-navigation"] [data-testid]')].slice(-3).map(link => link.textContent))
+      .toEqual(["Apply for job", "Hire workers", "Register for job"]);
+    act(() => host.querySelector<HTMLButtonElement>('button[lang="kn"]')!.click());
+    expect(hero.map(link => link.textContent)).toEqual(["ಉದ್ಯೋಗಕ್ಕೆ ಅರ್ಜಿ ಸಲ್ಲಿಸಿ", "ಕೆಲಸಗಾರರನ್ನು ನೇಮಿಸಿಕೊಳ್ಳಿ", "ಉದ್ಯೋಗಕ್ಕಾಗಿ ನೋಂದಾಯಿಸಿ"]);
+    expect(host.querySelectorAll('button[lang="kn"]')).toHaveLength(1);
+  } finally {
+    act(() => root.unmount());
+    qc.clear();
+    host.remove();
+    if (previousLanguage === null) localStorage.removeItem("bws-candidate-language");
+    else localStorage.setItem("bws-candidate-language", previousLanguage);
+    vi.unstubAllGlobals();
+  }
+});

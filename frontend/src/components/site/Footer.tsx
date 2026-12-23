@@ -24,9 +24,9 @@ export default function Footer() {
               ["Services", "/#services"],
               ["Industries", "/#industries"],
               ["Compliance", "/#compliance"],
-              ["Find a job", "/#jobs"],
-              ["Register for future jobs", "/#worker-registration"],
+              ["Apply for job", "/#jobs"],
               ["Hire workers", "/#manpower-request"],
+              ["Register for job", "/#worker-registration"],
               ["Privacy Notice", "/privacy"],
             ].map(([label, href]) => (
               <li key={href}>

@@ -4,6 +4,7 @@ export type CandidateLanguage = "en" | "kn";
 
 export const candidateCopy = {
   en: {
+    applyJob: "Apply for job", hireWorkers: "Hire workers", registerJob: "Register for job",
     jobs: "Current Job Openings", recruitment: "Recruitment", jobsIntro: "All openings are in Mysore, Karnataka.",
     activeOpenings: "active openings", registerFuture: "Register for future jobs", quickApply: "Quick Apply",
     loading: "Loading current openings…", loadError: "Current openings could not be loaded.", retry: "Try Again",
@@ -23,6 +24,7 @@ export const candidateCopy = {
     removalBefore: "For questions about your details or to request their removal, email ",
   },
   kn: {
+    applyJob: "ಉದ್ಯೋಗಕ್ಕೆ ಅರ್ಜಿ ಸಲ್ಲಿಸಿ", hireWorkers: "ಕೆಲಸಗಾರರನ್ನು ನೇಮಿಸಿಕೊಳ್ಳಿ", registerJob: "ಉದ್ಯೋಗಕ್ಕಾಗಿ ನೋಂದಾಯಿಸಿ",
     jobs: "ಪ್ರಸ್ತುತ ಉದ್ಯೋಗಾವಕಾಶಗಳು", recruitment: "ನೇಮಕಾತಿ", jobsIntro: "ಎಲ್ಲಾ ಹುದ್ದೆಗಳ ಕೆಲಸದ ಸ್ಥಳ ಮೈಸೂರು, ಕರ್ನಾಟಕ.",
     activeOpenings: "ಸಕ್ರಿಯ ಉದ್ಯೋಗಾವಕಾಶಗಳು", registerFuture: "ಮುಂದಿನ ಉದ್ಯೋಗಗಳಿಗಾಗಿ ನೋಂದಾಯಿಸಿ", quickApply: "ತ್ವರಿತ ನೋಂದಣಿ",
     loading: "ಉದ್ಯೋಗಾವಕಾಶಗಳನ್ನು ಲೋಡ್ ಮಾಡಲಾಗುತ್ತಿದೆ…", loadError: "ಉದ್ಯೋಗಾವಕಾಶಗಳನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.", retry: "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ",
