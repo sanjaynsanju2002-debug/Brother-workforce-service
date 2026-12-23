@@ -143,7 +143,7 @@
 @media (hover: hover) {
   .admin-nav-heading:hover, .admin-nav-subgroup > summary:hover { background: var(--nav-hover); }
   .admin-nav-heading:hover .admin-nav-icon { transform: translateY(-1px); }
-  .admin-nav-item:not([aria-current="page"]):hover { background: var(--nav-hover); color: var(--nav-ink); transform: translateX(3px); }
+  .admin-nav-item:not([aria-current="page"]):hover { background: var(--nav-hover); color: var(--nav-ink); }
 }
 .bws-dashboard.dark .admin-navigation {
   --nav-ink: #e4edf8;
@@ -159,5 +159,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .admin-navigation *, .admin-navigation *::before { transition: none !important; }
-  .admin-nav-heading:hover .admin-nav-icon, .admin-nav-item:not([aria-current="page"]):hover { transform: none; }
+  .admin-nav-heading:hover .admin-nav-icon { transform: none; }
 }

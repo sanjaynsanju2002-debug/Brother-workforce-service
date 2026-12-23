@@ -231,7 +231,7 @@ export default function CompanyForm({ internal = false, onSaved }: { internal?: 
         <Button
           type="submit"
           disabled={mutation.isPending}
-          className="bws-btn-3d w-full bg-[#C2410C] py-6 text-base font-semibold text-white hover:bg-[#9A3412] sm:w-auto sm:px-10"
+          className="w-full bg-[#C2410C] py-6 text-base font-semibold text-white hover:bg-[#9A3412] sm:w-auto sm:px-10"
           data-testid="manpower-request-submit"
         >
           {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

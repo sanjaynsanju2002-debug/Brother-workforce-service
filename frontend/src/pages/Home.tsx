@@ -238,7 +238,7 @@ export default function Home() {
             </div>
           </div>
           <Button
-            className="bws-btn-3d bg-[#C2410C] text-white hover:bg-[#9A3412]"
+            className="bg-[#C2410C] text-white hover:bg-[#9A3412]"
             onClick={() => scrollTo("#worker-registration")}
           >
             {copy.registerFuture}
@@ -308,7 +308,7 @@ export default function Home() {
             <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg">
               Reliable workforce support designed around people, process and performance — helping businesses across industries build stronger teams and reliable operations.
             </p>
-            <a href="/api/company-brochure.pdf" className="mt-5 inline-flex min-h-11 items-center rounded-lg border border-[#C2410C] px-5 py-3 font-semibold text-[#C2410C] hover:bg-orange-50">Download company brochure (PDF)</a>
+            <a href="/api/company-brochure.pdf" className="bws-btn-soft-lift mt-5 inline-flex min-h-11 items-center rounded-lg border border-[#C2410C] px-5 py-3 font-semibold text-[#C2410C] hover:bg-orange-50">Download company brochure (PDF)</a>
             <div className="mt-7 grid gap-3 sm:grid-cols-3">
               {[
                 ["Reliable", "Dependable workforce support"],
@@ -487,7 +487,7 @@ export default function Home() {
             </div>
             <Button
               onClick={() => scrollTo("#worker-registration")}
-              className="bws-btn-3d mt-7 bg-[#C2410C] text-white hover:bg-[#9A3412]"
+              className="mt-7 bg-[#C2410C] text-white hover:bg-[#9A3412]"
             >
               {copy.registerFuture}
             </Button>
@@ -518,7 +518,7 @@ export default function Home() {
             </div>
             <Button
               onClick={() => scrollTo("#manpower-request")}
-              className="bws-btn-3d mt-7 bg-[#C2410C] text-white hover:bg-[#9A3412]"
+              className="mt-7 bg-[#C2410C] text-white hover:bg-[#9A3412]"
             >
               {candidateLang === "kn" ? "ಕೆಲಸಗಾರರನ್ನು ನೇಮಿಸಿಕೊಳ್ಳಿ" : "Hire workers"}
             </Button>
@@ -673,7 +673,7 @@ export default function Home() {
             </div>
             <a
               href={`tel:${BRAND.phoneRaw}`}
-              className="bws-contact-action flex items-center justify-center gap-2 rounded-xl bg-[#0F2444] px-6 py-4 font-semibold text-white hover:bg-[#0A172C]"
+              className="bws-btn-soft-lift bws-contact-action flex items-center justify-center gap-2 rounded-xl bg-[#0F2444] px-6 py-4 font-semibold text-white hover:bg-[#0A172C]"
               data-testid="contact-btn-call"
             >
               <PhoneCall className="h-4 w-4" /> Call Now
@@ -682,14 +682,14 @@ export default function Home() {
               href={BRAND.whatsapp}
               target="_blank"
               rel="noreferrer"
-              className="bws-contact-action flex items-center justify-center gap-2 rounded-xl bg-[#16A34A] px-6 py-4 font-semibold text-white hover:bg-[#15803D]"
+              className="bws-btn-soft-lift bws-contact-action flex items-center justify-center gap-2 rounded-xl bg-[#16A34A] px-6 py-4 font-semibold text-white hover:bg-[#15803D]"
               data-testid="contact-btn-whatsapp"
             >
               <MessageSquare className="h-4 w-4" /> WhatsApp
             </a>
             <a
               href={`mailto:${BRAND.email}`}
-              className="bws-contact-action flex items-center justify-center gap-2 rounded-xl bg-[#C2410C] px-6 py-4 font-semibold text-white hover:bg-[#9A3412]"
+              className="bws-btn-soft-lift bws-contact-action flex items-center justify-center gap-2 rounded-xl bg-[#C2410C] px-6 py-4 font-semibold text-white hover:bg-[#9A3412]"
               data-testid="contact-btn-email"
             >
               <Mail className="h-4 w-4" /> Email
@@ -724,7 +724,7 @@ function EngineeringPlasticsTraining({ language }: { language: CandidateLanguage
         <div>
           <a href={`${BRAND.whatsapp}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer"
             aria-describedby="engineering-plastics-registration-help"
-            className="inline-flex min-h-11 items-center gap-2 rounded-md bg-[#C2410C] px-5 py-2.5 font-semibold text-white hover:bg-[#9A3412]">
+            className="bws-btn-soft-lift inline-flex min-h-11 items-center gap-2 rounded-md bg-[#C2410C] px-5 py-2.5 font-semibold text-white hover:bg-[#9A3412]">
             <MessageSquare aria-hidden="true" className="h-4 w-4" />
             {kn ? "ಈಗ ನೋಂದಾಯಿಸಿ" : "Register Now"}
           </a>

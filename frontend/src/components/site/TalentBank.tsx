@@ -41,7 +41,7 @@ import { MAX_RESUME_SIZE } from "@/lib/uploads";
 const talentError = (e: unknown) => e instanceof ApiError && typeof (e.body as { detail?: string })?.detail === "string" ? (e.body as { detail: string }).detail : "Could not update the talent profile";
 const PAGE_SIZE = 6;
 const compactCell = "block min-w-0 whitespace-normal px-2 py-1.5 @min-[725px]/talent-bank:table-cell";
-const compactAction = "inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-orange-700";
+const compactAction = "bws-btn-soft-lift inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-orange-700";
 const mobileHeading = "mb-0.5 block text-[11px] font-medium text-slate-500 @min-[725px]/talent-bank:hidden";
 const TALENT_STATUS = ["Available", "Contacted", "Shortlisted", "Deployed", "Archived"];
 
@@ -244,7 +244,7 @@ export default function TalentBank({ pin }: { pin: string }) {
             <Upload className="size-4" />Bulk import
           </Button>
           <a href={`/api/admin/export/talents.csv${q}`}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-[#0F2444] hover:bg-slate-100">
+            className="bws-btn-soft-lift inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-[#0F2444] hover:bg-slate-100">
             <Download className="size-3.5" />Download CSV
           </a>
         </div>

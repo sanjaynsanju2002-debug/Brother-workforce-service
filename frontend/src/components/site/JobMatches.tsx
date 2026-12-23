@@ -57,7 +57,7 @@ export default function JobMatches({ pin, job }: { pin: string; job: Job }) {
                 href={waLink(w.whatsapp || w.mobile, jobAlertMessage(w.full_name, job))}
                 target="_blank"
                 rel="noreferrer"
-                className="ml-0 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#16A34A] px-2.5 py-1.5 text-xs font-semibold text-white transition-transform duration-150 hover:bg-[#15803D] active:scale-98 sm:ml-auto sm:w-auto"
+                className="bws-btn-soft-lift ml-0 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#16A34A] px-2.5 py-1.5 text-xs font-semibold text-white transition-transform duration-150 hover:bg-[#15803D] active:scale-98 sm:ml-auto sm:w-auto"
                 data-testid={`job-match-wa-${job.id}-${w.id}`}
               >
                 <MessageSquare className="h-3.5 w-3.5" /> Send Alert

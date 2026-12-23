@@ -101,7 +101,7 @@ export default function BusinessChat({ jobs, clients }: { jobs: Job[] | null; cl
                           }}
                           target={action.href.startsWith("https://") ? "_blank" : undefined}
                           rel={action.href.startsWith("https://") ? "noopener noreferrer" : undefined}
-                          className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-[#9A3412] transition-colors hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EA580C]"
+                          className="bws-btn-soft-lift rounded-lg border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-[#9A3412] transition-colors hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EA580C]"
                         >
                           {action.label}
                         </a>

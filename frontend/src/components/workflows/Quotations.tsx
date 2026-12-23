@@ -367,7 +367,7 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
               window.scrollTo({ top: 0, behavior: "smooth" });
             }
           }}>Review / edit</Button>
-          <a className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold" href={`/api${ROOT}/${quote.id}/download/pdf`} target="_blank" rel="noopener noreferrer"><FileText className="size-4" />Download quotation</a>
+          <a className="bws-btn-soft-lift inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold" href={`/api${ROOT}/${quote.id}/download/pdf`} target="_blank" rel="noopener noreferrer"><FileText className="size-4" />Download quotation</a>
           <Button disabled={busy || quote.status !== "Approved" || quote.valid_until < indiaToday()} onClick={() => {
             if (confirmDiscard()) prepare.mutate(quote);
           }}>Prepare invoice draft</Button>
