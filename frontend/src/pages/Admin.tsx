@@ -277,6 +277,7 @@ function Dashboard({
   const navigateSection = (tab: string, action?: string) => {
     if (tab === "arna") { if (account.data?.role === "owner") setArnaOpen(true); return; }
     if (tab !== activeTab && !leaveAttendance()) return;
+    if (tab !== "requirements") setRequirementSeed(undefined);
     if (tab !== "payroll") setPayrollSeed(undefined);
     if (tab !== "workforce") setDeployment(undefined);
     if (tab !== "attendance-access") setAttendanceAccessTarget(undefined);
@@ -457,6 +458,7 @@ function Dashboard({
     },
   });
 
+  const [requirementSeed, setRequirementSeed] = useState<AdminCompanyRequest>();
   const [job, setJob] = useState<JobCreate>(EMPTY_JOB);
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const editJob = useMutation({
@@ -867,6 +869,24 @@ function Dashboard({
                         </TableCell>
                         <TableCell>
                           {r.job_role}
+                          {["owner", "operator", "recruiter"].includes(account.data?.role || "") &&
+                            <Button type="button" size="sm" variant="outline" className="mt-2 block"
+                              onClick={() => { setRequirementSeed(r); navigateSection("requirements"); }}>Prepare requirement</Button>}
+                          {["owner", "operator", "recruiter"].includes(account.data?.role || "") &&
+                            <Button type="button" size="sm" variant="outline" className="mt-2 block"
+                              disabled={createJob.isPending || editJob.isPending}
+                              onClick={() => {
+                                if (editingJobId || job !== EMPTY_JOB) {
+                                  toast.error("Finish or clear the current job draft before starting another.");
+                                  navigateSection("jobs");
+                                  return;
+                                }
+                                setJob({ ...EMPTY_JOB, title: r.job_role, location: r.work_location || r.company_location,
+                                  openings: Number(r.worker_count) || 1, shift: r.shift_details || "" });
+                                setJobProblem("");
+                                navigateSection("jobs");
+                                toast.success("Review job details and category before saving the draft.");
+                              }}>Prepare job draft</Button>}
                           {(r.shift_details || r.joining_date || r.description) && <details className="mt-1 min-w-36 whitespace-normal text-xs text-slate-600">
                             <summary className="cursor-pointer font-medium">View requirement details</summary>
                             {r.shift_details && <p className="mt-2">Working hours {r.shift_details}</p>}
@@ -1077,6 +1097,8 @@ function Dashboard({
                   >
                     <Plus className="mr-2 h-4 w-4" /> {editingJobId ? "Save Changes" : "Save Job Draft"}
                   </Button>
+                  {!editingJobId && job !== EMPTY_JOB && <Button type="button" variant="outline" disabled={createJob.isPending}
+                    onClick={() => { if (window.confirm("Discard this unsaved job draft?")) { setJob(EMPTY_JOB); setJobProblem(""); } }}>Clear draft</Button>}
                   {editingJobId && (
                     <Button type="button" variant="outline" className="w-full" onClick={() => {
                       setJobProblem("");
@@ -1192,7 +1214,7 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="attendance-access" className="mt-0">
             {account.data?.role === "owner" && <EmployeeAccessManager initialCompanyId={attendanceAccessTarget?.companyId} initialAssignmentId={attendanceAccessTarget?.assignmentId} />}
           </AdminSection>
-          <AdminSection activeTab={activeTab} value="requirements" className="mt-0"><Staffing /></AdminSection>
+          <AdminSection activeTab={activeTab} value="requirements" className="mt-0"><Staffing initial={requirementSeed} /></AdminSection>
           <AdminSection activeTab={activeTab} value="recruitment" className="mt-0"><Recruitment prepare={["owner", "operator"].includes(account.data?.role ?? "") ? draft => { setDeployment(draft); navigateSection("workforce"); } : undefined} /></AdminSection>
           <AdminSection activeTab={activeTab} value="salary-payments" className="mt-0"><SalaryPayments /></AdminSection>
           <AdminSection activeTab={activeTab} value="documents" className="mt-0"><Documents /></AdminSection>

@@ -1,3 +1,4 @@
+import Directory from "./Directory";
 import { useState } from "react";
 import { adminGroups, allowedTab, groupTabs } from "@/lib/adminNavigation";
 
@@ -18,6 +19,12 @@ export function TaskLinks({ role, active, navigate }: {
   active: string;
   navigate: (key: string) => void;
 }) {
+  const [pins, setPins] = useState<string[]>(() => {
+    try {
+      const data = JSON.parse(localStorage.getItem("bws:section-pins") || "[]");
+      return Array.isArray(data) ? data.filter(item => typeof item === "string") : [];
+    } catch { return []; }
+  });
   const [query, setQuery] = useState("");
   const available = modules.filter(([key]) => allowedTab(role, key));
   if (available.length < 2) return null;
@@ -45,5 +52,15 @@ export function TaskLinks({ role, active, navigate }: {
         </button>)}
       </nav>;
     })}
+    <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+      <button type="button" className="min-h-10 underline" onClick={() => {
+        const next = pins.includes(active) ? pins.filter(key => key !== active) : [...pins, active];
+        setPins(next);
+        try { localStorage.setItem("bws:section-pins", JSON.stringify(next)); } catch { /* In-memory only. */ }
+      }}>{pins.includes(active) ? "Unpin this section" : "Pin this section"}</button>
+      {available.filter(([key]) => pins.includes(key) && key !== active).map(([key,label]) =>
+        <button type="button" className="rounded border px-3 py-2" key={key} onClick={() => navigate(key)}>{label}</button>)}
+    </div>
+    {role === "owner" && <Directory />}
   </div>;
 }

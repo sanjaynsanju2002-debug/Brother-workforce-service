@@ -626,3 +626,17 @@ async def overview():
             "expiring_documents": sum(bool(d.get("expiry_date")) and d["expiry_date"] <= cutoff for d in expiring),
             "reminders": sorted(reminders, key=lambda r: r["date"]), "requirements": reqs}
 
+
+
+@router.post("/directory/search", dependencies=[Depends(require_owner)])
+async def directory_search(payload: dict[str, str]):
+    from lib.directory import search
+    return await search(db, payload.get("query", "")[:80])
+
+
+@router.get("/directory/{kind}/{identifier}", dependencies=[Depends(require_owner)])
+async def directory_profile(kind: str, identifier: str, month: str = Query(pattern=MONTH_PATTERN)):
+    from lib.directory import profile
+    if kind not in {"company", "worker", "assignment"}:
+        raise HTTPException(404, "Record unavailable")
+    return await profile(db, kind, identifier, month)

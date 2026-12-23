@@ -1,3 +1,4 @@
+import type { AdminCompanyRequest } from "@/types";
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -15,14 +16,19 @@ import { box, selectClass, useOperationsRefresh } from "@/lib/operations";
 type Form = { company_id: string; role: string; required_count: string; needed_date: string; follow_up_date: string; status: "Open" | "Closed"; notes: string; revision: number | null };
 type Record = Omit<Form, "required_count"> & { id: string; company_name: string; required_count: number; deployed: number; present: number | null; shortage: number; company_archived: boolean };
 const blank = (): Form => ({ company_id: "", role: "", required_count: "", needed_date: indiaToday(), follow_up_date: "", status: "Open", notes: "", revision: null });
-export default function Staffing() {
-  const [form, setForm] = useState(blank); const [problem, setProblem] = useState(""); const [filter, setFilter] = useState("");
+export default function Staffing({ initial }: { initial?: AdminCompanyRequest }) {
+  const [form, setForm] = useState<Form>(() => initial ? {
+    ...blank(), role: initial.job_role, required_count: initial.worker_count,
+    needed_date: initial.joining_date || indiaToday(),
+    notes: [initial.company_name, initial.reference, initial.work_location, initial.shift_details].filter(Boolean).join(" · ").slice(0,1000),
+  } : blank()); const [problem, setProblem] = useState(""); const [filter, setFilter] = useState("");
   const formRef = useRef<HTMLFormElement>(null); const refresh = useOperationsRefresh();
   const companies = useQuery({ queryKey: ["ops", "companies"], queryFn: getCompanies });
   const query = useQuery({ queryKey: ["ops", "requirements"], queryFn: () => apiGet<Record[]>(`${OPS}/requirements`) });
   const save = useMutation({ mutationFn: () => apiPut(`${OPS}/requirements`, { ...form, required_count: Number(form.required_count), follow_up_date: form.follow_up_date || null }), onSuccess: () => { setForm(blank()); setProblem(""); refresh(); toast.success("Staffing requirement saved"); }, onError: (e) => setProblem(operationError(e)) });
   const items = (query.data ?? []).filter((r) => !filter || r.company_id === filter);
   return <section className="space-y-5" data-testid="staffing-panel"><Heading title="Staffing Requirements" text="Set the total workers a company needs for each role. Compare the target with active deployments and today's approved attendance. A future needed date remains visible for planning."><Button type="button" variant="outline" size="sm" onClick={() => query.refetch()}>Refresh records</Button></Heading>
+    {initial && form.notes.includes(initial.company_name) && <p role="status">Select the correct company for {initial.company_name}. Check the role, total headcount and date before saving.</p>}
     <form ref={formRef} className={`${box} space-y-4`} onSubmit={(e) => { e.preventDefault(); save.mutate(); }}><h2 className="font-semibold">{form.revision ? "Edit requirement" : "Add a requirement"}</h2><Problem text={problem} /><fieldset disabled={save.isPending} className="grid min-w-0 gap-4 sm:grid-cols-2">
       <Field label="Company *"><select required aria-label="Requirement company" className={selectClass} disabled={!!form.revision} value={form.company_id} onChange={(e) => setForm({ ...form, company_id: e.target.value })}><option value="">Select company</option>{companies.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
       <Field label="Role *"><Input required aria-label="Required role" maxLength={150} disabled={!!form.revision} placeholder="Use the role name from Company Workforce" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} /></Field>

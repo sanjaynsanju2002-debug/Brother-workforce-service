@@ -385,3 +385,28 @@ async def test_public_phone_only_enquiry(business):
         assert response.status_code == 200
         assert response.json()["reference"]
         assert business.company_requests.records[0]["acknowledgement_status"] == "skipped"
+
+
+@pytest.mark.asyncio
+async def test_owner_directory_separates_same_name_workers(business):
+    business.workers.records = [{"id": w, "full_name": "Person", "mobile": "private"} for w in ("a", "b")]
+    business.assignments.records = [{"id": w, "worker_id": w, "client_id": "c", "company_name": "Factory",
+                                     "employee_id": "person-" + w} for w in ("a", "b")]
+    business.documents.records = [{"worker_id": "b", "title": "Confidential"}]
+    business.payroll.records = [{"company_id": "c", "month": "2026-11", "lines": [
+        {"assignment_id": "a", "payable": "500"}, {"assignment_id": "b", "payable": "12345"}],
+        "salary_payments": [{"assignment_id": "a", "amount": "25", "kind": "Advance"}]}]
+    business.attendance.records = [{"company_id": "c", "attendance_date": "2026-11-02", "status": "Approved",
+                                    "rows": [{"assignment_id": "a", "status": "Present"}, {"assignment_id": "b", "status": "Absent"}]}]
+    path = "/api/admin/operations/directory/"
+    async with session() as client:
+        url = path + "assignment/a?month=2026-11"
+        assert (await client.get(url)).status_code == 401
+        await client.post("/api/admin/login", json={"pin": "123456"})
+        result = await client.get(url)
+        assert result.status_code == 200, result.text
+        assert "475.00" in result.text and "Present" in result.text
+        for hidden in ("private", "12345", "Confidential", "Absent", "person-b"):
+            assert hidden not in result.text
+        hits = await client.post(path + "search", json={"query": "Person"})
+        assert hits.status_code == 200 and len(hits.json()) >= 2 and "private" not in hits.text
