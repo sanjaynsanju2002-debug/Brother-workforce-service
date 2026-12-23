@@ -288,11 +288,21 @@ async def list_employee_access(company_id: str):
     if len(assignments) > 2000:
         raise HTTPException(422, "Attendance supports up to 2000 employees per company")
     day = today()
-    return [{
-        "assignment_id": row["id"], "full_name": row["full_name"], "employee_id": row.get("employee_id"),
-        "role": row.get("role") or "", "shift": row.get("shift") or "General",
-        "access_enabled": bool(row.get("attendance_access_enabled") and row.get("attendance_pin_hash")),
-    } for row in assignments if active_on(row, day)]
+    employees = []
+    for row in assignments:
+        start = row.get("start_date")
+        upcoming = start if start and start > day else None
+        if upcoming and row.get("status", "Active") != "Active":
+            continue
+        if not active_on(row, upcoming or day):
+            continue
+        employees.append({
+            "assignment_id": row["id"], "full_name": row["full_name"], "employee_id": row.get("employee_id"),
+            "role": row.get("role") or "", "shift": row.get("shift") or "General",
+            "access_enabled": bool(row.get("attendance_access_enabled") and row.get("attendance_pin_hash")),
+            "upcoming_start_date": upcoming,
+        })
+    return employees
 
 
 @admin_router.put("/{assignment_id}")

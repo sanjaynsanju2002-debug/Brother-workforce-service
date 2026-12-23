@@ -345,6 +345,40 @@ async def test_rotational_assignment_and_actual_check_in_shift(store):
 
 
 @pytest.mark.asyncio
+async def test_owner_can_set_an_upcoming_employees_pin_before_their_first_day(store, monkeypatch):
+    async with session() as c:
+        await login(c)
+        co = await company(c)
+        day = today()
+        start = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+        worker = await person(c, co["id"], employee_id="UPCOMING-1", start_date=start)
+        operations = "/api/admin/operations"
+        access = f"{operations}/attendance/access"
+        company_params = {"company_id": co["id"]}
+
+        listed = await c.get(access, params=company_params)
+        assert listed.status_code == 200, listed.text
+        [employee] = listed.json()
+        assert employee["assignment_id"] == worker["id"]
+        assert employee["upcoming_start_date"] == start
+        assert employee["access_enabled"] is False
+
+        enabled = await c.put(f"{access}/{worker['id']}", json={"pin": "654321"})
+        assert enabled.status_code == 200, enabled.text
+        assert (await c.get(access, params=company_params)).json()[0]["access_enabled"] is True
+        draft = await c.get(f"{operations}/attendance", params={**company_params, "attendance_date": day})
+        assert draft.status_code == 200 and draft.json()["employees"] == []
+
+        sign_in = "/api/employee-attendance/login"
+        credentials = {"employee_id": "UPCOMING-1", "pin": "654321"}
+        assert (await c.post(sign_in, json=credentials)).status_code == 401
+        monkeypatch.setattr(employee_attendance, "today", lambda: start)
+        signed_in = await c.post(sign_in, json=credentials)
+        assert signed_in.status_code == 200, signed_in.text
+        assert (await c.get(access, params=company_params)).json()[0]["upcoming_start_date"] is None
+
+
+@pytest.mark.asyncio
 async def test_employee_checkout_requires_manager_review_before_payroll(store):
     async with session() as c:
         await login(c)
