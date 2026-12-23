@@ -126,7 +126,7 @@ async def test_owner_can_record_a_company_enquiry_without_email(business):
     admin_path = "/api/admin/company-requests"
     async with session() as client:
         assert (await client.post(admin_path, json=data)).status_code == 401
-        assert (await client.post("/api/company-requests", json=data)).status_code == 422
+        assert (await client.post("/api/company-requests", json={**data, "email": "invalid"})).status_code == 422
         await client.post("/api/admin/login", json={"pin": "123456"})
         saved = await client.post(admin_path, json=data)
         assert saved.status_code == 200, saved.text
@@ -373,3 +373,15 @@ async def test_response_target_requires_owner_and_is_public_only_after_setting(b
         response = await client.put("/api/admin/service-info", json={"enquiry_response_target": "Example agreed timeframe"})
         assert response.status_code == 200, response.text
         assert (await client.get("/api/service-info")).json()["enquiry_response_target"] == "Example agreed timeframe"
+
+
+@pytest.mark.asyncio
+async def test_public_phone_only_enquiry(business):
+    data = {"company_name": "Factory", "contact_person": "Manager", "mobile": "9876543210",
+            "company_location": "Mysore", "job_role": "Assembler", "worker_count": "5"}
+    async with session() as client:
+        assert (await client.post("/api/company-requests", json={**data, "email": "invalid"})).status_code == 422
+        response = await client.post("/api/company-requests", json=data)
+        assert response.status_code == 200
+        assert response.json()["reference"]
+        assert business.company_requests.records[0]["acknowledgement_status"] == "skipped"

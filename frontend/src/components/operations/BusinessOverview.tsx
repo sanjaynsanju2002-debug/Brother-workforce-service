@@ -17,6 +17,7 @@ export default function BusinessOverview({ onNavigate }: { onNavigate: (tab: str
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Your business today</h2><p className="mt-1 text-xs text-slate-500">{formatIndianDate(d.date)} · India time · Financial month {monthLabel(d.month)}</p></div><Button variant="outline" size="sm" onClick={() => query.refetch()}>Refresh figures</Button></div>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{[
       { label: "Deployed / available people", value: `${d.deployed_workers} / ${d.available_workers}`, note: `${d.deployments} active company deployments`, tab: "workforce" },
+      { label: "Unmarked attendance", value: String(d.unmarked), note: `${d.absent} absent · ${d.leave} on leave · ${d.half_days} half days`, tab: "attendance" },
       { label: "Workers needed", value: String(d.shortages), note: "Open staffing targets minus active deployments", tab: "requirements" },
       { label: "Client receipts this month", value: rupees(d.receipts_month), note: "Itemised receipts by payment date; earlier Paid statuses have no date", tab: "invoices" },
       { label: "Client balance / overdue", value: rupees(d.outstanding), note: `${rupees(d.overdue)} past invoice due date · all service months`, tab: "invoices" },

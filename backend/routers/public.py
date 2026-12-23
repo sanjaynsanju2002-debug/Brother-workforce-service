@@ -17,7 +17,6 @@ from fastapi import APIRouter, Depends, BackgroundTasks, File, HTTPException, Up
 from uuid import UUID
 from pymongo.errors import DuplicateKeyError
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import EmailStr
 
 from lib.auth import require_admin
 from lib.applications import worker_input
@@ -266,10 +265,6 @@ async def download_resume(worker_id: str):
     return FileResponse(stored, filename=doc["resume_filename"])
 
 
-class CompanySubmission(CompanyEnquirySubmission):
-    email: EmailStr
-
-
 async def record_company_acknowledgement(req_id: str, recipient: str, contact_name: str, reference: str) -> None:
     status = await send_company_acknowledgement(recipient, contact_name, reference)
     try:
@@ -280,10 +275,10 @@ async def record_company_acknowledgement(req_id: str, recipient: str, contact_na
 
 @router.post("/company-requests", response_model=CompanyRequest)
 async def create_company_request(
-    payload: CompanySubmission, background: BackgroundTasks, request: Request
+    payload: CompanyEnquirySubmission, background: BackgroundTasks, request: Request
 ) -> CompanyRequest:
     await limit_submission(db, request, "company")
-    record, created = await save_enquiry(db, payload, "queued")
+    record, created = await save_enquiry(db, payload, "queued" if payload.email else "skipped")
     req = CompanyRequest(**record)
     if not created:
         return req
@@ -310,7 +305,8 @@ async def create_company_request(
             ],
         ),
     )
-    background.add_task(record_company_acknowledgement, req.id, payload.email, req.contact_person, req.reference)
+    if payload.email:
+        background.add_task(record_company_acknowledgement, req.id, payload.email, req.contact_person, req.reference)
     return req
 
 

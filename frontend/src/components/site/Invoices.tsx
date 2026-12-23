@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError, apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
 import { BRAND } from "@/lib/brand";
 import { formatIndianDate } from "@/lib/calendarDate";
-import { monthLabel, previousMonth } from "@/lib/finance";
+import { indiaToday, monthLabel, previousMonth } from "@/lib/finance";
 import { refreshCompanyQueries } from "@/lib/companyQueries";
 import { INVOICE_BILLING_OPTIONS, createInvoiceItem, editableInvoiceItems, invoiceBillingLabel, type InvoiceBillingMode, type InvoiceItem } from "@/lib/invoice";
 
@@ -398,7 +398,10 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
         <div className="space-y-3" data-testid="invoice-history">{history.data?.items.map((invoice) => <div key={invoice.id} className="grid items-center gap-4 rounded-lg border border-slate-200 p-4 text-center sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(7rem,auto)_8rem_10rem]" data-testid={`invoice-row-${invoice.id}`}>
           <div className="min-w-0"><p className="break-words text-center font-medium text-[#0F2444]" data-testid={`invoice-number-${invoice.id}`}>{invoice.invoice_number}</p><p className="mt-1 break-words text-xs text-slate-500">{invoice.client_name}</p><p className="mt-1 text-xs font-medium text-[#C2410C]">{invoiceBillingLabel(invoice.billing_mode)}</p><p className="mt-1 text-xs text-slate-500">{formatIndianDate(invoice.invoice_date)}{invoice.service_month ? ` · Services: ${monthLabel(invoice.service_month)}` : invoice.billing_period && ` · ${invoice.billing_period}`}</p>{!invoice.service_month && <p className="mt-1 text-xs font-medium text-amber-700">Open this invoice to set its service month.</p>}</div>
           <div><p className="mb-1 text-xs text-slate-500">Total</p><p className="text-center text-sm font-semibold tabular-nums">{money(invoice.totals.total)}</p></div>
-          <div><Label htmlFor={`invoice-status-${invoice.id}`} className="mb-1 block text-xs text-slate-500">Payment status</Label><p id={`invoice-status-${invoice.id}`} className="font-semibold" data-testid={`invoice-status-${invoice.id}`}>{invoice.payment_status}</p><p className="mt-1 text-xs text-slate-500">Balance {money(invoiceBalance(invoice))}</p></div>
+          <div><Label htmlFor={`invoice-status-${invoice.id}`} className="mb-1 block text-xs text-slate-500">Payment status</Label><p id={`invoice-status-${invoice.id}`} className="font-semibold" data-testid={`invoice-status-${invoice.id}`}>{invoice.payment_status}</p><p className="mt-1 text-xs text-slate-500">Balance {money(invoiceBalance(invoice))}</p>
+            {invoice.due_date && Number(invoiceBalance(invoice)) > 0 && <p className="text-sm font-medium">
+              {invoice.due_date < indiaToday() ? "Overdue since" : "Due"} {invoice.due_date}
+            </p>}</div>
           <div className="flex flex-wrap justify-center gap-2">
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => changeInvoice(invoice)} data-testid={`invoice-open-${invoice.id}`}>Open / payments</Button>
             <Button type="button" variant="outline" size="sm" className="border-red-200 text-red-700 hover:bg-red-50" disabled={busy} aria-label={`Delete invoice ${invoice.invoice_number}`} onClick={() => confirmDelete(invoice)} data-testid={`invoice-delete-${invoice.id}`}><Trash2 className="mr-1 h-4 w-4" /> Delete</Button>

@@ -113,6 +113,13 @@ export default function BusinessChat({ jobs, clients }: { jobs: Job[] | null; cl
             ))}
             {messages.length === 1 && (
               <div className="flex flex-wrap gap-2" aria-label="Suggested questions">
+                {[
+                  ["#jobs", kannada ? "ಉದ್ಯೋಗ ಹುಡುಕಿ" : "Find jobs"],
+                  ["#worker-registration", kannada ? "ಅರ್ಜಿ ಸಲ್ಲಿಸಿ" : "Register for work"],
+                  ["#manpower-request", kannada ? "ಸಿಬ್ಬಂದಿ ಕೋರಿಕೆ" : "Request workers"],
+                  ["#contact", kannada ? "ಸಂಪರ್ಕಿಸಿ" : "Contact the office"],
+                ].map(([href, label]) => <a key={href} href={href} onClick={close}
+                  className="flex min-h-11 items-center rounded-lg bg-[#0F2444] px-3 text-sm font-medium text-white">{label}</a>)}
                 {(kannada ? ["ಉದ್ಯೋಗಕ್ಕೆ ಅರ್ಜಿ ಹೇಗೆ ಸಲ್ಲಿಸಬೇಕು?", "ಸಿಬ್ಬಂದಿ ಬೇಕು", "ಸಂಬಳದ ಮಾಹಿತಿ", "ಸಂಪರ್ಕ ವಿವರಗಳು"] : STARTERS).map((question) => (
                   <button key={question} type="button" onClick={() => ask(question)} className="rounded-full border border-slate-200 bg-white px-3 py-2 text-left text-xs font-medium text-[#0F2444] shadow-sm hover:border-[#EA580C] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EA580C]">
                     {question}

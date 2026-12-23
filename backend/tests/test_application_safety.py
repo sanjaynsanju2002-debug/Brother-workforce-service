@@ -66,7 +66,7 @@ async def test_public_fields_validate_without_writing_bad_records(monkeypatch):
             assert (await client.post("/api/workers", json={**data, **change})).status_code == 422
         assert not fake.workers.records
         original_enquiries = len(fake.company_requests.records)
-        for field in ("mobile", "email"):
+        for field in ("mobile", "company_name", "contact_person", "job_role", "worker_count"):
             incomplete = {key: value for key, value in company.items() if key != field}
             assert (await client.post("/api/company-requests", json=incomplete)).status_code == 422
         for change in ({"mobile": "123"}, {"mobile": ""}, {"email": ""}, {"email": "invalid"},

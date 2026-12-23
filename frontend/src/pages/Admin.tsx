@@ -1,3 +1,4 @@
+import { TaskLinks } from "@/components/dashboard/TaskLinks";
 import JourneyCounts from "@/components/site/JourneyCounts";
 import { allowedTab } from "@/lib/adminNavigation";
 import { DashboardTheme, DashboardThemeToggle } from "@/components/dashboard/DashboardTheme";
@@ -502,9 +503,10 @@ function Dashboard({
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[224px_minmax(0,1fr)]">
           <AdminNavigation role={account.data?.role} activeTab={activeTab} onNavigate={navigateSection} />
           <div className="min-w-0">
+            <TaskLinks role={account.data?.role} active={activeTab} navigate={navigateSection} />
             <AdminSection activeTab={activeTab} value="cash-planning" className="mt-0">{account.data?.role === "owner" && <CashPlanning onPendingChange={s => { workflowPending.current = s; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="employee-services" className="mt-0">{account.data?.role === "owner" && <EmployeeServicesAdmin onNavigate={navigateSection} onPendingChange={s => { workflowPending.current = s; }} />}</AdminSection>
-            <AdminSection activeTab={activeTab} value="daily-work" className="mt-0">{account.data?.role === "owner" && <DailyWork onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
+            <AdminSection activeTab={activeTab} value="daily-work" className="mt-0">{account.data?.role === "owner" && <><DailyWork onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} /><BusinessOverview onNavigate={navigateSection} /></>}</AdminSection>
             <AdminSection activeTab={activeTab} value="monthly-review" className="mt-0">{account.data?.role === "owner" && <MonthlyReview onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="quotations" className="mt-0">{account.data?.role === "owner" && <Quotations onInvoiceDraft={seed => { workflowPending.current = { dirty: false, busy: false }; setInvoiceSeed(seed); setActiveTab("invoices"); }} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="overview" className="mt-0">

@@ -217,6 +217,10 @@ export default function WorkerForm({ job, language = "en" }: { job?: Job; langua
           </SelectContent>
         </Select>
       </Field>
+      <details className="sm:col-span-2 rounded-xl border border-slate-200 bg-white p-4" data-testid="worker-optional-details">
+        <summary className="cursor-pointer font-semibold text-[#0F2444]">{copy.optionalDetails} · {copy.resume}</summary>
+        <p className="mt-2 text-sm text-slate-500">{copy.optionalHelp}</p>
+        <div className="mt-5 grid gap-5 sm:grid-cols-2">
       <Field id="worker-education" label={copy.education} full>
         <Input id="worker-education" list="worker-qualification-options" maxLength={500} value={form.education ?? ""} onChange={(e) => set("education", e.target.value)} placeholder={language === "kn" ? "ಉದಾ. SSLC, PUC, ITI - ಫಿಟ್ಟರ್, ಡಿಪ್ಲೊಮಾ" : "e.g. SSLC, PUC, ITI - Fitter, Diploma, B.Com."} data-testid="worker-input-education" />
         <datalist id="worker-qualification-options">{QUALIFICATION_SUGGESTIONS.map((option) => <option key={option} value={option} />)}</datalist>
@@ -255,10 +259,6 @@ export default function WorkerForm({ job, language = "en" }: { job?: Job; langua
         </label>
       </div>
 
-      <details className="sm:col-span-2 rounded-xl border border-slate-200 bg-white p-4" data-testid="worker-optional-details">
-        <summary className="cursor-pointer font-semibold text-[#0F2444]">{copy.optionalDetails}</summary>
-        <p className="mt-2 text-sm text-slate-500">{copy.optionalHelp}</p>
-        <div className="mt-5 grid gap-5 sm:grid-cols-2">
           <Field id="worker-whatsapp" label={copy.whatsapp}>
             <Input id="worker-whatsapp" type="tel" inputMode="tel" value={form.whatsapp ?? ""} onChange={(e) => set("whatsapp", e.target.value)} data-testid="worker-input-whatsapp" />
           </Field>

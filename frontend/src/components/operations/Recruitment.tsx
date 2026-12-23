@@ -46,6 +46,13 @@ export default function Recruitment({ prepare }: { prepare?: (draft: DeploymentD
       <div className="sm:col-span-2"><Field label="Notes"><Textarea aria-label="Recruitment notes" maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field></div>
       <div className="flex gap-2 sm:col-span-2"><Button type="submit">Save progress</Button>{form.revision && <Button type="button" variant="outline" onClick={() => { setForm(blank()); setProblem(""); }}>Cancel edit</Button>}</div></fieldset><p className="text-xs text-slate-500">Marking Joined records the outcome. Add the person's deployment in Company Workforce, selecting their existing Talent Bank profile.</p></form>
     <QueryStatus pending={query.isPending || companies.isPending || workers.isPending || jobs.isPending || lists.isPending} error={query.error || companies.error || workers.error || jobs.error || lists.error} retry={() => { void query.refetch(); void companies.refetch(); void workers.refetch(); void jobs.refetch(); void lists.refetch(); }} />
+    <div role="group" aria-label="Recruitment by stage" className="flex flex-wrap gap-2">
+      {stages.map(name => <button key={name} type="button" aria-pressed={stage === name}
+        className="min-h-11 rounded-lg border px-3 text-sm aria-pressed:bg-slate-900 aria-pressed:text-white"
+        onClick={() => { setStage(stage === name ? "" : name); setDue(""); setSearch(""); }}>
+        {name} ({(query.data ?? []).filter(row => row.stage === name).length})
+      </button>)}
+    </div>
     <div className="grid gap-3 sm:grid-cols-2"><Input aria-label="Search recruitment records" placeholder="Search candidate, company or role" value={search} onChange={(e) => setSearch(e.target.value)} /><select aria-label="Filter recruitment stage" className={selectClass} value={stage} onChange={(e) => setStage(e.target.value)}><option value="">All stages</option>{stages.map((s) => <option key={s}>{s}</option>)}</select>
       <select aria-label="Follow-up date filter" className={selectClass} value={due} onChange={e => setDue(e.target.value)}>
         <option value="">All follow-ups</option><option value="today">Due today</option><option value="overdue">Overdue</option>
