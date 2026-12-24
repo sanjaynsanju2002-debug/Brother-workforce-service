@@ -48,6 +48,44 @@ function downloadDaily(data: DailyData) {
   setTimeout(()=>URL.revokeObjectURL(link.href),10000);
 }
 
+type Snapshot = {date:string;captured_at:string;deployed_workers:number;unmarked:number;shortages:number;missing_documents:number;outstanding:string;overdue:string;salary_balance:string};
+function MorningReports(){
+  const [open,setOpen]=useState(false);
+  const report=useQuery({queryKey:["morning-reports"],enabled:open,
+    queryFn:()=>apiGet<Snapshot[]>(ROOT+"/morning-reports")});
+  return <details className={box} onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary className="cursor-pointer font-semibold">Daily snapshots · last 31 reports</summary>
+    <p className="my-2 text-sm">First available check from 8 AM India time. Figures reflect capture time. Review current balances before following up.</p>
+    {report.isError && <p role="alert">Snapshots could not load.</p>}
+    {report.data?.length===0 && <p>Waiting for the first snapshot.</p>}
+    {report.data?.map(row=><article key={row.date} className="border-t py-3 text-sm">
+      <strong>{new Date(row.captured_at).toLocaleString("en-IN",{timeZone:"Asia/Kolkata"})} IST</strong>
+      <p>{row.deployed_workers} deployed · {row.unmarked} unmarked · {row.shortages} short · {row.missing_documents} missing documents</p>
+      <p>Outstanding {rupees(row.outstanding)} · Overdue {rupees(row.overdue)} · Salary due {rupees(row.salary_balance)}</p>
+    </article>)}
+  </details>;
+}
+
+function DueReminder({id}:{id:string}){
+  const draft=useMutation({mutationFn:()=>apiGet<{text:string}>("/admin/cash-planning/reminder-draft/"+encodeURIComponent(id))});
+  return <div className="mt-2">
+    <Button disabled={draft.isPending} variant="outline" onClick={()=>draft.mutate()}>Check balance and draft reminder</Button>
+    {draft.isError && <p role="alert">Check this invoice and its remaining balance.</p>}
+    {draft.isSuccess && <><p>Review the amount and recipient before sharing. Nothing sent.</p>
+      <Textarea aria-label="Payment reminder" readOnly rows={7} value={draft.data.text} onFocus={e=>e.target.select()}/></>}
+  </div>;
+}
+
+function downloadContributions(month:string, values:Record<string,string>){
+  const rows=["BWS monthly review · "+month,"Internal worksheet · INR","Agency payroll excludes client payroll. Verify invoice filing dates, tax credits and rates separately.","",
+    ...Object.entries(values).map(([name,value])=>name.replaceAll("_"," ")+"  "+value)];
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([rows.join("\n")],{type:"text/plain;charset=utf-8"}));
+  link.download="BWS-contributions-"+month+".txt";
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+}
+
 export function DailyWork({ onNavigate, onPendingChange }: Navigation) {
   const qc = useQueryClient();
   const [form, setForm] = useState(blankTask);
@@ -62,10 +100,11 @@ export function DailyWork({ onNavigate, onPendingChange }: Navigation) {
   return <section className="space-y-5" data-testid="daily-work-panel">
     <Heading title="Today’s work" text="Review live business actions and keep your own follow-up list. Opening an action does not change its source record."><Button variant="outline" onClick={() => void query.refetch()}>Refresh actions</Button></Heading>
     <QueryStatus pending={query.isPending} error={query.error} retry={() => query.refetch()} />
+    <MorningReports/>
     {query.data && !query.isError && <Button variant="outline" disabled={query.isFetching}
       onClick={()=>query.data && downloadDaily(query.data)}>Download daily report · {query.data.date}</Button>}
     {query.data && !query.isError && <div className="grid gap-3 md:grid-cols-2" aria-label="Live business actions">
-      {query.data.generated.map(item => <article key={item.id} className={box}><div className="flex items-start gap-3"><ClipboardList className="mt-1 size-5 shrink-0 text-orange-700" aria-hidden="true" /><div className="min-w-0"><h2 className="font-semibold">{item.title}</h2><p className="mt-1 text-sm text-slate-600">{item.detail}</p>{!morningActions[item.id] && <p className="mt-1 text-sm text-slate-500">Due / event date: {item.date}</p>}<Button variant="outline" className="mt-3" onClick={() => onNavigate(item.tab, item.id)}>{morningActions[item.id] ?? (item.detail === "Client payment" ? "Open invoice" : "Open related records")}</Button></div></div></article>)}
+      {query.data.generated.map(item => <article key={item.id} className={box}><div className="flex items-start gap-3"><ClipboardList className="mt-1 size-5 shrink-0 text-orange-700" aria-hidden="true" /><div className="min-w-0"><h2 className="font-semibold">{item.title}</h2><p className="mt-1 text-sm text-slate-600">{item.detail}</p>{!morningActions[item.id] && <p className="mt-1 text-sm text-slate-500">Due / event date: {item.date}</p>}<Button variant="outline" className="mt-3" onClick={() => onNavigate(item.tab, item.id)}>{morningActions[item.id] ?? (item.detail === "Client payment" ? "Open invoice" : "Open related records")}</Button>{item.id.startsWith("Client payment:") && <DueReminder id={item.id.slice("Client payment:".length)}/>}</div></div></article>)}
       {!query.data.generated.length && <p className={box}>No live actions are flagged. You can still add a follow-up below.</p>}
     </div>}
     <form className={`${box} space-y-4`} onSubmit={event => { event.preventDefault(); save.mutate(form); }}><h2 className="text-lg font-semibold">{form.revision ? "Edit follow-up" : "Add a follow-up"}</h2>
@@ -108,6 +147,7 @@ export function MonthlyReview({ onNavigate, onPendingChange }: Navigation) {
         {query.data.register_checks && <p role="status">Register checks including client payroll · {query.data.register_checks.checked} reviewed, {query.data.register_checks.exceptions} with missing data or mismatched totals. Compare wages, employee deductions, employer contributions and net pay with the saved lines before closing.</p>}
         <p className="text-sm text-slate-600">Saved registers and dated service months only. Verify rates, eligibility, credits and filing periods with your accountant before filing.</p>
         <dl className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">{Object.entries(query.data.contributions).map(([key,value])=><div key={key} className="rounded-lg bg-slate-50 p-3"><dt className="text-xs uppercase">{key.replaceAll("_"," ")}</dt><dd className="font-semibold">{rupees(value)}</dd></div>)}</dl>
+        <Button variant="outline" onClick={()=>query.data?.contributions && downloadContributions(query.data.month,query.data.contributions)}>Download accountant worksheet</Button>
         <p>Payroll, invoice and expense records · {query.data.closed?"Closed":"Open"}</p>
         <p className="text-sm">Close an ended month after review to prevent editing these records. Receipts and payments can still be recorded. Close bank and attendance separately.</p>
         <Button disabled={close.isPending||query.isFetching||dirty||(!query.data.completed&&!query.data.closed)} onClick={()=>{const r=query.data!;if(confirm((r.closed?"Reopen ":"Close ")+monthLabel(r.month)+" for edits?"))close.mutate(r);}}>{query.data.closed?"Reopen financial records":"Close financial records"}</Button>
