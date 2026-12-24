@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it } from "vitest";
 import ProfitLoss from "./ProfitLoss";
-import CompanyProfitability from "../operations/CompanyProfitability";
+import CompanyProfitability, { ProfitComparison } from "../operations/CompanyProfitability";
 import { indiaToday } from "@/lib/finance";
 
 it("shows service-charge income separately from total revenue and net profit, with saved invoice details", () => {
@@ -34,4 +34,22 @@ it("shows service-charge income separately from total revenue and net profit, wi
   expect(company).toContain('data-testid="company-service-charge-company">₹100.00');
   expect(company).toContain("₹80.00");
   client.clear();
+});
+
+it("compares by ID across January, keeping missing records distinct from zero", () => {
+  const client = new QueryClient();
+  const row = (company_id: string | null, profit: string) => ({
+    company_id, company_name: "Same name", profit, invoice_count: 1, payroll_registers: 1,
+  });
+  client.setQueryData(["ops", "profitability", "2025-12"], {
+    items: [row("old", "40"), {...row("both", "-20"), payroll_registers: 0}, row(null, "10")],
+  });
+  const html = renderToStaticMarkup(<QueryClientProvider client={client}>
+    <ProfitComparison month="2026-01" items={[row("both", "0"), row("new", "90"), row(null, "5")]} />
+  </QueryClientProvider>);
+  expect(html).toContain("December 2025");
+  expect(html).toContain("+₹20.00");
+  expect(html).toContain("-₹5.00");
+  expect(html.match(/No records/g)).toHaveLength(2);
+  expect(html).toContain("Check missing payroll");
 });
