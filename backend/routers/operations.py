@@ -623,7 +623,7 @@ async def overview():
     wages = salary_position(payrolls)
     return {"date": day, "month": month, "deployed_workers": len({a.get("worker_id") or a["id"] for a in assignments}), "deployments": len(assignments),
             "available_workers": await db.workers.count_documents({"status": "Available"}),
-            "absent": sum(r["status"] == "Absent" for r in marked), "leave": sum(r["status"] == "Leave" for r in marked),
+            "absent": sum(r["status"] == "Absent" for r in marked), "leave": sum(r["status"] in {"Leave", "Paid leave", "Unpaid leave"} for r in marked),
             "half_days": sum(r["status"] == "Half-day" for r in marked), "unmarked": len(assignment_ids - {r["assignment_id"] for r in marked}),
             "draft_sheets": sum(s["status"] == "Draft" for s in sheets), "shortages": sum(r["shortage"] for r in reqs),
             "open_invoices": open_invoices,
