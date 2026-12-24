@@ -11,6 +11,7 @@ router = APIRouter(prefix="/admin")
 
 class LoginRequest(BaseModel):
     pin: str = Field(min_length=1, max_length=128)
+    code: str = Field(default="",max_length=32)
     username: str | None = Field(default=None, max_length=50)
 
 
@@ -21,14 +22,14 @@ class AttendanceLoginResponse(Ok):
 
 @router.post("/login", response_model=Ok)
 async def login(payload: LoginRequest, request: Request, response: Response) -> Ok:
-    await login_with_pin(payload.pin, request, response, payload.username)
+    await login_with_pin(payload.pin, request, response, payload.username, payload.code)
     response.headers["Cache-Control"] = "no-store"
     return Ok(ok=True)
 
 
 @router.post("/attendance-login", response_model=AttendanceLoginResponse)
 async def attendance_login(payload: LoginRequest, request: Request, response: Response) -> AttendanceLoginResponse:
-    token = await login_for_attendance(payload.pin, request)
+    token = await login_for_attendance(payload.pin, request, payload.code)
     response.headers["Cache-Control"] = "no-store"
     return AttendanceLoginResponse(ok=True, token=token, expires_in=SESSION_SECONDS)
 

@@ -111,6 +111,7 @@ function AdminPage() {
   }, []);
 
   const [pin, setPin] = useState("");
+  const [factor,setFactor] = useState("");
   const [showPin, setShowPin] = useState(false);
   const [username, setUsername] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
@@ -123,15 +124,16 @@ function AdminPage() {
   });
 
   const login = useMutation({
-    mutationFn: (p: string) => apiPost<Ok>("/admin/login", { pin: p, username: username.trim() || null }),
+    mutationFn: (p: string) => apiPost<Ok>("/admin/login", { pin: p, ...(factor ? {code:factor.trim()} : {}), username: username.trim() || null }),
     onSuccess: () => {
       setPin("");
+      setFactor("");
       qc.clear();
       setLoggedOut(false);
       setAuthenticated(true);
       toast.success("Signed in");
     },
-    onError: (error) => toast.error(error instanceof ApiError && error.status === 429 ? "Too many attempts. Try again in 15 minutes." : "Invalid account or PIN"),
+    onError: (error) => toast.error(error instanceof ApiError && error.status === 429 ? "Too many attempts. Try again in 15 minutes." : "Check your account, PIN and authenticator code if enabled"),
   });
 
   if (session.isPending && !authenticated) {
@@ -181,6 +183,7 @@ function AdminPage() {
                   </Button>
                 </div>
               </div>
+              {!username.trim() && <Input type="password" autoComplete="one-time-code" aria-label="Authenticator or recovery code if enabled" placeholder="Authenticator or recovery code if enabled" value={factor} onChange={e=>setFactor(e.target.value)}/>}
               <Button
                 type="submit"
                 disabled={login.isPending}

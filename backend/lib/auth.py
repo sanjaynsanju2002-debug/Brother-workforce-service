@@ -78,7 +78,7 @@ async def set_pin(new_pin: str) -> None:
     await db.admin_sessions.delete_many({})
 
 
-async def _create_session(pin: str, request: Request, username: str | None = None, scope: str = "admin") -> str:
+async def _create_session(pin: str, request: Request, username: str | None = None, scope: str = "admin", code: str = "") -> str:
     now = datetime.now(timezone.utc)
     ip = request.client.host if request.client else "unknown"
     await db.admin_login_attempts.delete_many({"id": ip, "expires_at": {"$lte": now}})
@@ -94,6 +94,8 @@ async def _create_session(pin: str, request: Request, username: str | None = Non
             principal = {"user_id": staff["id"], "name": staff["name"], "role": staff["role"], "company_ids": staff.get("company_ids", [])}
         else:
             await verify_pin(pin)
+            from lib.owner_security import check_factor
+            await check_factor(db, code.strip())
     except HTTPException:
         await db.admin_login_attempts.update_one(
             {"id": ip},
@@ -113,17 +115,17 @@ async def _create_session(pin: str, request: Request, username: str | None = Non
     return token
 
 
-async def login_with_pin(pin: str, request: Request, response: Response, username: str | None = None) -> None:
-    token = await _create_session(pin, request, username)
+async def login_with_pin(pin: str, request: Request, response: Response, username: str | None = None, code: str = "") -> None:
+    token = await _create_session(pin, request, username, code=code)
     response.set_cookie(
         COOKIE_NAME, token, max_age=SESSION_SECONDS, path="/api",
         secure=request.url.hostname not in {"localhost", "127.0.0.1"}, httponly=True, samesite="strict",
     )
 
 
-async def login_for_attendance(pin: str, request: Request) -> str:
+async def login_for_attendance(pin: str, request: Request, code: str = "") -> str:
     """Issue an owner-only bearer session for the separately hosted attendance app."""
-    return await _create_session(pin, request, scope=ATTENDANCE_SCOPE)
+    return await _create_session(pin, request, scope=ATTENDANCE_SCOPE, code=code)
 
 
 def _request_token(request: Request) -> tuple[str | None, bool]:
@@ -168,6 +170,16 @@ async def require_admin(request: Request) -> None:
     from lib.permissions import enforce
     await enforce(principal, request, db)
     request.state.admin = principal
+    request.state.session_hash = session["token_hash"]
+    if not attendance_session:
+        last = session.get("last_active", session.get("created_at"))
+        if last:
+            elapsed = now - last.replace(tzinfo=timezone.utc)
+            if elapsed >= timedelta(minutes=45):
+                await db.admin_sessions.delete_one({"token_hash":session["token_hash"]})
+                raise HTTPException(401, "Session inactive. Sign in again.")
+            if elapsed >= timedelta(minutes=1):
+                await db.admin_sessions.update_one({"token_hash":session["token_hash"]},{"$set":{"last_active":now}})
     from lib.audit_snapshot import capture
     await capture(request, db)
     if request.headers.get("content-type", "").startswith("application/json") and request.method in {"POST", "PUT", "PATCH"} and not any(p in request.url.path for p in ("security", "login", "email")):
