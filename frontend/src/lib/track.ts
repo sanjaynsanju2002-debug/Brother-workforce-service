@@ -25,6 +25,10 @@ const recorded = new Set<JourneyEvent>();
 export function trackJourney(event: JourneyEvent): void {
   if (recorded.has(event)) return;
   recorded.add(event);
+  try {
+    const layer = (window as Window & {dataLayer?: unknown[]}).dataLayer;
+    if (Array.isArray(layer)) layer.push({event: "bws_" + event});
+  } catch { /* A tag failure must never interrupt an application. */ }
   void apiPost("/journey", { event }).catch(() => undefined);
 }
 export function watchContactActions(): () => void {

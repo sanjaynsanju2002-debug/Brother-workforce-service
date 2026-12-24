@@ -34,7 +34,7 @@ export default function Privacy() {
           <section>
             <h2 className="text-xl font-semibold text-[#0F2444]">Website activity</h2>
             <p className="mt-2">We count anonymous website visits to understand activity. A browser session flag prevents repeat counts in the same session. Admin sign-in uses a secure session cookie. The visit counter does not store your name or phone number. We also count basic form and contact actions to understand which journeys are useful; event records do not contain form answers or resumes. Request limits use short-lived, hashed network identifiers to reduce spam.</p>
-            <p className="mt-2">On public pages, Google Analytics measures visits and how visitors use the website. It may use cookies and browser or device information. The analytics setup keeps advertising consent denied and does not load in Admin or employee attendance.</p>
+            <p className="mt-2">On public pages, Google Tag Manager receives action names such as application saved and contact link clicked. Google Analytics may measure these actions. It may use cookies and browser or device information. The analytics setup keeps advertising consent denied and does not load in Admin or employee attendance.</p>
           </section>
           <section>
             <h2 className="text-xl font-semibold text-[#0F2444]">Storage and removal</h2>

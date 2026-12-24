@@ -72,6 +72,8 @@ async def list_all_clients(archived: bool = False) -> list[Client]:
 
 @router.post("/admin/clients", response_model=Client, dependencies=[Depends(require_admin)])
 async def create_client(payload: ClientCreate) -> Client:
+    if (payload.outcome or "").strip() and not (payload.approval_reference or "").strip():
+        raise HTTPException(422, "Record the client approval reference before publishing a result")
     existing = await db.clients.find_one(company_name_query(payload.name))
     if existing:
         if existing.get("archived"):
@@ -94,6 +96,14 @@ async def update_client(client_id: str, payload: ClientUpdate) -> Client:
     before = await db.clients.find_one({"id": client_id})
     if not before:
         raise HTTPException(status_code=404, detail="Client not found")
+    outcome = changes.get("outcome", before.get("outcome")) or ""
+    if outcome.strip() and (outcome != before.get("outcome") or "approval_reference" in changes
+                            or (changes.get("visible") and not before.get("visible"))):
+        reference = changes.get("approval_reference", before.get("approval_reference"))
+        if not (reference or "").strip() or (outcome != before.get("outcome") and "approval_reference" not in changes):
+            raise HTTPException(422, "Record the client approval reference before publishing a result")
+    if not outcome.strip() and "outcome" in changes:
+        changes["approval_reference"] = ""
     if "name" in changes:
         other = await db.clients.find_one(company_name_query(changes["name"]))
         if other and other["id"] != client_id:

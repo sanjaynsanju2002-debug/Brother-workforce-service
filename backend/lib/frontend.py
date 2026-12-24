@@ -36,7 +36,8 @@ gtag('consent', 'default', {
     ad_personalization: 'denied'
 });
 gtag('set', { allow_google_signals: false, allow_ad_personalization_signals: false });
-gtag('js', new Date());"""
+gtag('js', new Date());
+window.dataLayer.push({'gtm.start': Date.now(), event: 'gtm.js'});"""
 GOOGLE_TAG_HASH = b64encode(sha256(GOOGLE_TAG_INIT.encode()).digest()).decode()
 PUBLIC_ANALYTICS_CSP = DEFAULT_CSP.replace(
     "script-src 'self'", f"script-src 'self' 'sha256-{GOOGLE_TAG_HASH}' {GOOGLE_TAG_ORIGIN}"

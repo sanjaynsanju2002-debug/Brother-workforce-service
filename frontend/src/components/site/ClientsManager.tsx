@@ -30,7 +30,7 @@ function apiMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
-const EMPTY = { name: "", industry: "", location: "", headcount: "", service_summary: "", outcome: "" };
+const EMPTY = { name: "", industry: "", location: "", headcount: "", service_summary: "", outcome: "", approval_reference: "" };
 
 export default function ClientsManager({ pin }: { pin: string }) {
   const qc = useQueryClient();
@@ -168,7 +168,11 @@ export default function ClientsManager({ pin }: { pin: string }) {
             </div>
             <div className="sm:col-span-2">
               <Label htmlFor="client-outcome" className="mb-2 block text-sm">Approved result or testimonial (optional)</Label>
-              <Textarea id="client-outcome" rows={2} placeholder="Only add a confirmed result or client-approved quote" value={form.outcome} onChange={(e) => setForm({ ...form, outcome: e.target.value })} data-testid="client-input-outcome" />
+              <Textarea id="client-outcome" rows={2} placeholder="Only add a confirmed result or client-approved quote" value={form.outcome} onChange={(e) => setForm({ ...form, outcome: e.target.value, approval_reference: "" })} data-testid="client-input-outcome" />
+              {form.outcome.trim() && <label className="block mt-3 text-sm">Written approval reference · internal only
+                <Input required maxLength={120} value={form.approval_reference} placeholder="Approval date and document reference" onChange={e=>setForm({...form,approval_reference:e.target.value})}/>
+                Keep the approved wording on file. Omit personal contact details.
+              </label>}
             </div>
             <div className="sm:col-span-2 lg:col-span-4">
               <Button
@@ -230,7 +234,7 @@ export default function ClientsManager({ pin }: { pin: string }) {
                     <div className="flex items-center gap-2">
                       <Button size="xs" variant="outline" onClick={() => {
                         setEditingClientId(c.id);
-                        setForm({ name: c.name, industry: c.industry ?? "", location: c.location ?? "", headcount: c.headcount ?? "", service_summary: c.service_summary ?? "", outcome: c.outcome ?? "" });
+                        setForm({ name: c.name, industry: c.industry ?? "", location: c.location ?? "", headcount: c.headcount ?? "", service_summary: c.service_summary ?? "", outcome: c.outcome ?? "", approval_reference: c.approval_reference ?? "" });
                       }} data-testid={`client-edit-${c.id}`}>Edit</Button>
                       <label
                         className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-[#EA580C] hover:text-[#C2410C]"
