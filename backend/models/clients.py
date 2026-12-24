@@ -28,6 +28,7 @@ class ClientCreate(BaseModel):
     headcount: Optional[str] = None
     service_summary: Optional[str] = None
     outcome: Optional[str] = None
+    approval_reference: Optional[str] = Field(default=None, max_length=120)
     visible: bool = True
 
     @field_validator("name")
@@ -55,6 +56,7 @@ class ClientUpdate(BaseModel):
     headcount: Optional[str] = None
     service_summary: Optional[str] = None
     outcome: Optional[str] = None
+    approval_reference: Optional[str] = Field(default=None, max_length=120)
     visible: Optional[bool] = None
     sort_order: Optional[int] = None
 

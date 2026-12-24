@@ -150,6 +150,7 @@ export interface ClientCreate {
   headcount?: string | null;
   service_summary?: string | null;
   outcome?: string | null;
+  approval_reference?: string | null;
   visible: boolean;
 }
 
