@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from lib.close import editable
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import Field
 from pymongo.errors import DuplicateKeyError
@@ -219,6 +220,7 @@ async def list_invoices(
 
 @router.post("", response_model=Invoice)
 async def create_invoice(payload: InvoiceCreate, request: Request):
+    await editable(payload.service_month or str(payload.invoice_date)[:7])
     if payload.locked_attendance_refs:
         if request.state.admin["role"]!="owner": raise HTTPException(403,"Only the owner may approve attendance-based invoices")
         if not payload.company_id or not payload.service_month: raise HTTPException(422,"Choose the locked attendance company and month")
@@ -276,6 +278,7 @@ async def get_invoice(invoice_id: str):
 @router.delete("/{invoice_id}", status_code=204)
 async def delete_invoice(invoice_id: str, revision: int = Query(ge=1)):
     old = await find_invoice(invoice_id)
+    await editable(old.service_month or str(old.invoice_date)[:7])
     if old.payments or received(old.model_dump(mode="json")) > 0:
         raise HTTPException(409, "Keep invoices with a payment history. Correct payments using the receipts register.")
     # Match the reviewed version atomically.
@@ -287,6 +290,7 @@ async def delete_invoice(invoice_id: str, revision: int = Query(ge=1)):
 
 @router.put("/{invoice_id}", response_model=Invoice)
 async def update_invoice(invoice_id: str, payload: InvoiceUpdate, request: Request):
+    await editable(payload.service_month or str(payload.invoice_date)[:7])
     if payload.locked_attendance_refs:
         if request.state.admin["role"]!="owner": raise HTTPException(403,"Only the owner may approve attendance-based invoices")
         if not payload.company_id or not payload.service_month: raise HTTPException(422,"Choose the locked attendance company and month")
@@ -300,6 +304,7 @@ async def update_invoice(invoice_id: str, payload: InvoiceUpdate, request: Reque
 async def _update_invoice(invoice_id: str, payload: InvoiceUpdate):
     validate_save(payload)
     old = await find_invoice(invoice_id)
+    await editable(old.service_month or str(old.invoice_date)[:7])
     if old.locked_attendance_refs and not payload.locked_attendance_refs:
         raise HTTPException(409,"Retain the attendance source when updating this invoice")
     if payload.company_id is not None and payload.company_id != old.company_id:
