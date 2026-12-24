@@ -636,9 +636,9 @@ async def overview():
 
 
 @router.post("/directory/search", dependencies=[Depends(require_owner)])
-async def directory_search(payload: dict[str, str]):
+async def directory_search(payload: dict[str, str], page: int | None = Query(None, ge=1, le=1000000)):
     from lib.directory import search
-    return await search(db, payload.get("query", "")[:80])
+    return await search(db, payload.get("query", "")[:80], page)
 
 
 @router.get("/directory/{kind}/{identifier}", dependencies=[Depends(require_owner)])

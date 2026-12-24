@@ -5,9 +5,11 @@ from fastapi import HTTPException
 from lib.ledger import amount, money, received, salary_paid
 
 
-async def search(db, term):
+async def search(db, term, page=None):
     if len(term.strip()) < 2:
-        return []
+        return [] if page is None else {"items": [], "more": False}
+    more = False
+    size = 12
     pattern = {"$regex": re.escape(term.strip()), "$options": "i"}
     results = []
     for collection, kind, label, fields in (
@@ -16,11 +18,14 @@ async def search(db, term):
         (db.workers, "worker", "full_name", ["full_name", "mobile"]),
     ):
         query = {"$or": [{field: pattern} for field in fields]}
-        for row in await collection.find(query, {"id": 1, label: 1, "employee_id": 1, "company_name": 1, "status": 1}).to_list(12):
+        cursor = collection.find(query, {"id": 1, label: 1, "employee_id": 1, "company_name": 1, "status": 1})
+        rows = await cursor.sort("id", 1).skip(((page or 1) - 1) * size).to_list(size + 1)
+        more = more or len(rows) > size
+        for row in rows[:size]:
             if row.get("id"):
                 results.append({"kind": kind, "id": row["id"], "label": row.get(label) or "Unnamed",
                                 "detail": " · ".join(filter(None, [row.get("employee_id"), row.get("company_name"), row.get("status")]))})
-    return results
+    return results if page is None else {"items": results, "more": more}
 
 
 async def profile(db, kind, identifier, month):

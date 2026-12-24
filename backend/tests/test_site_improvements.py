@@ -463,3 +463,23 @@ async def test_staff_cannot_read_owner_directory_or_cycle(business):
         assert (await staff.post(prefix + "directory/search", json={"query": "Factory"})).status_code == 403
         assert (await staff.get(prefix + "directory/company/acme?month=2026-11")).status_code == 403
         assert (await staff.get(prefix + "month-summary?company_id=acme&month=2026-11")).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_directory_paging_reaches_same_name_matches_without_repetition(business):
+    business.workers.records = [{"id": f"w{i:02}", "full_name": "Common Name"} for i in reversed(range(25))]
+    path = "/api/admin/operations/directory/search"
+    async with session() as client:
+        await client.post("/api/admin/login", json={"pin": "123456"})
+        query = {"query": "Common Name"}
+        legacy = (await client.post(path, json=query)).json()
+        assert len(legacy) == 12
+        ids = []
+        for page in (1, 2, 3):
+            data = (await client.post(path, params={"page": page}, json=query)).json()
+            assert data["more"] == (page < 3)
+            if page == 1:
+                assert data["items"] == legacy
+            ids.extend(row["id"] for row in data["items"])
+        assert ids == [f"w{i:02}" for i in range(25)]
+        assert (await client.post(path + "?page=0", json=query)).status_code == 422
