@@ -14,7 +14,7 @@ from lib.auth import require_owner
 from lib.db import db
 from lib.enquiries import due_enquiries
 from lib.invoices import InvoiceInput, InvoiceLine, InvoiceProfile, InvoiceTotals, calculate_invoice
-from lib.ledger import amount, money, received, salary_paid, today
+from lib.ledger import amount, money, received, salary_position, today
 from lib.months import MONTH_PATTERN, month_label
 from lib.quotation_exports import export_quotation_pdf
 from models.workflows import WorkTaskInput, WorkTask, ReviewInput, MonthReview, QuoteInput, Quote
@@ -66,6 +66,10 @@ async def daily():
             generated.append({"id": name, "title": title, "detail": detail, "date": o["date"], "tab": tab})
     if amount(o["salary_balance"]) > 0:
         generated.append({"id": "salary", "title": "Review salary balances", "detail": f'{o["salary_balance"]} INR unpaid in this month’s saved registers', "date": o["date"], "tab": "salary-payments"})
+    if amount(o.get("salary_unallocated")) or amount(o.get("salary_excess")):
+        generated.append({"id": "reconcile-salary", "title": "Reconcile salary payments",
+                          "detail": "Review overpayments or unlinked payments before issuing wages.",
+                          "date": o["date"], "tab": "salary-payments"})
     pending_requests = await db.employee_requests.count_documents({"status": "Pending"})
     if pending_requests:
         generated.append({"id": "employee-requests", "title": "Review employee requests", "detail": f"{pending_requests} pending leave or query requests", "date": o["date"], "tab": "employee-services"})
@@ -116,7 +120,11 @@ async def review_evidence(month):
     period_invoices = [i for i in source["invoices"] if i.get("service_month") == month]
     legacy = sum(not i.get("service_month") for i in source["invoices"])
     receipts = sum((amount(p["amount"]) for i in all_invoices for p in i.get("payments", []) if not p.get("voided_at") and p.get("payment_date", "").startswith(month)), amount(0))
-    balances = sum((max(amount(0), amount(p["totals"]["payable"]) - salary_paid(p)) for p in payrolls if p.get("cost_responsibility") != "Client"), amount(0))
+    wages = salary_position(p for p in payrolls if p.get("cost_responsibility") != "Client")
+    balances = wages["salary_due"]
+    warning = ""
+    if amount(wages["salary_excess"]) or amount(wages["salary_unallocated"]):
+        warning = f' Reconcile {wages["salary_excess"]} INR in overpayments and {wages["salary_unallocated"]} INR in unlinked payments before paying.'
     bank_periods = {p["account_id"]: p for p in source["bank_periods"]}
     accounts = [a for a in source["bank_accounts"] if a["opening_date"] <= last]
     unreviewed = sum(not bank_periods.get(a["id"], {}).get("reviewed") for a in accounts)
@@ -125,7 +133,7 @@ async def review_evidence(month):
         "attendance": f"{len(source['attendance'])} saved days; {missing} employee-days without complete approved attendance through {cutoff}. Holidays and weekly offs also require an explicit status.",
         "payroll": f"{len(payrolls)} registers; {needing_payroll} companies with approved attendance but no register; {manual} manual registers; {stale} outdated attendance links. Review included employees and deductions.",
         "billing": f"{len(period_invoices)} invoices for this service month; {legacy} invoices dated this month have no service month. Check each client’s billing terms and quantities; a count alone cannot establish complete billing.",
-        "payments": f"Client receipts dated this month: {money(receipts)} INR. Unpaid net wages in this month’s agency registers: {money(balances)} INR. Review receipt dates, advances and remaining balances.",
+        "payments": f"Client receipts dated this month: {money(receipts)} INR. Unpaid net wages in this month’s agency registers: {money(balances)} INR. Review receipt dates, advances and remaining balances.{warning}",
         "banking": f"{len(accounts)} bank accounts; {unreviewed} without a saved reviewed reconciliation. Open each bank reconciliation to check differences and transactions changed since its last review.",
         "reports": f"{len(source['expenses'])} expense records; {len(source['balance_sheets'])} saved balance sheets. Review profit, balances, opening amounts and supporting documents before completing the month review.",
     }

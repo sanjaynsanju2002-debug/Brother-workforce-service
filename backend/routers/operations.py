@@ -12,7 +12,7 @@ from lib.auth import require_admin, require_owner
 from lib.attendance_management import period_guard, audit_event, period_id
 from lib.daily_attendance import daily_attendance_report_data, attendance_row_payroll_ready
 from lib.db import db
-from lib.ledger import amount, money, received, salary_paid, today
+from lib.ledger import amount, money, received, salary_paid, salary_position, today
 from lib.invoices import InvoiceProfile
 from lib.months import MONTH_PATTERN, service_month
 from models.operations import AttendanceInput, AttendanceRecord, DocumentInput, DocumentRecord, RecruitmentInput, RecruitmentRecord, RequirementInput, RequirementRecord, VersionInput
@@ -620,6 +620,7 @@ async def overview():
             reminders.append({"id": doc["id"] + "-expiry", "kind": "Document expiry", "title": f'{doc["entity_name"]} · {doc["title"]}', "date": doc["expiry_date"], "tab": "documents"})
     payable = sum((amount(p["totals"]["payable"]) for p in payrolls), Decimal("0"))
     paid = sum((salary_paid(p) for p in payrolls), Decimal("0"))
+    wages = salary_position(payrolls)
     return {"date": day, "month": month, "deployed_workers": len({a.get("worker_id") or a["id"] for a in assignments}), "deployments": len(assignments),
             "available_workers": await db.workers.count_documents({"status": "Available"}),
             "absent": sum(r["status"] == "Absent" for r in marked), "leave": sum(r["status"] == "Leave" for r in marked),
@@ -628,7 +629,7 @@ async def overview():
             "open_invoices": open_invoices,
             "receipts_month": money(receipts), "outstanding": money(sum((b for _, b in balances), Decimal("0"))),
             "overdue": money(sum((b for i, b in balances if i.get("due_date") and i["due_date"] < day), Decimal("0"))),
-            "salary_payable": money(payable), "salary_paid": money(paid), "salary_balance": money(max(Decimal("0"), payable - paid)),
+            "salary_payable": money(payable), "salary_paid": money(paid), "salary_balance": wages["salary_due"], **wages,
             "missing_documents": await db.documents.count_documents({"status": "Missing"}),
             "expiring_documents": sum(bool(d.get("expiry_date")) and d["expiry_date"] <= cutoff for d in expiring),
             "reminders": sorted(reminders, key=lambda r: r["date"]), "requirements": reqs}

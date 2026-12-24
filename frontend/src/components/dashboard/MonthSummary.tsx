@@ -5,6 +5,7 @@ import { OPS } from "@/lib/operations";
 
 export type Cycle = { company: string; month: string; verification?: boolean };
 type Summary = { approved: number; saved: number; checks: string[]; registers: number; invoices: string[];
+  client_credit: string; salary_excess: string; salary_unallocated: string;
   billed: string; received: string; outstanding: string; payable: string; paid: string; salary_due: string };
 
 export default function MonthSummary({company, month, active, open}: Cycle & {
@@ -30,6 +31,9 @@ export default function MonthSummary({company, month, active, open}: Cycle & {
       ].map(([label,value]) => <div key={label}><dt className="text-xs text-slate-600">{label}</dt>
         <dd className="font-semibold tabular-nums">{rupees(value)}</dd></div>)}
     </dl>
+    {Number(d.client_credit) > 0 && <p>Invoice credits recorded separately · {rupees(d.client_credit)}</p>}
+    {Number(d.salary_excess) > 0 && <p>Salary overpayments recorded separately · {rupees(d.salary_excess)}</p>}
+    {Number(d.salary_unallocated) > 0 && <p>Salary payments awaiting reconciliation · {rupees(d.salary_unallocated)}</p>}
     <p className="text-xs">Balances include all recorded payments against this service month, even those paid later.</p>
     {!!d.invoices.length && <p>Invoices · {d.invoices.join(", ")}</p>}
     <ul className="list-disc space-y-1 pl-5">{d.checks.map(note => <li key={note}>{note}</li>)}</ul>

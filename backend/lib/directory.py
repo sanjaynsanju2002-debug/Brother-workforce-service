@@ -2,7 +2,7 @@
 import re
 from decimal import Decimal
 from fastapi import HTTPException
-from lib.ledger import amount, money, received, salary_paid
+from lib.ledger import amount, money, received, salary_paid, salary_position
 
 
 async def search(db, term, page=None):
@@ -140,7 +140,12 @@ async def month_summary(db, company_id, month):
     collected = sum((received(i) for i in invoices), Decimal(0))
     payable = sum((amount(p["totals"]["payable"]) for p in agency), Decimal(0))
     paid = sum((salary_paid(p) for p in agency), Decimal(0))
+    balances = [amount(i["totals"]["total"]) - received(i) for i in invoices]
+    wages = salary_position(agency)
+    if amount(wages["salary_unallocated"]):
+        checks.append("Some payments are not linked to a salary line. Reconcile before paying.")
     return {"approved": len(approved), "saved": len(sheets), "checks": checks,
             "invoices": [i["invoice_number"] for i in invoices], "registers": len(registers),
-            "billed": money(billed), "received": money(collected), "outstanding": money(billed - collected),
-            "payable": money(payable), "paid": money(paid), "salary_due": money(payable - paid)}
+            "billed": money(billed), "received": money(collected), "outstanding": money(sum(max(b, 0) for b in balances)),
+            "client_credit": money(sum(max(-b, 0) for b in balances)),
+            "payable": money(payable), "paid": money(paid), **wages}

@@ -483,3 +483,29 @@ async def test_directory_paging_reaches_same_name_matches_without_repetition(bus
             ids.extend(row["id"] for row in data["items"])
         assert ids == [f"w{i:02}" for i in range(25)]
         assert (await client.post(path + "?page=0", json=query)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_month_does_not_offset_other_invoices_or_people(business):
+    from lib.directory import month_summary
+    from lib.ledger import salary_position
+    business.clients.records = [{"id": "c"}]
+    business.invoices.records = [
+        {"company_id": "c", "invoice_number": f"INV-{i}", "service_month": "2026-11",
+         "totals": {"total": "100.00"}, "opening_paid_amount": paid}
+        for i, paid in enumerate(["140.25", "25.00"])
+    ]
+    business.payroll.records = [{
+        "company_id": "c", "month": "2026-11", "totals": {"payable": "200"},
+        "lines": [{"assignment_id": key, "payable": "100"} for key in ("a", "b")],
+        "salary_payments": [{"assignment_id": "a", "amount": "125.55"},
+                            {"assignment_id": "b", "amount": "20", "kind": "Advance"},
+                            {"assignment_id": "b", "amount": "50", "voided_at": "yesterday"},
+                            {"assignment_id": "old", "amount": "12"}]}]
+    before = copy.deepcopy(business.payroll.records)
+    data = await month_summary(business, "c", "2026-11")
+    assert data["client_credit"] == "40.25" and data["outstanding"] == "75.00"
+    assert data["salary_due"] == "80.00" and data["salary_excess"] == "25.55"
+    assert data["salary_unallocated"] == "12.00"
+    assert business.payroll.records == before
+    assert salary_position([{"totals": {"payable": "90"}, "salary_payments": [{"amount": "15"}]}])["salary_due"] == "75.00"
