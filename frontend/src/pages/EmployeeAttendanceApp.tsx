@@ -1,3 +1,4 @@
+import {correction, type Attempt} from "@/attendance/offline";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -136,8 +137,11 @@ export function InstallAppButton({ className = "" }: { className?: string }) {
 
 export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void }) {
   const queryClient = useQueryClient();
+  const [attempt,setAttempt] = useState<Attempt>();
+  const [online,setOnline] = useState(navigator.onLine);
   const sessionEpoch = useRef(0);
   const clearEmployeeQueries = () => {
+    setAttempt(undefined);
     void queryClient.cancelQueries({ predicate: q => String(q.queryKey[0]).startsWith("employee-") });
     queryClient.removeQueries({ predicate: q => String(q.queryKey[0]).startsWith("employee-") });
   };
@@ -179,10 +183,38 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
     onError: (error) => toast.error(apiMessage(error)),
   });
 
+  useEffect(()=>{
+    const update=()=>setOnline(navigator.onLine);
+    window.addEventListener("online",update);
+    window.addEventListener("offline",update);
+    return ()=>{ window.removeEventListener("online",update); window.removeEventListener("offline",update); };
+  },[]);
+  const review=useMutation({
+    networkMode:"always",retry:false,
+    mutationFn: (item:Attempt)=>employeePost("/employee-attendance/requests",correction(item)),
+    onSuccess:(_,item)=>{
+      setAttempt(prev=>prev===item?undefined:prev);
+      toast.success("Correction sent for manager review");
+      void queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("employee-")});
+    },
+    onError:error=>toast.error(apiMessage(error)),
+  });
   const action = useMutation({
+    networkMode:"always",retry:false,
     mutationFn: async ({ name, body }: AttendanceAction) => {
       const epoch = sessionEpoch.current;
-      const data = await employeePost<EmployeeDashboard>(`/employee-attendance/${name}`, body);
+      const item:Attempt={day:dashboard.data!.today.attendance_date,assignment:dashboard.data!.employee.assignment_id,name,at:new Date().toISOString(),shift:body && "shift" in body?body.shift:undefined};
+      let data:EmployeeDashboard;
+      try {
+        if (!navigator.onLine) throw new Error("Offline");
+        data = await employeePost<EmployeeDashboard>(`/employee-attendance/${name}`, body);
+      } catch(error){
+        if(epoch===sessionEpoch.current && (!(error instanceof ApiError) || error.status>=500)){
+          setAttempt(item);
+          if(navigator.onLine) void dashboard.refetch();
+        }
+        throw error;
+      }
       return { data, epoch };
     },
     onSuccess: ({ data, epoch }, { name }) => {
@@ -245,6 +277,16 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
     </header>
 
     <main className="mx-auto max-w-5xl space-y-5 px-4 py-5 sm:px-6 sm:py-8">
+      <div className="flex flex-wrap justify-between gap-2 text-xs" role="status"><span>{online?"Online · Last sync "+new Date(dashboard.dataUpdatedAt).toLocaleTimeString("en-IN"):"Offline · Keep this screen open. Punches need manager review."}</span><span>Attendance · v5</span></div>
+      {attempt && attempt.assignment===data.employee.assignment_id && <div role="alert" className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+        <strong>Unconfirmed {attempt.name} · {new Date(attempt.at).toLocaleString("en-IN")}</strong>
+        <p>Check the latest attendance below before requesting a correction. This draft is lost on reload or sign-out. It does not change pay or clock times.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={!online||dashboard.isFetching} onClick={()=>void dashboard.refetch()}>Refresh attendance</Button>
+          <Button disabled={!online||review.isPending||dashboard.isFetching} onClick={()=>{if(window.confirm("Request "+correction(attempt).status+" for "+attempt.day+" for manager review?"))review.mutate(attempt);}}>Request {correction(attempt).status} review</Button>
+          <Button variant="outline" disabled={review.isPending} onClick={()=>setAttempt(undefined)}>Discard draft</Button>
+        </div>
+      </div>}
       <section className="overflow-hidden rounded-2xl bg-[#0F2444] text-white shadow-lg">
         <div className="grid gap-5 p-5 sm:grid-cols-[auto_1fr_auto] sm:items-center sm:p-7">
           <span className="grid h-14 w-14 place-items-center rounded-2xl bg-white/10"><UserRound className="h-7 w-7 text-orange-300" /></span>
@@ -266,10 +308,10 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
                 {workingShifts.map((item) => <option key={item}>{item}</option>)}
               </select>
               <div className="mt-5 grid gap-3 sm:max-w-sm">
-                <Button type="button" disabled={!shift || action.isPending} onClick={() => { if (shift) action.mutate({ name: "check-in", body: { shift } }); }} className="h-12 w-full bg-[#EA580C] text-base text-white hover:bg-[#C2410C]">
+                <Button type="button" disabled={!!attempt || !shift || action.isPending} onClick={() => { if (shift) action.mutate({ name: "check-in", body: { shift } }); }} className="h-12 w-full bg-[#EA580C] text-base text-white hover:bg-[#C2410C]">
                   {action.isPending && action.variables?.name === "check-in" ? <Loader2 className="h-5 w-5 animate-spin" /> : <LogIn className="h-5 w-5" />}Check in now
                 </Button>
-                <Button type="button" variant="outline" disabled={action.isPending} onClick={() => {
+                <Button type="button" variant="outline" disabled={!!attempt || action.isPending} onClick={() => {
                   if (window.confirm(`Report absent for ${dateLabel(current.attendance_date)}? Contact your manager if you need to correct it later.`)) {
                     action.mutate({ name: "report-absent", body: { attendance_date: current.attendance_date } });
                   }
@@ -280,10 +322,10 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
             {current.state === "checked_in" && <div className="mt-7">
               <div className="grid gap-3 sm:grid-cols-2"><TimeBox label="Checked in" value={timeLabel(current.check_in_at)} /><TimeBox label="Shift" value={current.shift || data.employee.assigned_shift} /></div>
               <div className="mt-5 grid gap-3 sm:max-w-sm">
-                <Button type="button" disabled={action.isPending} onClick={() => action.mutate({ name: "check-out" })} className="h-12 w-full bg-[#0F2444] text-base text-white hover:bg-[#183A67]">
+                <Button type="button" disabled={!!attempt || action.isPending} onClick={() => action.mutate({ name: "check-out" })} className="h-12 w-full bg-[#0F2444] text-base text-white hover:bg-[#183A67]">
                   {action.isPending && action.variables?.name === "check-out" ? <Loader2 className="h-5 w-5 animate-spin" /> : <Clock3 className="h-5 w-5" />}Check out as Present
                 </Button>
-                <Button type="button" variant="outline" disabled={action.isPending} onClick={() => {
+                <Button type="button" variant="outline" disabled={!!attempt || action.isPending} onClick={() => {
                   if (window.confirm("Check out and submit Half-day for manager review?")) action.mutate({ name: "check-out/half-day" });
                 }} className="h-12 w-full text-base">Check out as Half-day</Button>
               </div>
