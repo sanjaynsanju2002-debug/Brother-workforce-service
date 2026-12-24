@@ -1,4 +1,4 @@
-const CACHE = "bws-attendance-v4";
+const CACHE = "bws-attendance-v5";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(["/", "/manifest.json"])));
@@ -7,7 +7,7 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)))),
+    caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith("bws-attendance-") && key !== CACHE).map((key) => caches.delete(key)))),
   );
   self.clients.claim();
 });
