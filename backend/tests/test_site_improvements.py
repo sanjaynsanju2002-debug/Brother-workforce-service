@@ -587,3 +587,14 @@ async def test_bundled_logos_served_and_backed_up(business, tmp_path, monkeypatc
     check_manifest(manifest, data)
     assert data["client_logos"] == expected
     assert not business.client_logos.records
+
+
+@pytest.mark.asyncio
+async def test_logo_repair_skips_new_or_removed_files(business):
+    from lib.client_assets import preserve_logos
+    business.clients.records = [
+        dict(id="other", name="SSB Technologies", logo_filename="other.png"),
+        dict(id="removed", name="Dhatu Organics & Naturals"),
+    ]
+    assert await preserve_logos(business) == 0
+    assert not business.client_logos.records

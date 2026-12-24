@@ -27,6 +27,12 @@ async def lifespan(app: FastAPI):
     app.state.database_ready = False
     await ensure_indexes()
     await correct_mysore_opening(db)
+    from lib.client_assets import preserve_logos
+    try:
+        repaired = await preserve_logos(db)
+        logging.info("Verified missing logo repairs: %d", repaired)
+    except Exception as exc:
+        logging.warning("Logo repair incomplete (%s)", type(exc).__name__)
     app.state.database_ready = True
     from lib.attendance_report_email import attendance_report_scheduler
     report_scheduler_enabled = os.environ.get("ATTENDANCE_REPORT_SCHEDULER_ENABLED", "true").lower() not in {"0", "false", "no"}

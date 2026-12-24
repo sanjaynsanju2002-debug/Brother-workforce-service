@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends
 from lib.auth import require_owner
+from lib.client_assets import logo_coverage
 from lib.db import db
 
 router = APIRouter(prefix="/admin/system", dependencies=[Depends(require_owner)])
@@ -17,6 +18,7 @@ async def system_status():
     }).sort("updated_at", -1).limit(10).to_list(10)
     cutoff = datetime.now(timezone.utc) - timedelta(days=365)
     return {
+        "logo_coverage": await logo_coverage(db),
         "database_host": host or "Not available", "database_name": os.environ.get("DB_NAME", ""),
         "job_ids": [d["id"] for d in await db.jobs.find({}, {"id": 1, "_id": 0}).to_list(1000)],
         "jobs_total": await db.jobs.count_documents({}),
