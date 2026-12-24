@@ -104,6 +104,19 @@ async def run(socket):
         await request(client, "POST", "login", json=dict(username="qa_verifier", pin=pin))
         await request(owner, "POST", period, 409, json=lock)
         report = await request(client, "GET", "client-attendance/month", params=month)
+        assert "invoice_summary" not in report
+        await db.invoices.insert_many([
+            dict(id=uuid4().hex, company_id=company, service_month=billing, invoice_number=number,
+                 totals={"total":"100.00"}, payments=[{"amount":"25.00","notes":"internal"}])
+            for company,billing,number in [(cid,"2025-01","visible"),(other,"2025-01","other"),(cid,"2025-02","later")]
+        ])
+        await request(owner,"PATCH","team/"+verifier["id"],json={"invoice_access":True})
+        await request(client,"GET","client-attendance/month",401,params=month)
+        await request(client,"POST","login",json=dict(username="qa_verifier",pin=pin))
+        permitted=await request(client,"GET","client-attendance/month",params=month)
+        assert permitted["invoice_summary"] == [{"number":"visible","due":None,"total":"100.00","balance":"75.00"}]
+        assert permitted["fingerprint"] == report["fingerprint"]
+        await request(client,"GET","client-attendance/month",403,params=dict(month,company_id=other))
         confirmation = dict(**month, decision="Approved", reason="Register checked",
                             fingerprint=report["fingerprint"])
         await request(client, "POST", "client-attendance/verify", 409,
