@@ -39,3 +39,22 @@ async def integrity(db):
         broken=broken + missing,
         duplicates=duplicate + sum(days.values()) - len(days),
     )
+
+
+async def monitor(db):
+    """Record only aggregate health indicators in the deployment log."""
+    import logging
+    import asyncio
+    from lib.client_assets import logo_coverage
+
+    log = logging.getLogger(__name__)
+    while True:
+        try:
+            result = await integrity(db)
+            logos = await logo_coverage(db)
+            gaps = logos["required"] - logos["stored"]
+            emit = log.warning if gaps or result["broken"] or result["duplicates"] else log.info
+            emit("BWS integrity %s missing logos=%d", result, gaps)
+        except Exception as error:
+            log.warning("BWS integrity check unavailable (%s)", type(error).__name__)
+        await asyncio.sleep(1800)

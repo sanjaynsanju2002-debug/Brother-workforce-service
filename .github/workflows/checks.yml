@@ -27,6 +27,8 @@ jobs:
         env:
           MONGO_URL: mongodb://localhost:27017
           DB_NAME: bws_ci_only
+      - name: Exercise isolated roles and payroll against MongoDB
+        run: bash scripts/ci_stage.sh
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
