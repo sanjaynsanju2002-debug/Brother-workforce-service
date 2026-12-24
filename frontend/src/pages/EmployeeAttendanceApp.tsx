@@ -1,4 +1,5 @@
-import {correction, type Attempt} from "@/attendance/offline";
+declare const __BWS_BUILD__:string;
+import {recover,persist,discard,proximity,type Site,correction, type Attempt} from "@/attendance/offline";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -47,6 +48,7 @@ type AttendanceItem = {
 };
 
 type EmployeeDashboard = {
+  worksite?:Site;
   employee: {
     assignment_id: string;
     employee_id: string;
@@ -137,11 +139,13 @@ export function InstallAppButton({ className = "" }: { className?: string }) {
 
 export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void }) {
   const queryClient = useQueryClient();
+  const [locationNote,note]=useState("");
+  const [saved,markSaved]=useState(false);
   const [attempt,setAttempt] = useState<Attempt>();
   const [online,setOnline] = useState(navigator.onLine);
   const sessionEpoch = useRef(0);
   const clearEmployeeQueries = () => {
-    setAttempt(undefined);
+    setAttempt(undefined);note("");markSaved(false);
     void queryClient.cancelQueries({ predicate: q => String(q.queryKey[0]).startsWith("employee-") });
     queryClient.removeQueries({ predicate: q => String(q.queryKey[0]).startsWith("employee-") });
   };
@@ -170,6 +174,12 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
     }
   }, [dashboard.data?.employee.assigned_shift, dashboard.data?.today.state]);
 
+  const assignment=dashboard.data?.employee.assignment_id;
+  useEffect(()=>{
+    if(!assignment||!signedIn)return;
+    const draft=recover(assignment);
+    if(draft){setAttempt(draft);markSaved(true);}
+  },[assignment,signedIn]);
   const login = useMutation({
     mutationFn: () => employeePost<EmployeeLogin>("/employee-attendance/login", { employee_id: employeeId, pin }),
     onSuccess: async (data) => {
@@ -193,6 +203,7 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
     networkMode:"always",retry:false,
     mutationFn: (item:Attempt)=>employeePost("/employee-attendance/requests",correction(item)),
     onSuccess:(_,item)=>{
+      discard(item.assignment);markSaved(false);
       setAttempt(prev=>prev===item?undefined:prev);
       toast.success("Correction sent for manager review");
       void queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("employee-")});
@@ -210,7 +221,7 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
         data = await employeePost<EmployeeDashboard>(`/employee-attendance/${name}`, body);
       } catch(error){
         if(epoch===sessionEpoch.current && (!(error instanceof ApiError) || error.status>=500)){
-          setAttempt(item);
+          markSaved(persist(item));setAttempt(item);
           if(navigator.onLine) void dashboard.refetch();
         }
         throw error;
@@ -254,7 +265,7 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
   if (dashboard.isPending) {
     return <div className="flex min-h-screen items-center justify-center bg-[#071A33] text-white"><Loader2 className="h-7 w-7 animate-spin" /></div>;
   }
-  if (dashboard.isError || !dashboard.data) {
+  if (!dashboard.data) {
     return <main className="flex min-h-screen items-center justify-center bg-slate-100 p-5"><Card className="w-full max-w-md"><CardContent className="p-7 text-center"><p className="text-sm text-red-700">{apiMessage(dashboard.error)}</p><Button className="mt-4" onClick={() => dashboard.refetch()}>Try again</Button><Button variant="ghost" className="mt-2 w-full" onClick={() => { clearEmployeeAttendanceToken(); setSignedIn(false); }}>Return to sign in</Button></CardContent></Card></main>;
   }
 
@@ -277,14 +288,24 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
     </header>
 
     <main className="mx-auto max-w-5xl space-y-5 px-4 py-5 sm:px-6 sm:py-8">
-      <div className="flex flex-wrap justify-between gap-2 text-xs" role="status"><span>{online?"Online · Last sync "+new Date(dashboard.dataUpdatedAt).toLocaleTimeString("en-IN"):"Offline · Keep this screen open. Punches need manager review."}</span><span>Attendance · v5</span></div>
+      <div className="flex flex-wrap justify-between gap-2 text-xs" role="status"><span>{online?"Online · Last sync "+new Date(dashboard.dataUpdatedAt).toLocaleTimeString("en-IN"):"Offline · Punches need manager review."}</span><span>Attendance · {__BWS_BUILD__}</span></div>
+      {current.state==="checked_in" && current.attendance_date<data.server_date && <p role="alert" className="rounded-lg bg-amber-50 p-4 text-sm">Your shift from {current.attendance_date} is still open. Check out when your shift ends or contact your manager for a correction.</p>}
+      {data.worksite && current.state==="not_checked_in" && <div className="space-y-2 rounded-xl bg-white p-4 text-sm">
+        <p>Optional check before clocking in. Your location stays on this device. You can still check in without sharing it.</p>
+        <Button variant="outline" onClick={()=>{
+          const site=data.worksite!,epoch=sessionEpoch.current;
+          if(!navigator.geolocation)return note("Location unavailable.");
+          note("Checking your position…");
+          navigator.geolocation.getCurrentPosition(p=>{if(epoch===sessionEpoch.current)note(proximity(site,p.coords))},()=>{if(epoch===sessionEpoch.current)note("Could not check location. You may continue.")},{enableHighAccuracy:true,timeout:12000});
+        }}>Check worksite location</Button><p role="status">{locationNote}</p>
+      </div>}
       {attempt && attempt.assignment===data.employee.assignment_id && <div role="alert" className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
         <strong>Unconfirmed {attempt.name} · {new Date(attempt.at).toLocaleString("en-IN")}</strong>
-        <p>Check the latest attendance below before requesting a correction. This draft is lost on reload or sign-out. It does not change pay or clock times.</p>
+        <p>Check the latest attendance below before requesting a correction. {saved?"Saved on this device for up to seven days. Sign back in to review it.":"Storage unavailable. Keep this page open."} It does not change pay or clock times.</p>
         <div className="flex flex-wrap gap-2">
           <Button disabled={!online||dashboard.isFetching} onClick={()=>void dashboard.refetch()}>Refresh attendance</Button>
           <Button disabled={!online||review.isPending||dashboard.isFetching} onClick={()=>{if(window.confirm("Request "+correction(attempt).status+" for "+attempt.day+" for manager review?"))review.mutate(attempt);}}>Request {correction(attempt).status} review</Button>
-          <Button variant="outline" disabled={review.isPending} onClick={()=>setAttempt(undefined)}>Discard draft</Button>
+          <Button variant="outline" disabled={review.isPending} onClick={()=>{discard(attempt.assignment);markSaved(false);setAttempt(undefined)}}>Discard draft</Button>
         </div>
       </div>}
       <section className="overflow-hidden rounded-2xl bg-[#0F2444] text-white shadow-lg">

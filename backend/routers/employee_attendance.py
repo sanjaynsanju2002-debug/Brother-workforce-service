@@ -196,6 +196,7 @@ async def _dashboard(assignment: dict) -> dict:
             "role": assignment.get("role") or "", "assigned_shift": assignment.get("shift") or "General",
         },
         "server_date": current_day,
+        "worksite": (await db.settings.find_one({"_id":"site:"+assignment["client_id"]}) or {}).get("site"),
         "today": active or today_item or _state(None, None, target_day),
         "schedule": schedule,
         "recent": recent,

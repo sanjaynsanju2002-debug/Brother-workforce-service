@@ -114,3 +114,24 @@ async def change_security(
     else:
         raise HTTPException(404, "Unknown action")
     return {"ok": True}
+
+
+from pydantic import BaseModel, Field
+
+
+class Worksite(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    radius: int = Field(ge=50, le=5000)
+
+
+@router.put("/worksite/{company}")
+async def worksite(company: str, site: Worksite | None = None):
+    if not await db.clients.find_one({"id": company}):
+        raise HTTPException(404, "Unknown company")
+    key = {"_id": "site:" + company}
+    if site is None:
+        await db.settings.delete_one(key)
+    else:
+        await db.settings.update_one(key, {"$set": {"site": site.model_dump(), "id": key["_id"]}}, upsert=True)
+    return {"ok": True}
