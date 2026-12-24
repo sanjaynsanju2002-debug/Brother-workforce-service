@@ -55,6 +55,8 @@ class QuoteLine(InvoiceModel):
 
 
 class QuoteInput(InvoiceModel):
+    contract_stage: Literal["Untracked", "In review", "Awaiting signatures", "Signed", "Ended"] = "Untracked"
+    contract_reference: str = Field(default="", max_length=100)
     company_id: Identifier | None = None
     enquiry_id: Identifier | None = None
     company_name: str = Field(default="", max_length=150)
@@ -82,6 +84,10 @@ class QuoteInput(InvoiceModel):
 
     @model_validator(mode="after")
     def validate_terms(self):
+        if self.contract_stage != "Untracked" and self.status != "Approved":
+            raise ValueError("Approve the quotation before tracking a contract")
+        if self.contract_stage in ("Signed", "Ended") and not self.contract_reference.strip():
+            raise ValueError("Enter the external contract reference")
         if not self.company_name and self.company_id is None:
             raise ValueError("Enter the company name")
         if self.enquiry_id and self.company_id:
