@@ -152,4 +152,11 @@ async def scheduler():
                         exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", "unknown"))
         except Exception:
             log.warning("Automatic business backup failed; will retry. Check storage and the owner backup panel.",exc_info=False)
+        if configured() and datetime.now(IST).hour >= 3:
+            try:
+                from lib.db import db
+                from lib.recovery_snapshot import run
+                await run(db)
+            except Exception as exc:
+                log.warning("Database recovery export failed (%s). Check private storage.", type(exc).__name__)
         await asyncio.sleep(1800)

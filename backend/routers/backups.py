@@ -429,7 +429,10 @@ def latest_coverage():
     if not listing["backups"]:
         raise HTTPException(404, "No automatic backups found.")
     day = listing["backups"][0]["date"]
-    manifest, data = read_archive(recover_backup(day))
+    raw = recover_backup(day)
+    manifest, data = read_archive(raw)
+    with ZipFile(io.BytesIO(raw)) as archive:
+        used = sum(item.file_size for item in archive.infolist())
     created = manifest["created_at"]
     if not created.tzinfo:
         created = created.replace(tzinfo=timezone.utc)
@@ -444,7 +447,14 @@ def latest_coverage():
         ("missing_documents", manifest.get("missing_document_count", 0)),
     ):
         gaps[kind] = max(gaps[kind], reported)
-    return {"created_at": created, "workers": len(data["workers"]),
+    records = sum(len(rows) for rows in data.values())
+    age = (datetime.now(timezone.utc) - created).total_seconds()
+    if age < -300:
+        raise ValueError("Backup timestamp is in the future")
+    return {"bytes_used": used, "byte_limit": MAX_BYTES,
+            "records": records, "record_limit": MAX_ROWS,
+            "overdue": age > 26 * 3600,
+            "created_at": created, "workers": len(data["workers"]),
             "resumes": len(data["resume_files"]), **gaps}
 
 
