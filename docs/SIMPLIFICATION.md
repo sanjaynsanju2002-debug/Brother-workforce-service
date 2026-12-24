@@ -54,3 +54,13 @@ All eight remaining phases have changes in the branch. A phase with tested code 
 The owner download and restore preview report missing résumés, client logos and document files. Preview recounts files from archive contents, including older backups. Automatic backup keeps partial copies and logs a warning with counts. A successful storage readback only confirms the uploaded archive bytes. Review the dated copy before using it for recovery.
 
 A logo displayed on the home page can come from a bundled fallback after the upload endpoint returns 404. Check the original logo endpoint and archived bytes separately. Preserve any available legacy upload directories. Keep the isolated restore disconnected from production storage writes, including deletes.
+
+## Isolated portable recovery
+
+Run from backend in a fresh process with the five R2 and backup settings. Use a disposable MongoDB instance with networking disabled, a private socket directory (0700), and no production mounts. Run
+`python -m scripts.isolated_restore 2026-12-24 /private/socket/mongodb-27017.sock /private/repaired.bwsbak`.
+Keep the encrypted output outside Git. A new database is generated per invocation. Dispose of the isolated server and its data after verification.
+
+The empty-target import preserves archived periods exactly. The normal additive import uses attendance guards that can create empty periods when inserting older registers. Never delete production periods to compensate. The drill compares the unmodified source first, then supplements missing logos with the supplied PR 17 assets for the two uniquely named clients. These are replacements, not proof of the original upload bytes. The drill checks logo retrieval, attachment coverage, encrypted re-export, retry and disk readback.
+
+The separate encrypted copy uses the existing BWS key and associated data `isolated/2026-12-24` for this date. In a private backend process use `lib.automatic_backups.decrypt(path.read_bytes(), backup_key(), "isolated/2026-12-24")` followed by `routers.backups.read_archive` and `scripts.verify_recovery.check_manifest`. Do not overwrite the dated R2 object. Compare the original archive against Atlas before accounting for the two additions. A portable restore does not cover credentials or other excluded data.
