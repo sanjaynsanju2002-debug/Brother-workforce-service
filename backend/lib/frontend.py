@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from lib.db import db
+from lib.service_pages import GUIDES, guide
 from lib.jobs import has_job_search_details, open_jobs_query
 
 
@@ -126,6 +127,7 @@ def mount_frontend(app: FastAPI, directory: Path) -> None:
     async def sitemap():
         jobs = await db.jobs.find(open_jobs_query(), {"_id": 0, "id": 1, "updated_at": 1, "created_at": 1}).to_list(500)
         urls = [f"<url><loc>{DOMAIN}/</loc></url>"]
+        urls.extend(f"<url><loc>{DOMAIN}/services/{slug}</loc></url>" for slug in GUIDES)
         for job in jobs:
             loc = f"{DOMAIN}/jobs/{quote(job['id'], safe='')}"
             last_changed = job.get("updated_at") or job.get("created_at")
@@ -137,6 +139,12 @@ def mount_frontend(app: FastAPI, directory: Path) -> None:
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     async def home_page():
         return _public_page((directory / "index.html").read_text(encoding="utf-8"))
+
+    @app.api_route("/services/{slug}", methods=["GET","HEAD"], include_in_schema=False)
+    async def service_page(slug: str):
+        if slug not in GUIDES:
+            return Response(status_code=404)
+        return _public_page(guide(slug, DOMAIN))
 
     @app.api_route("/privacy", methods=["GET", "HEAD"], include_in_schema=False)
     async def privacy_page():

@@ -716,6 +716,12 @@ export default function Home() {
         </div>
       </Section>
 
+      <nav aria-label="Mysuru hiring guides" className="flex flex-wrap justify-center gap-5 bg-slate-100 px-5 py-6 text-sm text-slate-800">
+        <strong>Hiring in Mysuru</strong>
+        <a className="underline" href="/services/manufacturing">Manufacturing staffing</a>
+        <a className="underline" href="/services/warehouse">Warehouse staffing</a>
+        <a className="underline" href="/services/packaging">Packaging staffing</a>
+      </nav>
       <Footer />
       <BusinessChat jobs={jobsQuery.data ?? null} clients={clientsQuery.data ?? null} />
     </div>
