@@ -10,6 +10,7 @@ from bson.binary import Binary
 
 from lib.auth import require_admin
 from lib.companies import company_name_key, company_name_query, invoice_company
+from lib.client_assets import bundled_logo
 from lib.db import db
 from lib.workforce import archive_company, rename_roster_company
 from models.clients import Client, ClientCreate, ClientUpdate, PublicClient
@@ -48,6 +49,9 @@ async def get_logo(client_id: str) -> Response:
     stored = LOGO_DIR / f"{client_id}__{doc['logo_filename']}"
     if stored.exists():
         return FileResponse(stored)
+    fallback = await bundled_logo(db, doc)
+    if fallback:
+        return Response(content=fallback["data"], media_type=fallback["content_type"])
     raise HTTPException(status_code=404, detail="No logo on file")
 
 

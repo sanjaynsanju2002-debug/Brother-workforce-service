@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.background import BackgroundTask
 
 from lib.auth import require_owner
+from lib.client_assets import bundled_logo
 from lib.db import db
 from lib.companies import company_name_query
 from lib.invoices import Invoice, InvoiceCompany, InvoiceProfile
@@ -200,7 +201,7 @@ async def backup_records(name, missing):
             logos.add(row["client_id"])
         yield row
     if name == "client_logos":
-        projection = {"_id": 0, "id": 1, "logo_filename": 1}
+        projection = {"_id": 0, "id": 1, "name": 1, "logo_filename": 1}
         async for client in db.clients.find({"logo_filename": {"$exists": True}}, projection, batch_size=64):
             if not client.get("logo_filename") or client["id"] in logos:
                 continue
@@ -208,6 +209,8 @@ async def backup_records(name, missing):
                 logo = await run_in_threadpool(legacy_logo, client)
             except (OSError, ValueError):
                 continue
+            if not logo:
+                logo = await bundled_logo(db, client)
             if logo:
                 yield logo
     if name == "resume_files":
