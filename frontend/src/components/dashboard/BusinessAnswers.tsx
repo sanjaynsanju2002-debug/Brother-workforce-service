@@ -15,7 +15,7 @@ const questions = [
 ] as const;
 type Snapshot = { date: string; month: string; absent: number; unmarked: number; outstanding: string; overdue: string;
   open_invoices?: {client:string; number:string; balance:string; due:string|null}[];
-  salary_balance: string; expiring_documents: number; reminders: {date:string; title:string; tab:string}[] };
+  salary_excess?: string; salary_unallocated?: string; salary_balance: string; expiring_documents: number; reminders: {kind:string; date:string; title:string; tab:string}[] };
 
 async function answer(index: number) {
   const month = indiaToday().slice(0, 7);
@@ -38,10 +38,19 @@ async function answer(index: number) {
       })];
   }
   if (index === 0) return [`${s.date} · ${s.absent} marked absent · ${s.unmarked} unmarked. Open attendance for names.`];
-  if (index === 2) return [`${s.month} · ${rupees(s.salary_balance)} outstanding on saved agency payroll.`];
-  const reminders = s.reminders.filter(r => index === 3 ? r.tab === "documents" && r.date >= s.date : r.date <= s.date);
-  return [index === 3 ? `${s.expiring_documents} expiring or expired. Upcoming document reminders below.` :
-    `${reminders.length} reminders due or overdue. Open today’s work for manual tasks.`, ...reminders.map(r => r.date + " · " + r.title)];
+  if (index === 2) return [
+    `${s.month} · ${rupees(s.salary_balance)} outstanding on saved agency payroll.`,
+    ...(Number(s.salary_excess) > 0 ? [`Review ${rupees(s.salary_excess!)} in overpayments separately.`] : []),
+    ...(Number(s.salary_unallocated) > 0 ? [`Reconcile ${rupees(s.salary_unallocated!)} in unlinked payments before paying.`] : []),
+  ];
+  if (index === 3) {
+    const dates = s.reminders.filter(r => r.kind === "Document expiry");
+    return [`${dates.length} expired or expiring within 30 days.`, ...dates.map(r =>
+      `${r.date < s.date ? "Expired" : r.date === s.date ? "Expires today" : "Expires"} · ${r.date} · ${r.title}`)];
+  }
+  const reminders = s.reminders.filter(r => r.date <= s.date);
+  return [`${reminders.length} reminders due or overdue. Open today’s work for manual tasks.`,
+    ...reminders.map(r => r.date + " · " + r.title)];
 }
 
 export default function BusinessAnswers({navigate}:{navigate:(tab:string)=>void}) {

@@ -13,6 +13,12 @@ it("queries on demand, separates unmarked attendance and opens the related secti
   const navigate = vi.fn();
   const client = new QueryClient();
   const fetcher = vi.fn(async () => Response.json({date:"2026-11-03", absent:5, unmarked:9,
+    reminders: [
+      {kind:"Document expiry", date:"2026-10-01", title:"Earlier agreement", tab:"documents"},
+      {kind:"Document expiry", date:"2026-11-03", title:"Current licence", tab:"documents"},
+      {kind:"Document expiry", date:"2026-11-20", title:"Upcoming renewal", tab:"documents"},
+      {kind:"Document", date:"2026-11-03", title:"Follow-up only", tab:"documents"},
+    ],
     outstanding:"100", overdue:"100", open_invoices:[
       {client:"Example", number:"OLDER", balance:"100", due:"2025-01-01"},
     ]}));
@@ -32,6 +38,14 @@ it("queries on demand, separates unmarked attendance and opens the related secti
       await act(async () => {});
       expect(host.textContent).toContain("Example · OLDER");
       expect(host.textContent).toContain("Overdue since 2025-01-01");
+    });
+    await act(async () => { host.querySelectorAll("button")[3].click(); });
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(host.textContent).toContain("Expired · 2026-10-01 · Earlier agreement");
+      expect(host.textContent).toContain("Expires today · 2026-11-03");
+      expect(host.textContent).toContain("Expires · 2026-11-20");
+      expect(host.textContent).not.toContain("Follow-up only");
     });
   } finally {
     act(() => root.unmount());
