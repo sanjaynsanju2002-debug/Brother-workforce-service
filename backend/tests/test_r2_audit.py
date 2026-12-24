@@ -28,4 +28,8 @@ def test_r2_audit(monkeypatch, capsys, case):
 
     monkeypatch.setattr(backups, "external_resume", read)
     assert audit("2026-12-24") == int(case != "match")
+    if case == "match":
+        assert audit("2026-12-24", [1, 1, 1]) == 0
+        for totals in ([2, 1, 1], [1, 2, 1], [1, 1, 2]):
+            assert audit("2026-12-24", totals) == 1
     assert "private" not in capsys.readouterr().out

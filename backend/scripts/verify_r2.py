@@ -4,13 +4,14 @@ Uses the five BWS storage variables. Never writes files, lists personal records,
 or connects to a database. A passing archive still needs a separate live
 comparison and isolated restore. A newer upload can differ from an older copy.
 """
+import argparse
 import os
 import re
 import sys
 from datetime import date, timezone
 
 
-def audit(day):
+def audit(day, expected=None):
     from lib.automatic_backups import IST, recover_backup
     from routers.backups import COLLECTIONS, attachment_gaps, external_resume, read_archive
 
@@ -44,7 +45,12 @@ def audit(day):
             stats["matched"] += 1
         else:
             stats["different"] += 1
-    print("Archive authenticated", day, "workers", len(data["workers"]), gaps, stats)
+    actual = (len(data["workers"]), sum(bool(w.get("resume_filename")) for w in data["workers"]),
+              stats["references"])
+    print("Archive authenticated", day, "workers", actual[0], "named resumes", actual[1], gaps, stats)
+    if expected is not None and actual != tuple(expected):
+        print("Reconcile worker, resume and external counts against the source snapshot")
+        return 1
     warnings = any(manifest.get(k) for k in
                    ("missing_resume_ids", "missing_logo_count", "missing_document_count"))
     return int(warnings or any(gaps.values()) or not keys or stats["matched"] != stats["references"])
@@ -63,7 +69,12 @@ def main():
         return 2
     # The shared archive models import lib.db. Never load a production URI.
     os.environ.update(MONGO_URL="mongodb://127.0.0.1:27017/?connect=false", DB_NAME="offline_audit")
-    return audit(date.fromisoformat(sys.argv[1]).isoformat())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("day", type=date.fromisoformat)
+    parser.add_argument("--expected", type=int, nargs=3, metavar=("WORKERS", "RESUMES", "EXTERNAL"),
+                        help="Independent source totals at the snapshot time")
+    args = parser.parse_args()
+    return audit(args.day.isoformat(), args.expected)
 
 
 if __name__ == "__main__":
