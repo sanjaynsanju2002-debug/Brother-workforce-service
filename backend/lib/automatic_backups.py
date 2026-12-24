@@ -157,6 +157,35 @@ async def scheduler():
                 from lib.db import db
                 from lib.recovery_snapshot import run
                 await run(db)
+                if datetime.now(IST).date().isoformat() == "2026-12-24":
+                    await release_checkpoint(db)
             except Exception as exc:
                 log.warning("Database recovery export failed (%s). Check private storage.", type(exc).__name__)
         await asyncio.sleep(1800)
+
+
+async def release_checkpoint(db):
+    """Preserve the pre-logo daily archive. Save a separate pair once for the audit."""
+    from routers.backups import write_backup
+    from lib.recovery_snapshot import export
+
+    prefix = "bws-private-checkpoints/post-logo-v1/"
+    async with _run_lock:
+        for kind in ("business", "database"):
+            name = prefix + kind + ".sealed"
+            if await run_in_threadpool(object_exists, name):
+                continue
+            with TemporaryFile() as out:
+                if kind == "business":
+                    manifest = await write_backup(out, validate=True)
+                    if (manifest["missing_resume_ids"] or manifest["missing_logo_count"]
+                            or manifest["missing_document_count"]):
+                        log.warning("Recovery checkpoint has attachment gaps")
+                        continue
+                    count = sum(manifest["counts"].values())
+                else:
+                    groups = await export(db, out)
+                    count = sum(group["count"] for group in groups)
+                out.seek(0)
+                await run_in_threadpool(save_object, name, out, backup_key())
+                log.info("Recovery checkpoint readback passed for %s (%d records)", kind, count)

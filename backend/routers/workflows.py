@@ -11,7 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 from lib.auth import require_owner
-from lib.close import closed, contributions
+from lib.close import closed, contributions, register_checks
 from lib.db import db
 from lib.enquiries import due_enquiries
 from lib.invoices import InvoiceInput, InvoiceLine, InvoiceProfile, InvoiceTotals, calculate_invoice
@@ -142,7 +142,7 @@ async def review_evidence(month):
     by_step = {r["step"]: r for r in saved}
     steps = [{"id": k, "title": title, "tab": tab, "detail": details[k], "record": by_step.get(k),
               "reviewed": by_step.get(k, {}).get("fingerprint") == fingerprint} for k, (title, tab) in STEPS.items()]
-    return {"contributions":contributions(payrolls,period_invoices), "closed":await closed(month), "month": month, "fingerprint": fingerprint, "period_ended": last < today(), "steps": steps,
+    return {"register_checks":register_checks(payrolls), "contributions":contributions(payrolls,period_invoices), "closed":await closed(month), "month": month, "fingerprint": fingerprint, "period_ended": last < today(), "steps": steps,
             "completed": last < today() and all(s["reviewed"] for s in steps)}
 
 

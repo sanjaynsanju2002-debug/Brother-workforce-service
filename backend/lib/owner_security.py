@@ -94,3 +94,22 @@ async def confirm(db, token_hash, code):
     await db.admin_sessions.delete_many(
         {"role": "owner", "token_hash": {"$ne": token_hash}}
     )
+
+
+async def rotate(db, token_hash, code):
+    await recent(db, token_hash)
+    owner = await db.settings.find_one({"id": "admin"})
+    secret = (owner or {}).get("totp_secret")
+    now = datetime.now(timezone.utc)
+    if not (secret and len(code) == 6 and code.isascii() and code.isdigit()
+            and pyotp.TOTP(secret).verify(code, for_time=now)):
+        raise HTTPException(401, "Enter a fresh authenticator code")
+    step = int(now.timestamp()) // 30
+    codes = [secrets.token_hex(10) for _ in range(8)]
+    result = await db.settings.update_one(
+        {"id": "admin", "totp_secret": secret, "totp_step": {"$lt": step}},
+        {"$set": {"totp_step": step, "recovery_hashes": [digest(c) for c in codes]}},
+    )
+    if not result.modified_count:
+        raise HTTPException(409, "Wait for the next authenticator code")
+    return {"codes": codes}

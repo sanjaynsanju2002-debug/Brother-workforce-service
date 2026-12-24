@@ -11,6 +11,7 @@ export default function OwnerSecurity(){
   const state=useQuery({queryKey:["owner-security"],queryFn:()=>apiGet<State>(url),retry:false});
   const [setup,setSetup]=useState<Setup>();
   const [code,setCode]=useState("");
+  const [replacement,setReplacement]=useState<string[]>([]);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   async function change(action:string){
@@ -18,6 +19,11 @@ export default function OwnerSecurity(){
     setMessage("");
     try{
       if(action==="begin")setSetup(await apiPost<Setup>(url+"/begin",{}));
+      else if(action==="rotate"){
+        setReplacement((await apiPost<{codes:string[]}>(url+"/rotate",{code})).codes);
+        setCode("");
+        await state.refetch();
+      }
       else{
         await apiPost(url+"/"+action,{code});
         setSetup(undefined);
@@ -36,6 +42,15 @@ export default function OwnerSecurity(){
     {data && <>
       {data.enabled?<p>Authenticator enabled · {data.remaining} recovery codes left</p>:!setup &&
         <Button disabled={busy} onClick={()=>change("begin")}>Set up two-factor sign-in</Button>}
+      {data.enabled && !replacement.length && <details>
+        <summary className="cursor-pointer">Replace recovery codes</summary>
+        <p>All existing recovery codes will stop working. Use a fresh code from your authenticator.</p>
+        <Input aria-label="Fresh authenticator code" autoComplete="one-time-code" value={code} onChange={e=>setCode(e.target.value)}/>
+        <Button disabled={busy||!/^\d{6}$/.test(code)} onClick={()=>{if(window.confirm("Invalidate all previous recovery codes now?")) void change("rotate");}}>Replace all codes</Button>
+      </details>}
+      {replacement.length>0 && <div><p>Save these new single-use codes offline now.</p>
+        {replacement.map(c=><code key={c} className="block">{c}</code>)}
+        <Button onClick={()=>setReplacement([])}>Saved · hide codes</Button></div>}
       {setup && <div className="space-y-3">
         <p>In your authenticator, add BWS using this time-based setup key. Keep it private.</p>
         <code className="break-all">{setup.secret}</code>

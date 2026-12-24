@@ -86,7 +86,7 @@ export function DailyWork({ onNavigate, onPendingChange }: Navigation) {
 
 type ReviewRecord = { revision: number; notes: string; reviewed_by: string; updated_at: string };
 type ReviewStep = { id: string; title: string; tab: string; detail: string; reviewed: boolean; record: ReviewRecord | null };
-type ReviewData = { closed?:boolean; contributions?:Record<string,string>; month: string; fingerprint: string; period_ended: boolean; completed: boolean; steps: ReviewStep[] };
+type ReviewData = { register_checks?:{checked:number;exceptions:number}; closed?:boolean; contributions?:Record<string,string>; month: string; fingerprint: string; period_ended: boolean; completed: boolean; steps: ReviewStep[] };
 export function MonthlyReview({ onNavigate, onPendingChange }: Navigation) {
   const [month, setMonth] = useState(previousMonth(indiaToday()));
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -105,6 +105,7 @@ export function MonthlyReview({ onNavigate, onPendingChange }: Navigation) {
     {query.data && !query.isError && <><div className={`${box} border-orange-200 bg-orange-50`}><p className="font-semibold">{monthLabel(month)} · {query.data.steps.filter(s => s.reviewed).length} of {query.data.steps.length} steps reviewed</p><p className="mt-2 text-sm">{query.data.completed ? "Month review completed for the current source records." : !query.data.period_ended ? "This month has not ended. You can review current records; the checklist cannot be completed yet." : "Review each area and record findings or any unresolved items."}</p><p className="mt-2 text-sm text-slate-600">This records your review; it does not lock the books, certify accuracy or settle balances. Changes to source records require a fresh review. Use the linked editors to resolve discrepancies.</p></div>
       {query.data.contributions && <section className={box+" space-y-4"}>
         <h2 className="font-semibold">Agency payroll and service-month tax summary</h2>
+        {query.data.register_checks && <p role="status">Register checks including client payroll · {query.data.register_checks.checked} reviewed, {query.data.register_checks.exceptions} with missing data or mismatched totals. Compare wages, employee deductions, employer contributions and net pay with the saved lines before closing.</p>}
         <p className="text-sm text-slate-600">Saved registers and dated service months only. Verify rates, eligibility, credits and filing periods with your accountant before filing.</p>
         <dl className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">{Object.entries(query.data.contributions).map(([key,value])=><div key={key} className="rounded-lg bg-slate-50 p-3"><dt className="text-xs uppercase">{key.replaceAll("_"," ")}</dt><dd className="font-semibold">{rupees(value)}</dd></div>)}</dl>
         <p>Payroll, invoice and expense records · {query.data.closed?"Closed":"Open"}</p>
