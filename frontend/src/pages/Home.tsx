@@ -1,15 +1,15 @@
+import ClientLogo from "@/components/site/ClientLogo";
 import ApplicationLookup from "@/components/site/ApplicationLookup";
 import { watchPageReveals } from "@/lib/pageReveals";
 import RecruitmentFAQ from "@/components/site/RecruitmentFAQ";
 import JobListings from "@/components/site/JobListings";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   Award,
   Box,
   Briefcase,
-  Building2,
   Car,
   Cpu,
   Factory,
@@ -775,27 +775,5 @@ function Heading({ overline, title, subtitle }: { overline: string; title: strin
       <h2 className="mt-3 text-3xl font-bold tracking-tight text-[#0F2444] lg:text-4xl">{title}</h2>
       <p className="mt-4 text-slate-600">{subtitle}</p>
     </div>
-  );
-}
-
-const CLIENT_LOGO_FALLBACKS: Record<string, string> = { "SSB Technologies": "/client-logos/ssbt.png", "Dhatu Organics & Naturals": "/client-logos/dhatu.jpg" };
-
-function ClientLogo({ client }: { client: Client }) {
-  const [step, setStep] = useState(0);
-  const suppliedLogo = CLIENT_LOGO_FALLBACKS[client.name];
-  const source = step === 0 && client.logo_filename
-    ? `/api/clients/${client.id}/logo`
-    : step <= 1 ? suppliedLogo : undefined;
-
-  if (!source) {
-    return <Building2 className="h-7 w-7 text-slate-400" aria-hidden="true" />;
-  }
-  return (
-    <img
-      src={source}
-      alt={client.name}
-      className="h-20 w-full max-w-[180px] object-contain"
-      onError={() => setStep(step === 0 && client.logo_filename ? 1 : 2)}
-    />
   );
 }
