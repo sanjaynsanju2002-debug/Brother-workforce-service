@@ -41,7 +41,7 @@ def audit(day, expected=None):
         except Exception:
             stats["unreadable"] += 1
             continue
-        if content and content == files.get(worker["id"]):
+        if content and bytes(content) == bytes(files.get(worker["id"]) or b""):
             stats["matched"] += 1
         else:
             stats["different"] += 1
@@ -63,8 +63,9 @@ def main():
     if missing:
         print("Missing settings", ", ".join(missing))
         return 2
-    if not re.fullmatch(r"https://[a-f0-9]{32}(?:\.(?:eu|fedramp))?\.r2\.cloudflarestorage\.com/?",
-                        os.environ["R2_ENDPOINT"]):
+    from lib.r2_endpoint import ACCOUNT_HOST, normalize_endpoint
+    endpoint = normalize_endpoint(os.environ["R2_ENDPOINT"])
+    if not re.fullmatch("https://" + ACCOUNT_HOST, endpoint):
         print("Check the R2 account endpoint")
         return 2
     # The shared archive models import lib.db. Never load a production URI.

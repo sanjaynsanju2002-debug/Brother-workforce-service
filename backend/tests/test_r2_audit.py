@@ -1,3 +1,4 @@
+from bson.binary import Binary
 from datetime import datetime, timezone
 import pytest
 from lib import automatic_backups
@@ -24,7 +25,7 @@ def test_r2_audit(monkeypatch, capsys, case):
     def read(row):
         if case == "absent":
             raise OSError("private")
-        return dict(data=b"changed" if case == "changed" else b"private")
+        return dict(data=Binary(b"changed" if case == "changed" else b"private"))
 
     monkeypatch.setattr(backups, "external_resume", read)
     assert audit("2026-12-24") == int(case != "match")
@@ -33,3 +34,11 @@ def test_r2_audit(monkeypatch, capsys, case):
         for totals in ([2, 1, 1], [1, 2, 1], [1, 1, 2]):
             assert audit("2026-12-24", totals) == 1
     assert "private" not in capsys.readouterr().out
+
+
+def test_cloudflare_hostname():
+    from lib.r2_endpoint import normalize_endpoint
+    host = "a" * 32 + ".r2.cloudflarestorage.com"
+    assert normalize_endpoint(host) == "https://" + host
+    for other in ("https://" + host, host + ".invalid", host + "/bucket", ""):
+        assert normalize_endpoint(other) == other

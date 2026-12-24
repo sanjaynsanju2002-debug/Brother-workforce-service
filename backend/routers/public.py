@@ -22,6 +22,7 @@ from lib.auth import require_admin
 from pydantic import BaseModel, Field
 from lib.applications import indian_mobile, worker_input
 from lib.db import db
+from lib.r2_endpoint import normalize_endpoint
 from lib.enquiries import save_enquiry
 from lib.submission_limits import limit_submission
 from lib.jobs import open_jobs_query
@@ -44,7 +45,7 @@ UPLOAD_DIR.mkdir(exist_ok=True)
 ALLOWED_EXT = {".pdf", ".doc", ".docx", ".png", ".jpg", ".jpeg"}
 MAX_RESUME_SIZE = 2 * 1024 * 1024  # 2 MB
 R2_BUCKET = os.getenv("R2_BUCKET", "")
-R2_ENDPOINT = os.getenv("R2_ENDPOINT", "")
+R2_ENDPOINT = normalize_endpoint(os.getenv("R2_ENDPOINT", ""))
 logger = logging.getLogger(__name__)
 
 
