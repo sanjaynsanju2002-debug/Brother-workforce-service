@@ -135,3 +135,61 @@ async def worksite(company: str, site: Worksite | None = None):
     else:
         await db.settings.update_one(key, {"$set": {"site": site.model_dump(), "id": key["_id"]}}, upsert=True)
     return {"ok": True}
+
+
+@router.get("/bin")
+async def bin_list():
+    rows = await db.recycle.find({"expires":{"$gt":datetime.now(timezone.utc)}},{"_id":0,"id":1,"kind":1,"label":1,"expires":1}).sort("expires",-1).to_list(500)
+    return rows
+
+
+@router.post("/bin/{kind}/{identifier}")
+async def recycle(kind:str, identifier:str):
+    from uuid import uuid4
+    from lib.workforce import sync_worker_status, check_employee_id
+    from pymongo.errors import DuplicateKeyError
+    if kind not in {"assignments","company_requests","restore"}:
+        raise HTTPException(404,"Unknown record category")
+    now=datetime.now(timezone.utc)
+    async def move(session):
+        if kind=="restore":
+            saved=await db.recycle.find_one({"id":identifier,"expires":{"$gt":now}},session=session)
+            if not saved or saved["kind"] not in {"assignments","company_requests"}:
+                raise HTTPException(404,"Record unavailable or expired")
+            name=saved["kind"]
+            doc=saved["data"]
+            if await db[name].find_one({"id":doc["id"]},session=session):
+                raise HTTPException(409,"An existing record has this ID")
+            if name=="assignments":
+                if not await db.clients.find_one({"id":doc["client_id"],"archived":{"$ne":True}},session=session):
+                    raise HTTPException(409,"Restore the company first")
+                if doc.get("worker_id") and not await db.workers.find_one({"id":doc["worker_id"]},session=session):
+                    raise HTTPException(409,"Missing worker")
+                await check_employee_id(db,doc["client_id"],doc.get("employee_id"))
+                doc["attendance_access_enabled"]=False
+                doc["attendance_access_version"]=doc.get("attendance_access_version",0)+1
+            await db[name].insert_one(doc,session=session)
+            await db.recycle.delete_one({"_id":saved["_id"]},session=session)
+        else:
+            name=kind
+            if kind=="assignments":
+                for group,key in (("attendance","rows.assignment_id"),("payroll","lines.assignment_id"),("attendance_requests","assignment_id"),("employee_requests","assignment_id")):
+                    if await db[group].find_one({key:identifier},{"_id":1},session=session):
+                        raise HTTPException(409,"Assignment has history. Mark it completed instead.")
+            doc=await db[name].find_one_and_delete({"id":identifier},session=session)
+            if not doc:
+                raise HTTPException(404,"Record no longer available")
+            if name=="assignments":
+                for key in ("attendance_pin_hash","attendance_pin_salt"):
+                    doc.pop(key,None)
+                await db.employee_attendance_sessions.delete_many({"assignment_id":identifier},session=session)
+            await db.recycle.insert_one({"id":str(uuid4()),"kind":name,"label":doc.get("full_name") or doc.get("company_name") or "Enquiry","data":doc,"expires":now+timedelta(days=30)},session=session)
+        return doc.get("worker_id") if name=="assignments" else None
+    try:
+        async with await db.client.start_session() as session:
+            worker=await session.with_transaction(move)
+    except DuplicateKeyError:
+        raise HTTPException(409,"An existing record conflicts with this entry")
+    if worker:
+        await sync_worker_status(db,worker)
+    return {"ok":True}

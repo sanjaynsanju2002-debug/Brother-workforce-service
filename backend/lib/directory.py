@@ -25,6 +25,13 @@ async def search(db, term, page=None):
             if row.get("id"):
                 results.append({"kind": kind, "id": row["id"], "label": row.get(label) or "Unnamed",
                                 "detail": " · ".join(filter(None, [row.get("employee_id"), row.get("company_name"), row.get("status")]))})
+    docs = await db.invoices.find({"$or":[{field:pattern} for field in ["invoice_number","payments.reference"]],"company_id":{"$ne":None}},
+        {"company_id":1,"invoice_number":1,"client_name":1}).sort("id",1).skip(((page or 1)-1)*size).to_list(size+1)
+    more=more or len(docs)>size
+    for doc in docs[:size]:
+        company_id=doc.get("company_id")
+        if company_id and not any(r["kind"]=="company" and r["id"]==company_id for r in results):
+            results.append({"kind":"company","id":company_id,"label":doc.get("client_name") or "Company","detail":"Invoice "+str(doc.get("invoice_number",""))})
     return results if page is None else {"items": results, "more": more}
 
 
@@ -50,6 +57,9 @@ async def profile(db, kind, identifier, month):
     def add(group, *values):
         sections.setdefault(group, []).append(" · ".join(str(v) for v in values if v is not None and v != ""))
 
+    if kind=="worker":
+        add("Profile", person.get("education"), person.get("skills"), person.get("experience"), person.get("status"))
+        add("Resume", "On file" if person.get("resume_filename") else "No attachment")
     for a in assignments:
         add("Assignments", a.get("full_name") if company else a.get("company_name"), a.get("employee_id"),
             a.get("role"), a.get("shift"), a.get("status"), a.get("start_date"), a.get("end_date"))

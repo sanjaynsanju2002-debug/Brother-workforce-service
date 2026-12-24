@@ -265,29 +265,38 @@ async def update_talent_qualification(worker_id: str, payload: QualificationUpda
 @router.post("/talents/import")
 async def import_talents(file: UploadFile = File(...)) -> dict:
 
-    if not (file.filename or "").lower().endswith(".zip"):
-        raise HTTPException(status_code=400, detail="Upload a .zip talent import package")
+    if (file.filename or "").lower().endswith(".xlsx"):
+        from lib.talent_sheet import read_sheet
+        from starlette.concurrency import run_in_threadpool
+        raw=await file.read(5000001)
+        if len(raw)>5000000:
+            raise HTTPException(413,"Excel file must be 5 MB or smaller")
+        rows=await run_in_threadpool(read_sheet,raw)
+        names={}
+    else:
+        if not (file.filename or "").lower().endswith(".zip"):
+            raise HTTPException(status_code=400, detail="Upload a .zip talent import package")
 
-    raw = await file.read(50 * 1024 * 1024 + 1)
-    if len(raw) > 50 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="Import package must be 50 MB or smaller")
+        raw = await file.read(50 * 1024 * 1024 + 1)
+        if len(raw) > 50 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Import package must be 50 MB or smaller")
 
-    try:
-        archive = zipfile.ZipFile(io.BytesIO(raw))
-    except zipfile.BadZipFile as exc:
-        raise HTTPException(status_code=400, detail="Invalid ZIP file") from exc
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(raw))
+        except zipfile.BadZipFile as exc:
+            raise HTTPException(status_code=400, detail="Invalid ZIP file") from exc
 
-    names = {name: name for name in archive.namelist() if not name.endswith("/")}
-    csv_name = next((name for name in names if name.lower().endswith("talents.csv")), None)
-    if not csv_name:
-        raise HTTPException(status_code=400, detail="ZIP must contain talents.csv")
+        names = {name: name for name in archive.namelist() if not name.endswith("/")}
+        csv_name = next((name for name in names if name.lower().endswith("talents.csv")), None)
+        if not csv_name:
+            raise HTTPException(status_code=400, detail="ZIP must contain talents.csv")
 
-    try:
-        csv_text = archive.read(csv_name).decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise HTTPException(status_code=400, detail="talents.csv must be UTF-8") from exc
+        try:
+            csv_text = archive.read(csv_name).decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=400, detail="talents.csv must be UTF-8") from exc
 
-    rows = list(csv.DictReader(io.StringIO(csv_text)))
+        rows = list(csv.DictReader(io.StringIO(csv_text)))
     if not rows:
         raise HTTPException(status_code=400, detail="talents.csv has no candidate rows")
 
@@ -674,3 +683,13 @@ async def export_talents() -> StreamingResponse:
 async def export_requests() -> StreamingResponse:
     rows = await db.company_requests.find({}, {"_id": 0}).sort("created_at", -1).to_list(5000)
     return _csv_response(rows, REQUEST_COLUMNS, "company-enquiries.csv")
+
+@router.get("/export/talents.xlsx")
+async def export_workbook():
+    from lib.talent_sheet import workbook, COLUMNS
+    from starlette.concurrency import run_in_threadpool
+    from fastapi.responses import Response
+    rows=await db.workers.find({}, {k:1 for k in COLUMNS}).sort("created_at",-1).to_list(5001)
+    if len(rows)>5000:
+        raise HTTPException(413,"Export exceeds the 5,000-row workbook limit")
+    return Response(await run_in_threadpool(workbook,rows),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers={"Content-Disposition":"attachment; filename=talent-bank.xlsx","Cache-Control":"private, no-store"})

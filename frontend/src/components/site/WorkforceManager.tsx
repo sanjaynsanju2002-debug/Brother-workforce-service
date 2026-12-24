@@ -111,8 +111,8 @@ export default function WorkforceManager({ pin, draft, onOpenAttendanceAccess }:
     onError: (e) => toast.error(errorMessage(e)),
   });
   const remove = useMutation({
-    mutationFn: (id: string) => apiDelete<{ ok: boolean }>(`/admin/assignments/${id}${q}`),
-    onSuccess: () => { refresh(); toast.success("Assignment removed"); },
+    mutationFn: (id: string) => apiPost<{ ok: boolean }>(`/admin/system/bin/assignments/${id}`,{}),
+    onSuccess: () => { refresh(); toast.success("Assignment moved to the recycle bin"); },
     onError: (e) => toast.error(errorMessage(e)),
   });
   const saveEmployeeId = useMutation({
@@ -247,7 +247,7 @@ export default function WorkforceManager({ pin, draft, onOpenAttendanceAccess }:
                 Mark {a.status === "Active" ? "completed" : "active"}
               </Button>
               <Button size="icon-sm" variant="outline" aria-label={`Remove ${a.full_name}`} disabled={remove.isPending || saveEmployeeId.isPending || changeStatus.isPending} onClick={() => {
-                if (window.confirm(`Remove ${a.full_name}'s assignment at ${a.company_name}?`)) remove.mutate(a.id);
+                if (window.confirm(`Move ${a.full_name} at ${a.company_name} to the recycle bin for 30 days? Use Completed to preserve history.`)) remove.mutate(a.id);
               }}><Trash2 className="h-4 w-4" /></Button>
             </div>
           </div>)}

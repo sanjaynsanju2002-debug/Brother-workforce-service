@@ -243,6 +243,7 @@ export default function TalentBank({ pin }: { pin: string }) {
             onClick={() => setOpenTool(openTool === "import" ? null : "import")}>
             <Upload className="size-4" />Bulk import
           </Button>
+          <a className="text-xs font-semibold underline" href="/api/admin/export/talents.xlsx">Download Excel</a>
           <a href={`/api/admin/export/talents.csv${q}`}
             className="bws-btn-soft-lift inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 text-xs font-medium text-[#0F2444] hover:bg-slate-100">
             <Download className="size-3.5" />Download CSV
@@ -436,7 +437,7 @@ export default function TalentBank({ pin }: { pin: string }) {
         <CardContent className="p-4 sm:p-6">
           <h3 className="text-base font-semibold text-[#0F2444]">Bulk Import Talents</h3>
           <p className="mt-1 text-sm text-slate-500">
-            Upload a prepared ZIP package containing talents.csv and the matching resume files. Existing candidates with a resume are skipped; missing resumes are added to their existing profiles.
+            Use the Excel export headings for a single .xlsx sheet (5 MB, up to 5,000 rows, no formulas). For resumes, upload a prepared ZIP package containing talents.csv and the matching resume files. Existing candidates with a resume are skipped; missing resumes are added to their existing profiles.
           </p>
           {lastImport && (
             <div className={`mt-4 rounded-md border p-3 text-sm ${lastImport.errors.length ? "border-amber-300 bg-amber-50 text-amber-900" : "border-emerald-300 bg-emerald-50 text-emerald-900"}`}>
@@ -463,7 +464,7 @@ export default function TalentBank({ pin }: { pin: string }) {
             <Input
               ref={importInputRef}
               type="file"
-              accept=".zip,application/zip"
+              accept=".xlsx,.zip,application/zip"
               onChange={(e) => setImportZip(e.target.files?.[0] ?? null)}
               className="sm:max-w-md"
             />

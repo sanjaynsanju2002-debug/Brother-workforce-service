@@ -1,3 +1,4 @@
+import {RecoveryBin} from "./RecoveryBin";
 import {Worksite} from "./Worksite";
 import OwnerSecurity from "./OwnerSecurity";
 import SystemStatus from "./SystemStatus";
@@ -109,6 +110,7 @@ export default function AdminControls() {
   return <div className="grid gap-6 lg:col-span-2">
     <SystemStatus />
     <OwnerSecurity />
+    <RecoveryBin />
     <Worksite companies={companies.data??[]}/>
     <section className="rounded-xl border bg-white p-5 sm:p-6"><h3 className="text-lg font-semibold text-[#0F2444]">Staff accounts</h3><p className="mt-2 text-sm text-slate-600">Give each team member their own account. Recruiters manage applications; operators manage recruitment and workforce; attendance staff work only with assigned companies; finance staff manage billing and payroll; viewers can read non-financial records. Permanent removal is owner-only. Only the owner can change security, email settings, staff access or backups.</p>
       <form className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
