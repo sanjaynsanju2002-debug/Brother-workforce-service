@@ -1,5 +1,6 @@
 import type { Cycle } from "@/components/dashboard/MonthSummary";
 import { TaskLinks } from "@/components/dashboard/TaskLinks";
+import WorkforceMetrics from "@/components/site/WorkforceMetrics";
 import JourneyCounts from "@/components/site/JourneyCounts";
 import { allowedTab } from "@/lib/adminNavigation";
 import { DashboardTheme, DashboardThemeToggle } from "@/components/dashboard/DashboardTheme";
@@ -522,7 +523,7 @@ function Dashboard({
             <AdminSection activeTab={activeTab} value="monthly-review" className="mt-0">{account.data?.role === "owner" && <MonthlyReview onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="quotations" className="mt-0">{account.data?.role === "owner" && <Quotations onInvoiceDraft={seed => { workflowPending.current = { dirty: false, busy: false }; setInvoiceSeed(seed); setActiveTab("invoices"); }} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="overview" className="mt-0">
-            {account.data?.role === "owner" && <JourneyCounts />}
+            {account.data?.role === "owner" && <><JourneyCounts /><WorkforceMetrics /></>}
               <div className="mb-5">
                 <h1 className="text-2xl font-bold text-[#0F2444]">Overview</h1>
                 <div className="mt-6"><BusinessOverview onNavigate={navigateSection} /></div>
