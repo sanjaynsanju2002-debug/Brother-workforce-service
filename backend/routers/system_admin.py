@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, Request, Response, HTTPException
 from lib.auth import require_owner
 from lib.client_assets import logo_coverage
+from lib.integrity import integrity
 from lib.db import db
 
 router = APIRouter(prefix="/admin/system", dependencies=[Depends(require_owner)])
@@ -31,6 +32,7 @@ async def system_status():
     cutoff = datetime.now(timezone.utc) - timedelta(days=365)
     return {
         "logo_coverage": await logo_coverage(db),
+        "integrity": await integrity(db),
         "database_host": host or "Not available",
         "database_name": os.environ.get("DB_NAME", ""),
         "job_ids": [
