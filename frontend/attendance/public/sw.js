@@ -1,4 +1,4 @@
-const CACHE = "bws-attendance-v5";
+const CACHE = "bws-attendance-v6";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(["/", "/manifest.json"])));

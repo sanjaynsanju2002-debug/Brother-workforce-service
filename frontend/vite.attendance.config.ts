@@ -22,6 +22,7 @@ function attendanceAppIcons(): Plugin {
 }
 
 export default defineConfig({
+  define: {__BWS_BUILD__:JSON.stringify(process.env.RENDER_GIT_COMMIT?.slice(0,8)||"v6")},
   root: path.resolve(__dirname, "attendance"),
   publicDir: path.resolve(__dirname, "attendance/public"),
   plugins: [react(), tailwindcss(), attendanceAppIcons()],
