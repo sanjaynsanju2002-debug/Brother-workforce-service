@@ -168,7 +168,9 @@ async def test_shortening_an_existing_enquiry_preserves_its_old_reference_and_ad
         next_entry = await client.post(path, json={**data, "company_name": "Another Showroom"})
         assert next_entry.status_code == 200, next_entry.text
         assert next_entry.json()["reference"] == "BWS-ENQ-002"
-        assert (await client.delete(f"{path}/{next_entry.json()['id']}")).status_code == 200
+        assert (await client.delete(f"{path}/{next_entry.json()['id']}")).status_code == 409
+        # Simulate removal from the active collection by the separate recycle-bin workflow.
+        await business.company_requests.delete_one({"id": next_entry.json()["id"]})
         third = await client.post(path, json={**data, "company_name": "Third Showroom"})
         assert third.json()["reference"] == "BWS-ENQ-003"
 
@@ -186,7 +188,8 @@ async def test_multiple_deployments_and_linked_talent_protection(business):
         assert (await client.patch(f"/api/admin/workers/{worker_id}", json={"status": "Archived"})).status_code == 409
         await client.patch(f"/api/admin/assignments/{first['id']}", json={"status": "Completed"})
         assert business.workers.records[0]["status"] == "Deployed"
-        await client.delete(f"/api/admin/assignments/{second['id']}")
+        assert (await client.delete(f"/api/admin/assignments/{second['id']}")).status_code == 409
+        await client.patch(f"/api/admin/assignments/{second['id']}", json={"status": "Completed"})
         assert business.workers.records[0]["status"] == "Available"
         assert (await client.patch(f"/api/admin/workers/{worker_id}", json={"status": "Archived"})).status_code == 200
         assert (await client.delete(f"/api/admin/talents/{worker_id}")).status_code == 409

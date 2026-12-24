@@ -203,37 +203,7 @@ async def update_worker(worker_id: str, payload: StatusUpdate) -> Worker:
 
 @router.delete("/workers/{worker_id}", response_model=Ok)
 async def delete_worker_application(worker_id: str) -> Ok:
-    """Permanently delete a website worker application and its stored resume."""
-    doc = await db.workers.find_one({"id": worker_id, "source": {"$ne": "Talent Bank"}})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Worker application not found")
-
-    if await db.assignments.find_one({"worker_id": worker_id}):
-        raise HTTPException(409, "This profile is linked to workforce history. Use Archived status after completing active assignments.")
-
-    object_key = doc.get("resume_object_key")
-    client = _r2_client()
-    if client and object_key:
-        try:
-            client.delete_object(Bucket=R2_BUCKET, Key=object_key)
-        except Exception:
-            # Do not block application deletion if the old resume object is already missing.
-            pass
-
-    resume_filename = doc.get("resume_filename")
-    if resume_filename:
-        local_resume = Path(__file__).parent.parent / "uploads" / f"{worker_id}__{resume_filename}"
-        try:
-            local_resume.unlink(missing_ok=True)
-        except OSError:
-            pass
-
-    await db.shortlists.update_many({}, {"$pull": {"worker_ids": worker_id}})
-    await db.resume_files.delete_one({"worker_id": worker_id})
-    result = await db.workers.delete_one({"id": worker_id, "source": {"$ne": "Talent Bank"}})
-    if result.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Worker application not found")
-    return Ok(ok=True)
+    raise HTTPException(409, "Archive this application to keep its resume and history.")
 
 
 @router.get("/talents", response_model=list[Worker])
@@ -463,25 +433,7 @@ async def import_talents(file: UploadFile = File(...)) -> dict:
 
 @router.delete("/talents/{worker_id}", response_model=Ok)
 async def delete_talent(worker_id: str) -> Ok:
-    doc = await db.workers.find_one({"id": worker_id})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Talent not found")
-
-    if await db.assignments.find_one({"worker_id": worker_id}):
-        raise HTTPException(409, "This profile is linked to workforce history. Use Archived status after completing active assignments.")
-
-    object_key = doc.get("resume_object_key")
-    client = _r2_client()
-    if client and object_key:
-        try:
-            client.delete_object(Bucket=R2_BUCKET, Key=object_key)
-        except Exception:
-            pass
-
-    await db.shortlists.update_many({}, {"$pull": {"worker_ids": worker_id}})
-    await db.resume_files.delete_one({"worker_id": worker_id})
-    await db.workers.delete_one({"id": worker_id})
-    return Ok(ok=True)
+    raise HTTPException(409, "Archive this profile to keep its resume and history.")
 
 
 @router.post("/company-requests", response_model=AdminCompanyRequest, dependencies=[Depends(require_owner)])
@@ -545,11 +497,7 @@ async def update_enquiry_follow_up(req_id: str, payload: EnquiryFollowUpUpdate) 
 
 @router.delete("/company-requests/{req_id}", response_model=Ok)
 async def delete_request(req_id: str) -> Ok:
-    """Permanently delete a company enquiry."""
-    result = await db.company_requests.delete_one({"id": req_id})
-    if result.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Company enquiry not found")
-    return Ok(ok=True)
+    raise HTTPException(409, "Use the owner recycle bin to remove an enquiry.")
 
 
 @router.get("/jobs", response_model=list[Job])

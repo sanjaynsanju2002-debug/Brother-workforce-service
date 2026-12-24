@@ -143,9 +143,10 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
   const [saved,markSaved]=useState(false);
   const [attempt,setAttempt] = useState<Attempt>();
   const [online,setOnline] = useState(navigator.onLine);
+  const [queued,queue]=useState<Attempt>();
   const sessionEpoch = useRef(0);
   const clearEmployeeQueries = () => {
-    setAttempt(undefined);note("");markSaved(false);
+    queue(undefined);setAttempt(undefined);note("");markSaved(false);
     void queryClient.cancelQueries({ predicate: q => String(q.queryKey[0]).startsWith("employee-") });
     queryClient.removeQueries({ predicate: q => String(q.queryKey[0]).startsWith("employee-") });
   };
@@ -210,6 +211,14 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
     },
     onError:error=>toast.error(apiMessage(error)),
   });
+  const submitted = useRef<Attempt|undefined>(undefined);
+  useEffect(()=>{
+    if (!online || !signedIn || !queued || queued!==attempt || assignment!==queued.assignment ||
+        review.isPending || submitted.current===queued) return;
+    submitted.current=queued;
+    queue(undefined);
+    review.mutate(queued);
+  },[online,signedIn,queued,attempt,assignment,review]);
   const action = useMutation({
     networkMode:"always",retry:false,
     mutationFn: async ({ name, body }: AttendanceAction) => {
@@ -303,9 +312,14 @@ export default function EmployeeAttendanceApp({ onOwner }: { onOwner: () => void
         <strong>Unconfirmed {attempt.name} · {new Date(attempt.at).toLocaleString("en-IN")}</strong>
         <p>Check the latest attendance below before requesting a correction. {saved?"Saved on this device for up to seven days. Sign back in to review it.":"Storage unavailable. Keep this page open."} It does not change pay or clock times.</p>
         <div className="flex flex-wrap gap-2">
+          {!online && <Button variant="outline" onClick={()=>{
+            if(queued) queue(undefined);
+            else if(window.confirm("Send this "+correction(attempt).status+" correction for "+attempt.day+" for manager review when this tab reconnects?")) {submitted.current=undefined;queue(attempt);}
+          }}>{queued?"Cancel queued request":"Send for review when online"}</Button>}
+          {queued && <p>Keep this tab open and stay signed in. Closing or signing out cancels automatic sending.</p>}
           <Button disabled={!online||dashboard.isFetching} onClick={()=>void dashboard.refetch()}>Refresh attendance</Button>
           <Button disabled={!online||review.isPending||dashboard.isFetching} onClick={()=>{if(window.confirm("Request "+correction(attempt).status+" for "+attempt.day+" for manager review?"))review.mutate(attempt);}}>Request {correction(attempt).status} review</Button>
-          <Button variant="outline" disabled={review.isPending} onClick={()=>{discard(attempt.assignment);markSaved(false);setAttempt(undefined)}}>Discard draft</Button>
+          <Button variant="outline" disabled={review.isPending} onClick={()=>{queue(undefined);discard(attempt.assignment);markSaved(false);setAttempt(undefined)}}>Discard draft</Button>
         </div>
       </div>}
       <section className="overflow-hidden rounded-2xl bg-[#0F2444] text-white shadow-lg">
