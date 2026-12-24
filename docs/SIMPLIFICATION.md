@@ -80,3 +80,13 @@ Under Operations & recovery, the owner can select **Check live counts** to read 
 For the December 24 Atlas review, all 88 report delivery records had sent status, a positive recipient count, a sending timestamp and a matching client. Both reminder devices had distinct token hashes, unexpired registrations and matching assignments. The one employee access record matched the assignment and company. The single counter was a positive integer. All 923 visits had distinct visit IDs, string paths and date timestamps. All 167 journey events used recognized event names and date timestamps.
 
 These are read-only data checks. Delivery status does not prove inbox receipt. Before release, verify a full production snapshot in a separate environment, including excluded fields and credentials. Keep restored notification jobs disabled. Compare counts at the snapshot time and confirm that invoice numbering continues correctly without issuing a live invoice.
+
+## Six-collection supplement
+
+The encrypted file BWS-six-collections.bwsbak belongs outside Git. It contains operational and access data. Restrict access and retain the existing BWS_BACKUP_KEY separately. The file contains BSON encrypted with the application's authenticated BWSBAK1 format and associated data bws-six-v1. It is separate from the business ZIP and must never be uploaded to the website's ZIP restore form.
+
+In a clean backend environment with backend dependencies and the existing backup key, run
+`python -m scripts.restore_six /private/BWS-six-collections.bwsbak /private/socket/mongodb-27017.sock`.
+Use an empty disposable MongoDB 8 instance with no network access, a private socket directory (0700), memory-backed storage and the mongod option `--setParameter ttlMonitorEnabled=false`. Keep application workers and outbound notifications disabled. The verifier creates a fresh randomly named database and compares each restored document in ID order, including BSON type and field order. Dispose of the instance and its memory-backed storage after checking the results.
+
+The December 24 supplement contained 1,182 documents. A second Atlas read matched each document. The connector exposed index names and keys. Unique and expiry options were taken from backend/lib/db.py. The drill verified 14 indexes locally. Separate reads do not provide point-in-time snapshot semantics. Do not enable old device access, replay deliveries or reset a live invoice counter from this copy.
