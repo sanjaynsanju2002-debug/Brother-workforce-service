@@ -24,6 +24,8 @@ const serviceNames = {
 type ServiceType = keyof typeof serviceNames;
 type QuoteLine = { description: string; unit: string; quantity: string; rate: string };
 type QuoteForm = {
+  contract_stage?: string;
+  contract_reference?: string;
   company_id: string | null;
   enquiry_id?: string | null;
   company_name: string;
@@ -138,6 +140,10 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
   usePending(dirty, busy, onPendingChange);
 
   const edit = (change: Partial<QuoteForm>) => {
+    if (form.contract_stage && form.contract_stage !== "Untracked" && change.status !== "Approved") {
+      setProblem("Change contract tracking to Untracked before revising approved terms. Keep the signed copy separately.");
+      return;
+    }
     setForm(old => ({ ...old, ...change, status: change.status ?? (old.status === "Approved" ? "Draft" : old.status) }));
     setDirty(true);
     setProblem("");
@@ -322,6 +328,17 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
           <Field label="Service starts (optional)"><DateInput aria-label="Quotation service start" value={form.contract_start ?? ""} onValueChange={v => edit({ contract_start: v || null })} /></Field>
           <Field label="Service ends (optional)"><DateInput aria-label="Quotation service end" value={form.contract_end ?? ""} min={form.contract_start ?? undefined} onValueChange={v => edit({ contract_end: v || null })} /></Field>
           <Field label="Payment due after invoice (days)"><Input required type="number" min="0" max="365" step="1" aria-label="Quotation payment days" value={form.payment_days} onChange={e => edit({ payment_days: Number(e.target.value) })} /></Field>
+          {form.status==="Approved" && <fieldset className="border rounded-lg p-3 space-y-2">
+            <legend>Contract handoff</legend>
+            <p className="text-sm">Record the status of a separate agreement. This does not create or sign one.</p>
+            <select aria-label="Contract stage" className={selectClass} value={form.contract_stage || "Untracked"}
+              onChange={e=>edit({status:"Approved",contract_stage:e.target.value})}>
+              {["Untracked","In review","Awaiting signatures","Signed","Ended"].map(stage=><option key={stage}>{stage}</option>)}
+            </select>
+            <Input aria-label="External agreement reference" placeholder="External agreement reference" maxLength={100}
+              required={["Signed","Ended"].includes(form.contract_stage||"")} value={form.contract_reference||""}
+              onChange={e=>edit({status:"Approved",contract_reference:e.target.value})}/>
+          </fieldset>}
           <Field label="Recorded status"><select aria-label="Quotation status" className={selectClass} value={form.status} onChange={e => edit({ status: e.target.value })}>
             {["Draft", "Sent", "Approved", "Declined"].map(status => <option key={status}>{status}</option>)}
           </select></Field>
@@ -357,6 +374,7 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
         <h3 className="font-semibold">{quote.company_name} · {quote.title}</h3>
         <p className="break-all text-xs text-slate-500">{quote.number}</p>
         {quote.enquiry_reference && <p className="break-words text-sm text-slate-600">Enquiry {quote.enquiry_reference}</p>}
+        {quote.status==="Approved" && <p className="break-words">Contract · {quote.contract_stage||"Untracked"} {quote.contract_reference}</p>}
         <p className="text-sm text-slate-600">{quote.status} · Valid until {quote.valid_until}{quote.service_type && ` · ${serviceNames[quote.service_type]}`}</p>
         <ul className="space-y-1 text-sm">{quote.lines.map((line, index) => <li key={index}>{line.description} · {line.quantity} × {rupees(line.rate)} per {line.unit.toLowerCase()}</li>)}</ul>
         <div className="flex flex-wrap gap-3">

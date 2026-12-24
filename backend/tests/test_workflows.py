@@ -366,3 +366,28 @@ async def test_workflows_owner_only_and_included_in_backup(workflow_store):
         from routers.backups import COLLECTIONS, MODELS
         assert {"work_tasks", "month_reviews", "quotations"} <= set(COLLECTIONS)
         assert all(k in MODELS for k in ("work_tasks", "month_reviews", "quotations"))
+
+
+def test_contract_tracking_requires_approval_and_signed_reference():
+    from pydantic import ValidationError
+    from models.workflows import QuoteInput
+
+    terms = quote_payload(str(uuid4()), contract_stage="Signed")
+    with pytest.raises(ValidationError, match="Approve the quotation"):
+        QuoteInput(**terms)
+    terms["status"] = "Approved"
+    with pytest.raises(ValidationError, match="external contract reference"):
+        QuoteInput(**terms)
+    assert QuoteInput(**terms, contract_reference="QA-1").contract_stage == "Signed"
+
+
+def test_checklist_limits_to_known_steps():
+    from pydantic import ValidationError
+    from models.operations import RecruitmentInput
+
+    fields = dict(company_id=str(uuid4()), worker_id=str(uuid4()))
+    assert RecruitmentInput(**fields).joining_checks == []
+    checked = RecruitmentInput(**fields, joining_checks=["Safety induction"])
+    assert checked.model_dump()["joining_checks"] == ["Safety induction"]
+    with pytest.raises(ValidationError):
+        RecruitmentInput(**fields, joining_checks=["private note"])

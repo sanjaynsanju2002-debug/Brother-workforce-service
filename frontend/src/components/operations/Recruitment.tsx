@@ -15,7 +15,8 @@ import { OPS, getCompanies, operationError, type WorkerOption } from "@/lib/oper
 import { Field, Heading, Problem, QueryStatus } from "./Common";
 import { box, selectClass, useOperationsRefresh } from "@/lib/operations";
 
-type Form = { worker_id: string; company_id: string; job_id: string; shortlist_id: string; stage: string; interview_date: string; joining_date: string; follow_up_date: string; notes: string; revision: number | null };
+const steps = ["Terms explained", "Documents checked", "Payroll details verified", "Safety induction", "Site contact shared"];
+type Form = { joining_checks?: string[]; worker_id: string; company_id: string; job_id: string; shortlist_id: string; stage: string; interview_date: string; joining_date: string; follow_up_date: string; notes: string; revision: number | null };
 type Record = Form & { id: string; worker_name: string; company_name: string; job_title: string; shortlist_name: string };
 const stages = ["Contacted", "Interview", "Selected", "Joining Scheduled", "Joined", "No-show", "Rejected", "Withdrawn"];
 const blank = (): Form => ({ worker_id: "", company_id: "", job_id: "", shortlist_id: "", stage: "Contacted", interview_date: "", joining_date: "", follow_up_date: "", notes: "", revision: null });
@@ -38,6 +39,10 @@ export default function Recruitment({ prepare, guard }: { guard?: LeaveGuard; pr
   const items = (query.data ?? []).filter((r) => (!stage || r.stage === stage) && `${r.worker_name} ${r.company_name} ${r.job_title} ${r.shortlist_name} ${r.notes}`.toLowerCase().includes(search.toLowerCase()));
   const visible = due ? items.filter(r => r.follow_up_date && !["Joined", "Rejected", "Withdrawn"].includes(r.stage) &&
     (due === "today" ? r.follow_up_date === today : r.follow_up_date < today)).sort((a, b) => a.follow_up_date.localeCompare(b.follow_up_date)) : items;
+  const requirements = useQuery({
+    queryKey: ["ops", "requirements"],
+    queryFn: () => apiGet<{id:string; role:string; company_name:string; status:string; company_archived:boolean}[]>(OPS + "/requirements"),
+  });
   const candidates = (workers.data ?? []).filter(w=>w.id===form.worker_id || matchesProfile(w,workerSearch));
   const selected = workers.data?.find(w=>w.id===form.worker_id);
   const shared = sharedPhone(workers.data??[],selected);
@@ -52,6 +57,15 @@ export default function Recruitment({ prepare, guard }: { guard?: LeaveGuard; pr
       }}><span><strong>{e.row.worker_name}</strong> · {e.row.company_name||e.row.job_title||e.row.shortlist_name}</span><span>{e.label} · {formatIndianDate(e.date)}</span></button>)}
     </details>}
     <form ref={formRef} className={`${box} space-y-4`} onSubmit={(e) => { e.preventDefault(); save.mutate(); }}><h2 className="font-semibold">{form.revision ? "Update recruitment" : "Track a candidate"}</h2><Problem text={problem} /><fieldset disabled={save.isPending} className="grid min-w-0 gap-4 sm:grid-cols-2">
+      <Field label="Search by staffing requirement">
+        <select className={selectClass} aria-label="Search by staffing requirement" value="" disabled={!!form.revision}
+          onChange={e => setWorkerSearch(requirements.data?.find(r=>r.id===e.target.value)?.role || "")}>
+          <option value="">Copy role into candidate search…</option>
+          {requirements.data?.filter(r=>r.status==="Open" && !r.company_archived).map(r=>
+            <option key={r.id} value={r.id}>{r.company_name} · {r.role}</option>)}
+        </select>
+      </Field>
+      <p className="text-sm">All search words must appear in the profile. Edit the words to broaden results. Your current selection stays visible. Confirm skills and availability before contacting anyone.</p>
       <Field label="Find a candidate"><Input aria-label="Find recruitment candidate" placeholder="Name, phone, skill or qualification" value={workerSearch} onChange={(e) => setWorkerSearch(e.target.value)} disabled={!!form.revision} /></Field>
       <Field label="Talent Bank candidate *"><select required aria-label="Recruitment candidate" className={selectClass} disabled={!!form.revision} value={form.worker_id} onChange={(e) => setForm({ ...form, worker_id: e.target.value })}><option value="">Select candidate</option>{form.revision && !candidates.some((w) => w.id === form.worker_id) && <option value={form.worker_id}>Saved candidate profile</option>}{candidates.map((w) => <option key={w.id} value={w.id}>{w.full_name} · {w.education || "Qualification not set"} · {w.mobile}</option>)}</select></Field>
       {!!shared && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 sm:col-span-2">This phone also appears on {shared} other profile(s). Confirm the person before saving. Family members may share a number.</p>}
@@ -62,6 +76,11 @@ export default function Recruitment({ prepare, guard }: { guard?: LeaveGuard; pr
       <Field label="Interview date"><DateInput aria-label="Interview date" required={form.stage === "Interview"} value={form.interview_date} onValueChange={(v) => setForm({ ...form, interview_date: v })} /></Field>
       <Field label="Joining date"><DateInput aria-label="Recruitment joining date" required={["Joining Scheduled", "Joined", "No-show"].includes(form.stage)} value={form.joining_date} onValueChange={(v) => setForm({ ...form, joining_date: v })} /></Field>
       <Field label="Next follow-up"><DateInput aria-label="Recruitment follow-up date" value={form.follow_up_date} onValueChange={(v) => setForm({ ...form, follow_up_date: v })} /></Field>
+      <fieldset className="sm:col-span-2 grid gap-2 rounded-lg border p-3">
+        <legend>Joining checklist · saved with progress</legend>
+        {steps.map(step=><label key={step}><input type="checkbox" checked={form.joining_checks?.includes(step) ?? false}
+          onChange={e=>setForm({...form,joining_checks:e.target.checked ? [...(form.joining_checks||[]),step] : form.joining_checks?.filter(x=>x!==step)})}/> {step}</label>)}
+      </fieldset>
       <div className="sm:col-span-2"><Field label="Notes"><Textarea aria-label="Recruitment notes" maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field></div>
       <div className="flex gap-2 sm:col-span-2"><Button type="submit">Save progress</Button>{form.revision && <Button type="button" variant="outline" onClick={() => { if (!canLeave()) return; replaceForm(blank()); setProblem(""); }}>Cancel edit</Button>}</div></fieldset><p className="text-xs text-slate-500">Marking Joined records the outcome. Add the person's deployment in Company Workforce, selecting their existing Talent Bank profile.</p></form>
     <QueryStatus pending={query.isPending || companies.isPending || workers.isPending || jobs.isPending || lists.isPending} error={query.error || companies.error || workers.error || jobs.error || lists.error} retry={() => { void query.refetch(); void companies.refetch(); void workers.refetch(); void jobs.refetch(); void lists.refetch(); }} />
@@ -77,7 +96,8 @@ export default function Recruitment({ prepare, guard }: { guard?: LeaveGuard; pr
         <option value="">All follow-ups</option><option value="today">Due today</option><option value="overdue">Overdue</option>
       </select></div>
     {query.isSuccess && !visible.length && <p className={`${box} text-sm text-slate-500`}>No recruitment records found.</p>}
-    {visible.map((r) => <article key={r.id} className={`${box} space-y-3`}><div className="flex flex-wrap justify-between gap-3"><div><h2 className="font-semibold">{r.worker_name}</h2><p className="mt-1 text-sm text-slate-600">{[r.company_name, r.job_title, r.shortlist_name].filter(Boolean).join(" · ")}</p></div><span className="h-fit rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-900">{r.stage}</span></div><p className="text-xs text-slate-500">{[r.interview_date && `Interview ${formatIndianDate(r.interview_date)}`, r.joining_date && `Joining ${formatIndianDate(r.joining_date)}`, r.follow_up_date && `Follow up ${formatIndianDate(r.follow_up_date)}`].filter(Boolean).join(" · ") || "No dates scheduled"}</p>{r.notes && <p className="whitespace-pre-wrap text-sm">{r.notes}</p>}<Button variant="outline" size="sm" onClick={() => { if (!canLeave()) return; replaceForm({ worker_id: r.worker_id, company_id: r.company_id || "", job_id: r.job_id || "", shortlist_id: r.shortlist_id || "", stage: r.stage, interview_date: r.interview_date || "", joining_date: r.joining_date || "", follow_up_date: r.follow_up_date || "", notes: r.notes, revision: r.revision }); setProblem(""); formRef.current?.scrollIntoView({ behavior: "smooth" }); }}>Update progress</Button>
+    {visible.map((r) => <article key={r.id} className={`${box} space-y-3`}><div className="flex flex-wrap justify-between gap-3"><div><h2 className="font-semibold">{r.worker_name}</h2><p className="mt-1 text-sm text-slate-600">{[r.company_name, r.job_title, r.shortlist_name].filter(Boolean).join(" · ")}</p></div><span className="h-fit rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-900">{r.stage}</span></div><p className="text-xs text-slate-500">{[r.interview_date && `Interview ${formatIndianDate(r.interview_date)}`, r.joining_date && `Joining ${formatIndianDate(r.joining_date)}`, r.follow_up_date && `Follow up ${formatIndianDate(r.follow_up_date)}`].filter(Boolean).join(" · ") || "No dates scheduled"}</p>{r.notes && <p className="whitespace-pre-wrap text-sm">{r.notes}</p>}<Button variant="outline" size="sm" onClick={() => { if (!canLeave()) return; replaceForm({ joining_checks: r.joining_checks, worker_id: r.worker_id, company_id: r.company_id || "", job_id: r.job_id || "", shortlist_id: r.shortlist_id || "", stage: r.stage, interview_date: r.interview_date || "", joining_date: r.joining_date || "", follow_up_date: r.follow_up_date || "", notes: r.notes, revision: r.revision }); setProblem(""); formRef.current?.scrollIntoView({ behavior: "smooth" }); }}>Update progress</Button>
+      <p className="text-sm">Joining checklist · {new Set(r.joining_checks).size}/{steps.length}</p>
       {r.stage === "Joined" && prepare && workers.data?.some(w => w.id === r.worker_id && w.status !== "Archived") &&
         <Button variant="outline" size="sm" onClick={() => prepare({ worker_id: r.worker_id, full_name: r.worker_name,
           mobile: workers.data?.find(w => w.id === r.worker_id)?.mobile ?? "", client_id: r.company_id || "",

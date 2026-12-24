@@ -34,6 +34,20 @@ const morningActions: Record<string, string> = {
   attendance: "Open attendance",
 };
 
+function downloadDaily(data: DailyData) {
+  const open = data.tasks.filter(task=>task.status==="Open");
+  const lines = ["BWS daily management report · "+data.date, "Confidential · for internal review",
+    "", "Live actions ("+data.generated.length+")",
+    ...data.generated.map(item=>[item.date,item.title,item.detail].join(" · ")),
+    "", "Open tasks ("+open.length+")",
+    ...open.map(task=>[task.due_date,task.title,task.responsible].join(" · "))];
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([lines.join("\n")],{type:"text/plain;charset=utf-8"}));
+  link.download = "BWS-daily-"+data.date+".txt";
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+}
+
 export function DailyWork({ onNavigate, onPendingChange }: Navigation) {
   const qc = useQueryClient();
   const [form, setForm] = useState(blankTask);
@@ -48,6 +62,8 @@ export function DailyWork({ onNavigate, onPendingChange }: Navigation) {
   return <section className="space-y-5" data-testid="daily-work-panel">
     <Heading title="Today’s work" text="Review live business actions and keep your own follow-up list. Opening an action does not change its source record."><Button variant="outline" onClick={() => void query.refetch()}>Refresh actions</Button></Heading>
     <QueryStatus pending={query.isPending} error={query.error} retry={() => query.refetch()} />
+    {query.data && !query.isError && <Button variant="outline" disabled={query.isFetching}
+      onClick={()=>query.data && downloadDaily(query.data)}>Download daily report · {query.data.date}</Button>}
     {query.data && !query.isError && <div className="grid gap-3 md:grid-cols-2" aria-label="Live business actions">
       {query.data.generated.map(item => <article key={item.id} className={box}><div className="flex items-start gap-3"><ClipboardList className="mt-1 size-5 shrink-0 text-orange-700" aria-hidden="true" /><div className="min-w-0"><h2 className="font-semibold">{item.title}</h2><p className="mt-1 text-sm text-slate-600">{item.detail}</p>{!morningActions[item.id] && <p className="mt-1 text-sm text-slate-500">Due / event date: {item.date}</p>}<Button variant="outline" className="mt-3" onClick={() => onNavigate(item.tab, item.id)}>{morningActions[item.id] ?? (item.detail === "Client payment" ? "Open invoice" : "Open related records")}</Button></div></div></article>)}
       {!query.data.generated.length && <p className={box}>No live actions are flagged. You can still add a follow-up below.</p>}

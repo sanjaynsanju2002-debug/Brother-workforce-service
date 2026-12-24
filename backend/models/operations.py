@@ -98,6 +98,7 @@ class RequirementRecord(RequirementInput):
 
 
 class RecruitmentInput(OperationalModel):
+    joining_checks: list[Literal["Terms explained", "Documents checked", "Payroll details verified", "Safety induction", "Site contact shared"]] = Field(default_factory=list, max_length=5)
     worker_id: Identifier
     company_id: Identifier | None = None
     job_id: Identifier | None = None
