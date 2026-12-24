@@ -52,9 +52,9 @@ async def test_workforce_company_and_employee_appear_in_invoice_and_payroll(comp
         person = (await client.post("/api/admin/assignments", json={"client_id": company["id"], "full_name": "Example Employee", "salary": "500", "salary_basis": "Daily"})).json()
         draft = (await client.get("/api/admin/payroll/draft", params={"company_id": company["id"], "month": "2026-10"})).json()
         assert [row["assignment_id"] for row in draft["employees"]] == [person["id"]]
-        assert (await client.delete(f"/api/admin/assignments/{person['id']}")).status_code == 200
+        assert (await client.delete(f"/api/admin/assignments/{person['id']}")).status_code == 409
         draft = (await client.get("/api/admin/payroll/draft", params={"company_id": company["id"], "month": "2026-10"})).json()
-        assert draft["employees"] == []
+        assert [row["assignment_id"] for row in draft["employees"]] == [person["id"]]
         assert len((await client.get("/api/admin/talents")).json()) == 1
         assert len((await client.get("/api/admin/invoices/companies")).json()) == 1
 

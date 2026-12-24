@@ -99,6 +99,15 @@ async def profile(db, kind, identifier, month):
                 add("Salary and advances", row.get("full_name") if company else register.get("company_name"),
                     row.get("employee_id"), "Payable ₹" + money(amount(row["payable"])), "Paid ₹" + money(paid),
                     "Advances included ₹" + money(advances), "Balance ₹" + money(amount(row["payable"]) - paid))
+    if not company and ids:
+        for collection, label in (("attendance_requests", "Attendance requests"),
+                                  ("employee_requests", "Employee requests")):
+            fields = {"_id": 0, "kind": 1, "status": 1, "state": 1, "attendance_date": 1,
+                      "created_at": 1, "approved_status": 1, "category": 1}
+            for row in await db[collection].find({"assignment_id": {"$in": list(ids)}}, fields).to_list(None):
+                add(label, row.get("attendance_date") or str(row.get("created_at") or "")[:10],
+                    row.get("kind") or row.get("category"), row.get("state") or row.get("status"),
+                    row.get("approved_status"))
     for (approval, status), count in attendance.items():
         add("Attendance", approval, status, f"{count} staff-days")
     return {"name": person.get("name" if company else "full_name"), "sections": sections}

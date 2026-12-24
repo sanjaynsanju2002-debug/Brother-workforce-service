@@ -183,7 +183,7 @@ async def test_job_application_requires_consent_and_records_selected_role(monkey
 
 
 @pytest.mark.asyncio
-async def test_admin_can_permanently_delete_company_enquiry(monkeypatch):
+async def test_legacy_delete_preserves_company_enquiry(monkeypatch):
     fake = FakeDB()
     monkeypatch.setattr(auth, "db", fake)
     monkeypatch.setattr(admin, "db", fake)
@@ -193,10 +193,6 @@ async def test_admin_can_permanently_delete_company_enquiry(monkeypatch):
         assert (await client.post("/api/admin/login", json={"pin": "123456"})).status_code == 200
 
         deleted = await client.delete("/api/admin/company-requests/request-1")
-        assert deleted.status_code == 200
-        assert deleted.json() == {"ok": True}
-        assert fake.company_requests.records == []
-
-        missing = await client.delete("/api/admin/company-requests/request-1")
-        assert missing.status_code == 404
-        assert missing.json()["detail"] == "Company enquiry not found"
+        assert deleted.status_code == 409
+        assert "recycle bin" in deleted.json()["detail"]
+        assert len(fake.company_requests.records) == 1

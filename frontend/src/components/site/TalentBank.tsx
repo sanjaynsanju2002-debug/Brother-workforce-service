@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download, Loader2, MessageSquare, Plus, Trash2, Upload } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Loader2, MessageSquare, Plus, Archive, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -23,11 +23,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
+import { ApiError, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { AVAILABILITY, SKILL_CATEGORIES } from "@/lib/brand";
 import { filterTalents, QUALIFICATION_FILTERS, QUALIFICATION_SUGGESTIONS, type QualificationFilter } from "@/lib/talentSearch";
 import { waLink, workerMessage } from "@/lib/wa";
-import type { Ok, Worker, WorkerCreate } from "@/types";
+import type { Worker, WorkerCreate } from "@/types";
 
 type TalentImportResult = {
   ok: boolean;
@@ -186,15 +186,6 @@ export default function TalentBank({ pin }: { pin: string }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["admin-talents", pin] });
       toast.success("Talent status updated");
-    },
-    onError: (e) => toast.error(talentError(e)),
-  });
-
-  const deleteTalent = useMutation({
-    mutationFn: (id: string) => apiDelete<Ok>(`/admin/talents/${id}${q}`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["admin-talents", pin] });
-      toast.success("Talent removed");
     },
     onError: (e) => toast.error(talentError(e)),
   });
@@ -617,11 +608,11 @@ export default function TalentBank({ pin }: { pin: string }) {
                       title="Open WhatsApp" aria-label={`WhatsApp ${talent.full_name}`}>
                       <MessageSquare className="size-3.5" />
                     </a>}
-                    <Button type="button" size="icon-xs" variant="ghost" className="text-red-700 hover:bg-red-50" disabled={deleteTalent.isPending}
-                      title="Delete candidate" aria-label={`Delete ${talent.full_name}`} onClick={() => {
-                        if (window.confirm(`Remove ${talent.full_name} from the Talent Bank?`)) deleteTalent.mutate(talent.id);
+                    <Button type="button" size="icon-xs" variant="ghost" className="text-red-700 hover:bg-red-50" disabled={updateStatus.isPending || talent.status==="Archived"}
+                      title="Archive candidate" aria-label={`Archive ${talent.full_name}`} onClick={() => {
+                        if (window.confirm(`Archive ${talent.full_name} and keep the resume?`)) updateStatus.mutate({id:talent.id,status:"Archived"});
                       }}>
-                      <Trash2 className="size-3.5" />
+                      <Archive className="size-3.5" />
                     </Button>
                   </div>
                 </TableCell>

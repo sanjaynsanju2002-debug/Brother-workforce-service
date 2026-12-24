@@ -205,9 +205,4 @@ async def update_assignment(assignment_id: str, payload: AssignmentUpdate) -> As
 
 @router.delete("/assignments/{assignment_id}")
 async def delete_assignment(assignment_id: str) -> dict[str, bool]:
-    before = await db.assignments.find_one({"id": assignment_id})
-    result = await db.assignments.delete_one({"id": assignment_id})
-    if not result.deleted_count:
-        raise HTTPException(status_code=404, detail="Assignment not found")
-    await sync_worker_status(db, (before or {}).get("worker_id"))
-    return {"ok": True}
+    raise HTTPException(409, "Use the owner recycle bin or mark the assignment completed.")
