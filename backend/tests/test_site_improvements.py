@@ -566,3 +566,24 @@ async def test_partial_backup_warnings_survive_incomplete_manifest(business, mon
     assert backups.attachment_gaps(data) == {
         "missing_logos": 1, "missing_resumes": 1, "missing_documents": 1,
     }
+
+
+@pytest.mark.asyncio
+async def test_bundled_logos_served_and_backed_up(business, tmp_path, monkeypatch):
+    from lib.client_assets import ASSETS, supplements
+    from scripts.verify_recovery import check_manifest
+
+    monkeypatch.setattr(clients, "LOGO_DIR", tmp_path)
+    business.clients.records = [dict(id=str(i), name=name, logo_filename="old.png")
+                                for i, name in enumerate(ASSETS)]
+    expected = list(supplements(dict(clients=business.clients.records, client_logos=[])))
+    for row in expected:
+        response = await clients.get_logo(row["client_id"])
+        assert response.body == row["data"]
+        assert response.media_type == row["content_type"]
+    output = io.BytesIO()
+    await backups.write_backup(output, validate=True)
+    manifest, data = backups.read_archive(output.getvalue())
+    check_manifest(manifest, data)
+    assert data["client_logos"] == expected
+    assert not business.client_logos.records

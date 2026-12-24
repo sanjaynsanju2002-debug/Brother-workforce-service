@@ -7,8 +7,14 @@ import { queryClient } from "@/lib/queryClient";
 import "@/index.css";
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
-  window.addEventListener("load", () => {
-    void navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((registration) => registration.update());
+  window.addEventListener("load", async () => {
+    try {
+      const registration = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+      await registration?.update();
+    } catch {
+      // Offline or restricted browsers can still use the loaded attendance page.
+      console.warn("Attendance app update unavailable. Retrying on next load.");
+    }
   });
 }
 
