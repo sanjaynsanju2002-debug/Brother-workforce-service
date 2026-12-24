@@ -238,7 +238,8 @@ async def delete_payroll(run_id: str, revision: int = Query(ge=1), updated_at: A
     conflict = "This payroll changed in another session. Refresh saved payroll before deleting it."
     if saved.revision != revision or saved.updated_at != updated_at:
         raise HTTPException(409, conflict)
-    result = await db.payroll.delete_one({"_id": run_id, "revision": revision, "updated_at": doc["updated_at"]})
+    from lib.recycle import remove
+    result = await remove(db, "payroll", {"_id": run_id, "revision": revision, "updated_at": doc["updated_at"]})
     if result.deleted_count == 0:
         raise HTTPException(409, conflict)
     return Response(status_code=204)

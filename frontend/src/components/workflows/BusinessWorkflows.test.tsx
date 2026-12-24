@@ -118,7 +118,7 @@ it("deletes the selected revision only after confirmation and clears its editor"
     expect(document.querySelector<HTMLInputElement>('[aria-label="Quotation title"]')?.value).toBe("Unsaved change");
 
     click("Delete quotation");
-    await wait(() => expect(document.body.textContent).toContain("Quotation deleted."));
+    await wait(() => expect(document.body.textContent).toContain("Quotation moved to the recycle bin."));
     expect(deleted).toEqual(["/api/admin/workflows/quotations/quote?revision=2"]);
     expect(document.body.textContent).toContain("No quotations saved yet.");
     expect(document.querySelector<HTMLInputElement>('[aria-label="Quotation title"]')?.value).toBe("Workforce services quotation");

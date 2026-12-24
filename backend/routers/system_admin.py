@@ -150,6 +150,7 @@ async def bin_list():
 
 @router.post("/bin/{kind}/{identifier}")
 async def recycle(kind:str, identifier:str):
+    from lib.recycle import LABELS, prepare_restore
     from uuid import uuid4
     from lib.workforce import sync_worker_status, check_employee_id
     from pymongo.errors import DuplicateKeyError
@@ -159,7 +160,7 @@ async def recycle(kind:str, identifier:str):
     async def move(session):
         if kind=="restore":
             saved=await db.recycle.find_one({"id":identifier,"expires":{"$gt":now}},session=session)
-            if not saved or saved["kind"] not in {"assignments","company_requests"}:
+            if not saved or saved["kind"] not in {"assignments","company_requests",*LABELS}:
                 raise HTTPException(404,"Record unavailable or expired")
             name=saved["kind"]
             doc=saved["data"]
@@ -173,6 +174,8 @@ async def recycle(kind:str, identifier:str):
                 await check_employee_id(db,doc["client_id"],doc.get("employee_id"))
                 doc["attendance_access_enabled"]=False
                 doc["attendance_access_version"]=doc.get("attendance_access_version",0)+1
+            if name in LABELS:
+                await prepare_restore(db,name,doc,session)
             await db[name].insert_one(doc,session=session)
             await db.recycle.delete_one({"_id":saved["_id"]},session=session)
         else:

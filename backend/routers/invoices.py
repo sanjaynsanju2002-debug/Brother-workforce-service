@@ -282,7 +282,8 @@ async def delete_invoice(invoice_id: str, revision: int = Query(ge=1)):
     if old.payments or received(old.model_dump(mode="json")) > 0:
         raise HTTPException(409, "Keep invoices with a payment history. Correct payments using the receipts register.")
     # Match the reviewed version atomically.
-    result = await db.invoices.delete_one({"id": invoice_id, "revision": revision})
+    from lib.recycle import remove
+    result = await remove(db, "invoices", {"id": invoice_id, "revision": revision})
     if result.deleted_count == 0:
         raise HTTPException(409, "This invoice changed in another session. Refresh the saved invoices before deleting it.")
     return Response(status_code=204)
