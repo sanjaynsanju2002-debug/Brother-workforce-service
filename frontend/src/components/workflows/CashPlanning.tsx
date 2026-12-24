@@ -1,3 +1,4 @@
+import { age, bands, total } from "./ageing";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CalendarClock, WalletCards } from "lucide-react";
@@ -48,6 +49,7 @@ export default function CashPlanning({ onPendingChange }: { onPendingChange?: (s
     setEvent(existing ?? { ...blankEvent(), title: source.label.slice(0, 150), source: source.source, source_id: source.id, direction: source.direction, amount: null }); setEventDirty(!existing); setProblem("");
   };
   return <section className="space-y-5" data-testid="cash-planning-panel"><Heading title="Cash planning" text="Plan expected receipts and spending using dates you choose. Forecasts are assumptions, kept separate from recorded transactions."><WalletCards className="size-7 text-orange-700" /></Heading><Problem text={problem} /><QueryStatus pending={query.isPending} error={query.error} retry={() => query.refetch()} />
+    {query.data && !query.isError && <Balances data={query.data} schedule={schedule} />}
     <form className={`${box} space-y-4`} onSubmit={e => { e.preventDefault(); baseline.mutate(); }}><h2 className="text-lg font-semibold">Opening available cash and horizon</h2><p className="text-sm text-slate-600">Enter available cash as of the start of today, before the remaining planned items below. Rebase it each day using actual balances. The website does not infer this from profit or unpaid invoices.</p>
       <fieldset disabled={busy || query.isPending || query.isError} className="grid gap-4 sm:grid-cols-3"><Field label="Opening balance date"><Input aria-label="Cash opening date" type="date" value={date} readOnly /></Field><Field label="Forecast through"><DateInput required aria-label="Cash forecast end" value={end} min={date} max={plusDays(date, 180)} onValueChange={v => { setEnd(v); setBaselineDirty(true); }} /></Field><Field label="Opening available cash (₹)"><Input required type="number" step="0.01" aria-label="Cash opening amount" value={opening} onChange={e => { setOpening(e.target.value); setBaselineDirty(true); }} placeholder="Enter the verified balance" /></Field><div className="sm:col-span-3"><Field label="Balance basis / assumptions"><Textarea required minLength={5} maxLength={1000} aria-label="Cash opening basis" value={basis} onChange={e => { setBasis(e.target.value); setBaselineDirty(true); }} placeholder="Which balances did you check, and when?" /></Field></div><div className="flex flex-wrap gap-3 sm:col-span-3"><Button type="submit" disabled={date !== query.data?.today}>{baseline.isPending ? "Saving…" : "Save forecast assumptions"}</Button><Button type="button" variant="outline" onClick={() => { if (!baselineDirty || window.confirm("Discard the current opening-cash edits and rebase to today?")) { setDate(query.data!.today); setOpening(""); setBasis(""); setEnd(plusDays(query.data!.today, 30)); setBaselineDirty(true); } }}>Rebase to today</Button><Button type="button" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>Refresh balances</Button></div></fieldset>
     </form>
@@ -66,5 +68,33 @@ export default function CashPlanning({ onPendingChange }: { onPendingChange?: (s
     <details className={`${box} space-y-3`}><summary className="cursor-pointer text-lg font-semibold">Unpaid records available to schedule</summary><p className="mt-3 text-sm text-slate-600">These are current balances, not promises about payment dates. Payroll-generated expenses are excluded to avoid counting wages twice.</p>{query.data.sources.map(s => <article key={`${s.source}:${s.id}`} className="mt-3 rounded-lg border border-slate-200 p-3"><p className="font-semibold">{s.label}</p><p className="mt-1 text-sm">{s.source} · {rupees(s.amount)}{s.due_date ? ` · Due ${s.due_date}` : " · Choose an expected date"}</p><div className="mt-3 flex flex-wrap gap-3"><Button disabled={busy} variant="outline" onClick={() => schedule(s)}><CalendarClock className="size-4" />Schedule / edit plan</Button>{s.source === "Invoice" && <Button disabled={busy} variant="outline" onClick={() => draft.mutate(s.id)}>Prepare payment reminder</Button>}</div></article>)}</details>
     {reminder && <div className={`${box} space-y-3`}><h2 className="text-lg font-semibold">Payment reminder draft</h2><p className="text-sm text-slate-600">Review the wording and current balance before sending it through your usual channel. Nothing has been sent.</p><Textarea aria-label="Payment reminder draft" value={reminder} onChange={e => setReminder(e.target.value)} rows={8} /><Button variant="outline" onClick={async () => { try { await navigator.clipboard.writeText(reminder); setCopyStatus("Draft copied. Nothing sent."); } catch { setCopyStatus("Copy is unavailable; select and copy the draft manually."); } }}>Copy draft</Button><p role="status" className="text-sm text-slate-500">{copyStatus}</p></div>}
     </>}
+  </section>;
+}
+
+function Balances({data,schedule}:{data:CashData;schedule:(s:Source)=>void}){
+  const invoices=data.sources.filter(s=>s.source==="Invoice");
+  const salaries=data.sources.filter(s=>s.source==="Payroll");
+  const expenses=data.sources.filter(s=>s.source==="Expense");
+  return <section className={box}>
+    <h2 className="text-lg font-semibold">Open balances · {data.today}</h2>
+    <p className="mt-1 text-sm text-slate-600">All service months. Unpaid invoices are potential receipts. Only scheduled amounts enter the forecast.</p>
+    <div className="my-4 grid gap-3 sm:grid-cols-3">
+      {([["Invoices outstanding",invoices],["Agency salaries due",salaries],["Tracked expenses due",expenses]] as const).map(([label,rows])=>
+        <div className="rounded-lg bg-slate-50 p-3" key={label}><p className="text-xs text-slate-600">{label}</p><strong>{rupees(total(rows))}</strong></div>)}
+    </div>
+    <h3 className="font-semibold">Invoice ageing by due date</h3>
+    {bands.map((band,i)=>{
+      const rows=invoices.filter(s=>age(data.today,s.due_date)===i).sort((a,b)=>(a.due_date||"").localeCompare(b.due_date||""));
+      return <details key={band} className="border-b py-3 text-sm">
+        <summary className="cursor-pointer">{band} ({rows.length}) <strong className="float-right">{rupees(total(rows))}</strong></summary>
+        {rows.map(row=><div key={row.id} className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <span>{row.label} · {row.due_date || "Due date missing"} · {rupees(row.amount)}</span>
+          <Button variant="outline" type="button" onClick={()=>schedule(row)}>Plan receipt</Button>
+        </div>)}
+      </details>;
+    })}
+    {!!salaries.length && <details className="mt-4 text-sm"><summary className="cursor-pointer font-semibold">Salary balances by register</summary>
+      {salaries.map(s=><div key={s.id} className="mt-3 flex flex-wrap justify-between gap-2"><span>{s.label} · {rupees(s.amount)}</span><Button variant="outline" onClick={()=>schedule(s)}>Plan salary payment</Button></div>)}
+    </details>}
   </section>;
 }
