@@ -1,3 +1,4 @@
+import ClientLogo from "./ClientLogo";
 import CompanyDirectory from "./CompanyDirectory";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -82,6 +83,7 @@ export default function ClientsManager({ pin }: { pin: string }) {
     onError: (e) => toast.error(apiMessage(e, "Could not remove client")),
   });
 
+  const [logoVersions, setLogoVersions] = useState<Record<string, number>>({});
   const uploadLogo = useMutation({
     mutationFn: async (v: { id: string; file: File }) => {
       const fd = new FormData();
@@ -90,7 +92,8 @@ export default function ClientsManager({ pin }: { pin: string }) {
       if (!res.ok) throw new Error("Logo upload failed");
       return (await res.json()) as Client;
     },
-    onSuccess: () => {
+    onSuccess: (_, { id }) => {
+      setLogoVersions(previous => ({ ...previous, [id]: Date.now() }));
       refresh();
       toast.success("Logo uploaded");
     },
@@ -212,15 +215,7 @@ export default function ClientsManager({ pin }: { pin: string }) {
               {rows.map((c) => (
                 <TableRow key={c.id} data-testid={`client-row-${c.id}`}>
                   <TableCell>
-                    {c.logo_filename ? (
-                      <img
-                        src={`/api/clients/${c.id}/logo`}
-                        alt={c.name}
-                        className="h-9 w-9 rounded object-contain"
-                      />
-                    ) : (
-                      <Building2 className="h-6 w-6 text-slate-300" />
-                    )}
+                    <ClientLogo client={c} admin revision={logoVersions[c.id]} />
                   </TableCell>
                   <TableCell className="font-medium text-[#0F2444]">{c.name}</TableCell>
                   <TableCell>{c.industry || "—"}</TableCell>

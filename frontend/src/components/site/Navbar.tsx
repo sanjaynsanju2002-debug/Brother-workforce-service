@@ -38,6 +38,8 @@ export default function Navbar({ language }: { language: CandidateLanguage }) {
   const go = (href: string) => {
     setOpen(false);
     const el = document.querySelector(href);
+    const panel = el?.closest("details");
+    if (panel) panel.open = true;
     if (el) el.scrollIntoView({ behavior: "smooth" });
   };
 
@@ -79,7 +81,7 @@ export default function Navbar({ language }: { language: CandidateLanguage }) {
         </Link>
 
         <nav className="ml-auto hidden flex-wrap items-center justify-end gap-1 xl:flex">
-          {LINKS.map((l) => (
+          {LINKS.filter(link => ["#home", "#about", "#contact"].includes(link.href)).map((l) => (
             <button
               key={l.href}
               onClick={() => go(l.href)}
@@ -92,7 +94,7 @@ export default function Navbar({ language }: { language: CandidateLanguage }) {
         </nav>
 
         <div className="ml-auto flex items-center gap-2 xl:ml-2">
-          {actions.map(({ label, href, testId }, index) => (
+          {actions.slice(0, 2).map(({ label, href, testId }, index) => (
             <Button key={href} variant={index === 0 ? "default" : "outline"}
               className={cn(
                 "hidden transition-transform duration-150 active:scale-98",

@@ -108,7 +108,6 @@ export default function CompanyForm({ internal = false, onSaved }: { internal?: 
           "job_role",
           "worker_count",
         ];
-        if (!internal) required.push("email");
         if (required.some((k) => !form[k]?.trim())) {
           toast.error("Please fill all required fields");
           return;
@@ -141,11 +140,11 @@ export default function CompanyForm({ internal = false, onSaved }: { internal?: 
           data-testid="company-input-mobile"
         />
       </Field>
-      <Field label={internal ? "Email Address (optional)" : "Email Address *"}>
+      <Field label="Email Address (optional)">
         <Input
           type="email"
           autoComplete="email"
-          required={!internal}
+
           value={form.email}
           onChange={(e) => set("email", e.target.value)}
           data-testid="company-input-email"

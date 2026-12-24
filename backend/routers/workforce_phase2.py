@@ -123,8 +123,10 @@ async def save_weekly_plan(payload: PlanInput):
 
 async def client_companies_for(cid):
     # Only active, explicitly assigned client verifier accounts trigger required sign-off.
-    users=await ea.db.admin_users.find({"role":"client","disabled":False},{"_id":0,"company_ids":1}).to_list(201)
-    return any(cid in u.get("company_ids",[]) for u in users)
+    verifier = await ea.db.admin_users.find_one(
+        {"role": "client", "disabled": False, "company_ids": cid}, {"_id": 1}
+    )
+    return verifier is not None
 
 async def monthly_snapshot(cid,month):
     days=ea._month_days(month)

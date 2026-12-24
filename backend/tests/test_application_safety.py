@@ -66,7 +66,7 @@ async def test_public_fields_validate_without_writing_bad_records(monkeypatch):
             assert (await client.post("/api/workers", json={**data, **change})).status_code == 422
         assert not fake.workers.records
         original_enquiries = len(fake.company_requests.records)
-        for field in ("mobile", "email"):
+        for field in ("mobile", "company_name", "contact_person", "job_role", "worker_count"):
             incomplete = {key: value for key, value in company.items() if key != field}
             assert (await client.post("/api/company-requests", json=incomplete)).status_code == 422
         for change in ({"mobile": "123"}, {"mobile": ""}, {"email": ""}, {"email": "invalid"},
@@ -76,3 +76,23 @@ async def test_public_fields_validate_without_writing_bad_records(monkeypatch):
         created = await client.post("/api/company-requests", json=company)
         assert created.status_code == 200 and created.json()["mobile"] == "9606333542"
         assert created.json()["email"] == "manager@example.com"
+
+
+@pytest.mark.asyncio
+async def test_application_lookup_only_returns_public_status(monkeypatch):
+    import re
+    fake = FakeDB()
+    monkeypatch.setattr(public, "db", fake)
+
+    async def lookup(query, projection):
+        assert projection == {"_id": 0, "status": 1}
+        if query["mobile"] == "9876543210" and re.match(query["id"]["$regex"], "12345678-abcd-4000-8000-111111111111"):
+            return {"status": "Contacted", "notes": "private"}
+    monkeypatch.setattr(fake.workers, "find_one", lookup)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://brothersworkforcesolutions.in") as client:
+        path = "/api/application-status"
+        data = {"reference": "BWS-12345678ABCD", "mobile": "9876543210"}
+        assert (await client.post(path, json=data)).json() == {"status": "Contacted"}
+        assert (await client.post(path, json={**data, "mobile": "9876543211"})).status_code == 404
+        assert (await client.post(path, json={**data, "reference": "BWS-12345678ABCE"})).status_code == 404
+        assert (await client.post(path, json={**data, "reference": "bad"})).status_code == 422

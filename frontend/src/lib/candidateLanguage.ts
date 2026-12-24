@@ -4,6 +4,11 @@ export type CandidateLanguage = "en" | "kn";
 
 export const candidateCopy = {
   en: {
+    closedTitle: "This opening is no longer available",
+    closedHelp: "Browse current openings or register your profile for future jobs.",
+    jobError: "Could not load this opening",
+    jobHelp: "Try again or contact our recruitment team by phone or WhatsApp.",
+    otherJobs: "Other openings",
     applyJob: "Apply for job", hireWorkers: "Hire workers", registerJob: "Register for job",
     jobs: "Current Job Openings", recruitment: "Recruitment", jobsIntro: "All openings are in Mysore, Karnataka.",
     activeOpenings: "active openings", registerFuture: "Register for future jobs", quickApply: "Quick Apply",
@@ -24,6 +29,11 @@ export const candidateCopy = {
     removalBefore: "For questions about your details or to request their removal, email ",
   },
   kn: {
+    closedTitle: "ಈ ಉದ್ಯೋಗಾವಕಾಶ ಈಗ ಲಭ್ಯವಿಲ್ಲ",
+    closedHelp: "ಪ್ರಸ್ತುತ ಉದ್ಯೋಗಾವಕಾಶಗಳನ್ನು ನೋಡಿ ಅಥವಾ ಮುಂದಿನ ಅವಕಾಶಗಳಿಗಾಗಿ ನೋಂದಾಯಿಸಿ.",
+    jobError: "ಈ ಉದ್ಯೋಗದ ವಿವರಗಳನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
+    jobHelp: "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಫೋನ್ ಅಥವಾ ವಾಟ್ಸಾಪ್ ಮೂಲಕ ನಮ್ಮ ನೇಮಕಾತಿ ತಂಡವನ್ನು ಸಂಪರ್ಕಿಸಿ.",
+    otherJobs: "ಇತರ ಉದ್ಯೋಗಾವಕಾಶಗಳು",
     applyJob: "ಉದ್ಯೋಗಕ್ಕೆ ಅರ್ಜಿ ಸಲ್ಲಿಸಿ", hireWorkers: "ಕೆಲಸಗಾರರನ್ನು ನೇಮಿಸಿಕೊಳ್ಳಿ", registerJob: "ಉದ್ಯೋಗಕ್ಕಾಗಿ ನೋಂದಾಯಿಸಿ",
     jobs: "ಪ್ರಸ್ತುತ ಉದ್ಯೋಗಾವಕಾಶಗಳು", recruitment: "ನೇಮಕಾತಿ", jobsIntro: "ಎಲ್ಲಾ ಹುದ್ದೆಗಳ ಕೆಲಸದ ಸ್ಥಳ ಮೈಸೂರು, ಕರ್ನಾಟಕ.",
     activeOpenings: "ಸಕ್ರಿಯ ಉದ್ಯೋಗಾವಕಾಶಗಳು", registerFuture: "ಮುಂದಿನ ಉದ್ಯೋಗಗಳಿಗಾಗಿ ನೋಂದಾಯಿಸಿ", quickApply: "ತ್ವರಿತ ನೋಂದಣಿ",
@@ -46,12 +56,20 @@ export const candidateCopy = {
 } as const;
 
 export function useCandidateLanguage(): [CandidateLanguage, (language: CandidateLanguage) => void] {
-  const [language, setLanguage] = useState<CandidateLanguage>(() =>
-    typeof window !== "undefined" && window.localStorage.getItem("bws-candidate-language") === "kn" ? "kn" : "en",
-  );
+  const [language, setLanguage] = useState<CandidateLanguage>(() => {
+    try {
+      return window.localStorage.getItem("bws-candidate-language") === "kn" ? "kn" : "en";
+    } catch {
+      return "en";
+    }
+  });
   const change = (next: CandidateLanguage) => {
     setLanguage(next);
-    window.localStorage.setItem("bws-candidate-language", next);
+    try {
+      window.localStorage.setItem("bws-candidate-language", next);
+    } catch {
+      // Private browsing can disable storage. Keep the choice for this page.
+    }
   };
   return [language, change];
 }

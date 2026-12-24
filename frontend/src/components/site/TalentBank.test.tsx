@@ -32,12 +32,14 @@ describe("qualification controls", () => {
     expect(html).not.toContain("Candidate number 7");
     expect(html).toContain("Page 1 of 2");
   });
-  it("asks new applicants for qualification before the optional-details panel", () => {
+  it("keeps qualification available inside optional details", () => {
     const queryClient = new QueryClient();
     const html = renderToStaticMarkup(<QueryClientProvider client={queryClient}><MemoryRouter><WorkerForm /></MemoryRouter></QueryClientProvider>);
     const qualification = html.indexOf('id="worker-education"');
     expect(qualification).toBeGreaterThan(0);
-    expect(qualification).toBeLessThan(html.indexOf("<details"));
+    expect(html).toContain("worker-optional-details");
+    expect(qualification).toBeGreaterThan(html.indexOf("worker-optional-details"));
+    expect(qualification).toBeLessThan(html.indexOf("</details>"));
     expect(html).toContain('for="worker-education"');
   });
 });

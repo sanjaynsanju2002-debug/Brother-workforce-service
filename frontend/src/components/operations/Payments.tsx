@@ -1,3 +1,4 @@
+import type { Cycle } from "@/components/dashboard/MonthSummary";
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -38,15 +39,17 @@ export function InvoicePayments<T extends InvoicePaymentRecord>({ invoice, onUpd
 }
 
 type SalaryRow = { payroll_id: string; revision: number; company_id: string; company_name: string; assignment_id: string; full_name: string; employee_id: string | null; month: string; payable: string; paid: string; balance: string; advances: string; cost_responsibility: string; payments: PaymentEntry[] };
-export default function SalaryPayments() {
-  const [month, setMonth] = useState(indiaToday().slice(0, 7)); const [company, setCompany] = useState(""); const [search, setSearch] = useState("");
+export default function SalaryPayments({ initial }: { initial?: Cycle }) {
+  const [month, setMonth] = useState(initial?.month ?? indiaToday().slice(0, 7)); const [company, setCompany] = useState(initial?.company ?? ""); const [search, setSearch] = useState("");
   const companies = useQuery({ queryKey: ["ops", "companies"], queryFn: getCompanies });
   const query = useQuery({ queryKey: ["ops", "salary", month, company], queryFn: () => apiGet<{ items: SalaryRow[] }>(`${OPS}/salary-register?month=${month}${company ? `&company_id=${company}` : ""}`) });
-  const items = (query.data?.items ?? []).filter((r) => `${r.full_name} ${r.company_name} ${r.employee_id || ""}`.toLowerCase().includes(search.toLowerCase()));
+  const [dueOnly, setDueOnly] = useState(false);
+  const items = (query.data?.items ?? []).filter(r => !dueOnly || Number(r.balance) > 0).filter((r) => `${r.full_name} ${r.company_name} ${r.employee_id || ""}`.toLowerCase().includes(search.toLowerCase()));
   return <section className="space-y-5" data-testid="salary-payments-panel"><Heading title="Salary Payments" text="Record salary and advance payments against saved payroll. Advances reduce the remaining net salary balance. Download a private payslip for each employee."><Field label="Payroll month"><DateInput aria-label="Salary register month" type="month" required value={month} onValueChange={(v) => v ? setMonth(v) : false} /></Field></Heading>
     <div className="grid gap-3 sm:grid-cols-2"><select aria-label="Salary register company" className={selectClass} value={company} onChange={(e) => setCompany(e.target.value)}><option value="">All companies</option>{companies.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select><Input aria-label="Search salary register" placeholder="Search employee, ID or company" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
     <QueryStatus pending={query.isPending || companies.isPending} error={query.error || companies.error} retry={() => { void query.refetch(); void companies.refetch(); }} />
-    {query.isSuccess && !items.length && <p className={`${box} text-sm text-slate-500`}>No matching saved payroll for {monthLabel(month)}. Save the company's payroll first, then record payments here.</p>}
+    <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={dueOnly} onChange={e => setDueOnly(e.target.checked)} />Show outstanding salaries only</label>
+    {query.isSuccess && !items.length && <p className={`${box} text-sm text-slate-500`}>No matching salary records for {monthLabel(month)}. Check your filters or saved payroll.</p>}
     {items.map((r) => <SalaryCard key={`${r.payroll_id}:${r.assignment_id}:${r.revision}`} row={r} />)}
   </section>;
 }

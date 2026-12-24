@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from lib.auth import require_owner
 from lib.db import db
-from lib.ledger import amount, money, received, salary_paid, today
+from lib.ledger import amount, money, received, salary_position, today
 from models.cash_planning import CashScenarioInput, CashScenario, CashEventInput, CashEvent
 from routers import operations
 
@@ -20,9 +20,11 @@ async def sources():
         if balance:
             items.append({"source": "Invoice", "id": inv["id"], "label": f'{inv["client_name"]} · {inv["invoice_number"]}', "direction": "In", "amount": money(balance), "due_date": inv.get("due_date")})
     for pay in await db.payroll.find({"cost_responsibility": {"$ne": "Client"}}, {"_id": 0}).to_list(None):
-        balance = max(Decimal("0"), amount(pay["totals"]["payable"]) - salary_paid(pay))
+        wages = salary_position([pay])
+        balance = amount(wages["salary_due"])
+        flag = " (review payment differences)" if amount(wages["salary_unallocated"]) or amount(wages["salary_excess"]) else ""
         if balance:
-            items.append({"source": "Payroll", "id": pay["id"], "label": f'{pay["company_name"]} · {pay["month"]} salaries', "direction": "Out", "amount": money(balance), "due_date": None})
+            items.append({"source": "Payroll", "id": pay["id"], "label": f'{pay["company_name"]} · {pay["month"]} salaries{flag}', "direction": "Out", "amount": money(balance), "due_date": None})
     expenses = await db.expenses.find({"payments_tracked": True}, {"_id": 0, "bill_data": 0}).to_list(None)
     for expense in expenses:
         if expense.get("source") in {"Payroll", "Bank"} or expense.get("cost_type") == "Payroll":

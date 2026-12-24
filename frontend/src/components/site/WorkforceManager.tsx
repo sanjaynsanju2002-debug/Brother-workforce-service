@@ -123,7 +123,9 @@ export default function WorkforceManager({ pin, draft, onOpenAttendanceAccess }:
   });
 
   const all = assignments.data ?? [];
-  const shown = companyFilter ? all.filter((a) => a.client_id === companyFilter) : all;
+  const [lookup, setLookup] = useState("");
+  const shown = all.filter(a => (!companyFilter || a.client_id === companyFilter) &&
+    [a.full_name, a.company_name, a.employee_id].some(value => value?.toLowerCase().includes(lookup.trim().toLowerCase())));
   const active = all.filter((a) => a.status === "Active").length;
   const companyCount = new Set(all.filter((a) => a.status === "Active").map((a) => a.client_id)).size;
   const day = indiaToday();
@@ -207,6 +209,7 @@ export default function WorkforceManager({ pin, draft, onOpenAttendanceAccess }:
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-semibold text-[#0F2444]">Company workforce</h3>
           <div className="flex flex-wrap items-center gap-2">
+            <Input type="search" aria-label="Find employee or company" placeholder="Name, employee ID or company" value={lookup} onChange={event => setLookup(event.target.value)} />
             <select className="h-10 rounded-md border border-slate-300 bg-white px-3 text-sm" value={companyFilter} onChange={(e) => setCompanyFilter(e.target.value)} aria-label="Filter by company">
               <option value="">All companies</option>{(clients.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
@@ -217,7 +220,7 @@ export default function WorkforceManager({ pin, draft, onOpenAttendanceAccess }:
         </div>
         {assignments.isLoading && <p className="mt-5 text-sm text-slate-500">Loading workforce…</p>}
         {assignments.isError && <p className="mt-5 text-sm text-red-700">Could not load workforce. Please refresh the page.</p>}
-        {!assignments.isLoading && !assignments.isError && shown.length === 0 && <p className="mt-5 text-sm text-slate-500">No assignments recorded yet.</p>}
+        {!assignments.isLoading && !assignments.isError && shown.length === 0 && <p className="mt-5 text-sm text-slate-500">{lookup || companyFilter ? "No matching assignments." : "No assignments recorded yet."}</p>}
         <div className="mt-4 space-y-3">
           {shown.map((a) => <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-4" data-testid={`assignment-${a.id}`}>
             <div className="min-w-[200px] flex-1">

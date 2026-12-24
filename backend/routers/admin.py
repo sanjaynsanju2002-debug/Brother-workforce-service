@@ -19,6 +19,7 @@ from fastapi.responses import StreamingResponse
 
 from lib.auth import require_owner, set_pin, uses_setup_pin, require_admin
 from lib.db import db
+from lib.r2_endpoint import normalize_endpoint
 from lib.enquiries import due_enquiries, save_enquiry, shorten_enquiry_reference
 from lib.ledger import today
 from lib.notify import email_configured
@@ -46,7 +47,7 @@ from models.visits import TrafficStats
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
 
 R2_BUCKET = os.getenv("R2_BUCKET", "")
-R2_ENDPOINT = os.getenv("R2_ENDPOINT", "")
+R2_ENDPOINT = normalize_endpoint(os.getenv("R2_ENDPOINT", ""))
 
 
 def _r2_client():

@@ -36,3 +36,13 @@ Security → Operations & recovery shows sanitized database mapping, release ide
 - Approve a documented retention schedule and actual provider details. The review counter is a prompt, not an automatic deletion policy or legal retention determination.
 - Browser verification on narrow mobile screens, real-device attendance and authenticated production smoke checks remain release gates. Automated unit/integration tests are not a substitute for these checks.
 - Before/after history covers selected status, financial and access fields on existing records. It is not a full immutable record archive.
+
+### Read-only recovery checks for PR #104
+
+Use a private runner with temporary credentials supplied through its secret manager. Keep production secrets, archives and record contents out of GitHub and test logs.
+
+1. Match the active Render service to the intended Atlas project, cluster and database independently. Resolve the historical count discrepancy. Use a read-only MongoDB account scoped to the BWS database and allow network access only from the runner.
+2. Obtain the snapshot timestamp, backup status and retention. Restore a full snapshot to a new isolated cluster with outbound mail, scheduled jobs and notifications disabled. Compare all collections, indexes, settings, access records and attachment bytes with the same point in time. Keep recovery writes restricted to the disposable destination.
+3. Separately restore the encrypted business archive into an empty test database using the existing BWS restore workflow. Supply read-only R2 object access for the dated backup and referenced resumes, the matching backup key, and read-only access to legacy upload and logo directories if used. Do not overwrite production files.
+4. From backend run `python -m scripts.verify_recovery YYYY-MM-DD` with the India backup date. Set MONGO_URL and DB_NAME for the source, BWS_EXPECTED_HOST and BWS_EXPECTED_DATABASE from the independent mapping, and BWS_RECOVERY_URL and BWS_RECOVERY_DB for the business restore. Use read-only accounts for both comparisons. Configure R2_ENDPOINT, R2_BUCKET, scoped AWS SDK credentials and BWS_BACKUP_KEY privately.
+5. Resolve any missing files or differences, including legitimate changes after the snapshot. A successful business comparison alone cannot verify excluded data or prove that an independent full snapshot can be restored. Reconcile payroll, billing and financial reports for a closed month before release.

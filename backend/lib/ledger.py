@@ -88,3 +88,32 @@ def payment_state(total, paid):
 def payment_record(payload, actor):
     return {"id": payload.request_id, **payload.model_dump(mode="json", exclude={"request_id", "revision"}),
             "by": actor, "created_at": datetime.now(timezone.utc).isoformat()}
+
+
+def salary_position(registers):
+    """Separate unpaid wages, overpayments and amounts without an employee link."""
+    due = excess = unallocated = Decimal(0)
+    for register in registers:
+        lines = register.get("lines") or []
+        if not lines or any(not line.get("assignment_id") for line in lines):
+            # Older registers may contain only a total.
+            balance = amount(register["totals"]["payable"]) - salary_paid(register)
+            due += max(balance, 0)
+            excess += max(-balance, 0)
+            continue
+        balances = {}
+        for line in lines:
+            key = line["assignment_id"]
+            balances[key] = balances.get(key, Decimal(0)) + amount(line["payable"])
+        for payment in register.get("salary_payments", []):
+            if payment.get("voided_at"):
+                continue
+            key = payment.get("assignment_id")
+            if key in balances:
+                balances[key] -= amount(payment["amount"])
+            else:
+                unallocated += amount(payment["amount"])
+        for balance in balances.values():
+            due += max(balance, 0)
+            excess += max(-balance, 0)
+    return {"salary_due": money(due), "salary_excess": money(excess), "salary_unallocated": money(unallocated)}

@@ -998,3 +998,15 @@
   button:not([role="checkbox"]), select, [data-slot="select-trigger"], summary { min-height: 44px; }
   input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea { font-size: 16px; }
 }
+
+/* Keep form controls stationary while the pointer enters a panel. */
+#worker-registration .bws-panel-3d,
+#manpower-request .bws-panel-3d {
+  transform: none;
+}
+#worker-registration summary,
+#manpower-request summary,
+#apply summary {
+  min-height: 44px;
+  padding-block: 10px;
+}

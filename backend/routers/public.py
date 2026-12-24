@@ -17,11 +17,12 @@ from fastapi import APIRouter, Depends, BackgroundTasks, File, HTTPException, Up
 from uuid import UUID
 from pymongo.errors import DuplicateKeyError
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import EmailStr
 
 from lib.auth import require_admin
-from lib.applications import worker_input
+from pydantic import BaseModel, Field
+from lib.applications import indian_mobile, worker_input
 from lib.db import db
+from lib.r2_endpoint import normalize_endpoint
 from lib.enquiries import save_enquiry
 from lib.submission_limits import limit_submission
 from lib.jobs import open_jobs_query
@@ -44,7 +45,7 @@ UPLOAD_DIR.mkdir(exist_ok=True)
 ALLOWED_EXT = {".pdf", ".doc", ".docx", ".png", ".jpg", ".jpeg"}
 MAX_RESUME_SIZE = 2 * 1024 * 1024  # 2 MB
 R2_BUCKET = os.getenv("R2_BUCKET", "")
-R2_ENDPOINT = os.getenv("R2_ENDPOINT", "")
+R2_ENDPOINT = normalize_endpoint(os.getenv("R2_ENDPOINT", ""))
 logger = logging.getLogger(__name__)
 
 
@@ -66,6 +67,30 @@ class WorkerReceipt(Worker):
 def receipt(doc: dict, token: str) -> WorkerReceipt:
     return WorkerReceipt(**Worker(**doc).model_dump(), upload_token=token,
                          application_reference='BWS-' + doc['id'].replace('-', '')[:12].upper())
+
+
+class ApplicationLookup(BaseModel):
+    reference: str = Field(max_length=24)
+    mobile: str = Field(max_length=24)
+
+
+@router.post("/application-status")
+async def application_status(payload: ApplicationLookup, request: Request):
+    await limit_submission(db, request, "application-status", limit=10)
+    reference = payload.reference.strip().upper()
+    if not re.fullmatch(r"BWS-[A-F0-9]{12}", reference):
+        raise HTTPException(422, "Invalid application reference")
+    # Receipt identifiers contain the first twelve hex digits of the UUID.
+    prefix = reference[4:].lower()
+    record = await db.workers.find_one({
+        "mobile": indian_mobile(payload.mobile),
+        "id": {"$regex": "^" + prefix[:8] + "-" + prefix[8:] + "-"},
+        "source": {"$ne": "Talent Bank"},
+    }, {"_id": 0, "status": 1})
+    if not record:
+        raise HTTPException(404, "No matching application")
+    status = record.get("status")
+    return {"status": status if status in ("New", "Contacted", "Deployed", "Archived") else "Received"}
 
 
 @router.post("/workers", response_model=WorkerReceipt)
@@ -266,10 +291,6 @@ async def download_resume(worker_id: str):
     return FileResponse(stored, filename=doc["resume_filename"])
 
 
-class CompanySubmission(CompanyEnquirySubmission):
-    email: EmailStr
-
-
 async def record_company_acknowledgement(req_id: str, recipient: str, contact_name: str, reference: str) -> None:
     status = await send_company_acknowledgement(recipient, contact_name, reference)
     try:
@@ -280,10 +301,10 @@ async def record_company_acknowledgement(req_id: str, recipient: str, contact_na
 
 @router.post("/company-requests", response_model=CompanyRequest)
 async def create_company_request(
-    payload: CompanySubmission, background: BackgroundTasks, request: Request
+    payload: CompanyEnquirySubmission, background: BackgroundTasks, request: Request
 ) -> CompanyRequest:
     await limit_submission(db, request, "company")
-    record, created = await save_enquiry(db, payload, "queued")
+    record, created = await save_enquiry(db, payload, "queued" if payload.email else "skipped")
     req = CompanyRequest(**record)
     if not created:
         return req
@@ -310,7 +331,8 @@ async def create_company_request(
             ],
         ),
     )
-    background.add_task(record_company_acknowledgement, req.id, payload.email, req.contact_person, req.reference)
+    if payload.email:
+        background.add_task(record_company_acknowledgement, req.id, payload.email, req.contact_person, req.reference)
     return req
 
 

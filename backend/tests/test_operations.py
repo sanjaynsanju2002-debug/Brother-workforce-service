@@ -56,6 +56,9 @@ class Collection(BusinessCollection):
                 continue
             v = row.get(field)
             if not isinstance(expected, dict):
+                # MongoDB scalar equality also matches a member of an array.
+                if isinstance(v, list) and not isinstance(expected, list) and expected in v:
+                    continue
                 if v != expected: return False
                 continue
             for op, target in expected.items():
@@ -1100,6 +1103,13 @@ async def test_phase2_backup_export_recovery_round_trip(store,monkeypatch):
         assert (await auto.run_backup())["already_exists"]
         raw=auto.recover_backup(today())
         _,data=backups.read_archive(raw)
+        from scripts.verify_recovery import compare_live
+        assert await compare_live(data) == []
+        # Equal counts must not hide a changed field.
+        original = data["invoice_companies"][0]["name"]
+        data["invoice_companies"][0]["name"] = "Older invoice company"
+        assert await compare_live(data) == ["invoice_companies"]
+        data["invoice_companies"][0]["name"] = original
         assert any(r["id"]==co["id"] and r["staffing_target"]==7 for r in data["attendance_shift_configs"])
         assert any(r["id"] == "archived-billing-qa" and r["archived"] for r in data["invoice_companies"])
         downloaded=await c.get("/api/admin/backups/automatic/"+today()+"/download")
@@ -1134,3 +1144,65 @@ async def test_phase2_absence_streak_excludes_planned_days_off(store):
         response=await c.get(access+"/phase2/alerts",params={"company_id":cid,"report_date":last.isoformat()})
         assert response.status_code==200,response.text
         assert response.json()["absence_alerts"][0]["dates"]==[last.isoformat(),first.isoformat()]
+
+
+@pytest.mark.asyncio
+async def test_all_month_open_invoices_reconcile_to_overview(store):
+    store.invoices.records = [
+        {"id": "i1", "invoice_number": "FIRST", "client_name": "Factory", "service_month": "2023-01",
+         "totals": {"total": "125.80"}, "opening_paid_amount": "25.30", "due_date": "2023-02-01"},
+        {"id": "i2", "invoice_number": "SECOND", "client_name": "Factory", "totals": {"total": "20"},
+         "payments": [{"amount": "5", "payment_date": today()}, {"amount": "15", "voided_at": today()}]},
+        {"id": "i3", "invoice_number": "PAID", "client_name": "Factory", "totals": {"total": "90"},
+         "payment_status": "Paid"},
+    ]
+    async with session() as c:
+        await login(c)
+        data = (await c.get("/api/admin/operations/overview")).json()
+        assert [row["number"] for row in data["open_invoices"]] == ["FIRST", "SECOND"]
+        assert sum(Decimal(row["balance"]) for row in data["open_invoices"]) == Decimal(data["outstanding"]) == Decimal("115.50")
+        assert data["overdue"] == "100.50"
+
+
+@pytest.mark.asyncio
+async def test_isolated_archive_recovery_with_financial_records_and_attachments(store, monkeypatch):
+    """Restore a synthetic business into an independent empty store, then retry."""
+    from scripts.verify_recovery import check_manifest, compare
+    async with session() as c:
+        await login(c)
+        co = await company(c)
+        worker = await person(c, co["id"])
+        await payrun(c, co["id"], [worker])
+        invoice = await bill(c, co["id"])
+        receipt = await c.post(f"/api/admin/operations/invoices/{invoice['id']}/payments", json=payment(1, "15.50"))
+        assert receipt.status_code == 200
+        path = f"/api/admin/operations/documents/{uuid4()}"
+        doc = await c.put(path, json={"worker_id": worker["worker_id"], "title": "Test certificate"})
+        assert doc.status_code == 200
+        certificate = b"%PDF-1.4\nSynthetic document"
+        upload = await c.post(path + "/file?revision=1", files={"file": ("certificate.pdf", certificate, "application/pdf")})
+        assert upload.status_code == 200
+        await store.workers.update_one({"id": worker["worker_id"]}, {"$set": {"resume_filename": "test.pdf"}})
+        await store.resume_files.insert_one({"worker_id": worker["worker_id"], "filename": "test.pdf",
+                                             "content_type": "application/pdf", "data": b"%PDF-1.4\nSynthetic resume"})
+        archive = await c.get("/api/admin/backups/download")
+        assert archive.status_code == 200
+        manifest, data = backups.read_archive(archive.content)
+        check_manifest(manifest, data)
+        source = {name: copy.deepcopy(store[name].records) for name in backups.COLLECTIONS}
+        recovery = BaseDatabase()
+        for name in backups.COLLECTIONS:
+            setattr(recovery, name, Collection())
+        monkeypatch.setattr(backups, "db", recovery)
+        files = {"file": ("recovery.zip", archive.content, "application/zip")}
+        preview = await c.post("/api/admin/backups/inspect", files=files)
+        assert preview.status_code == 200 and preview.json()["missing_resumes"] == 0
+        for attempt in range(2):
+            result = await c.post("/api/admin/backups/restore", files=files, data={"sha256": preview.json()["sha256"]})
+            assert result.status_code == 200
+            if attempt:
+                assert result.json()["added"] == 0
+            assert await compare(recovery, data) == []
+        assert recovery.documents.records[0]["file_data"] == certificate
+        assert recovery.resume_files.records[0]["data"] == b"%PDF-1.4\nSynthetic resume"
+        assert all(store[name].records == source[name] for name in backups.COLLECTIONS if name != "audit_events")

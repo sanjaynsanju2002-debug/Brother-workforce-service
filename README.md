@@ -1,14 +1,18 @@
-# farm-ts
+# Brothers Workforce Solutions
 
-Minimal split backend/frontend starter: **FastAPI + MongoDB** behind a
-**Vite + React 19 + TypeScript** frontend, joined by a small typed fetch layer
-over `/api`. This is a bare skeleton — no app features are implemented. Build on
-top of it.
+The public site serves applicants and employers in Mysuru. The staff dashboard at `/admin` covers recruitment, staffing, attendance, payroll, invoicing and reporting. The employee attendance site has its own build and deployment.
+
+- [Simplification changes and release checks](docs/SIMPLIFICATION.md)
+- [Business workflows](docs/BUSINESS_WORKFLOWS.md)
+- [Assistant behaviour](docs/ADMIN_ASSISTANTS.md)
+- [Production safeguards](docs/WEBSITE_RELEASE.md)
+
+For a local check, use an isolated MongoDB database and test credentials. Run `python -m pytest -q` from `backend`. From `frontend`, install locked packages with `npm ci`, then run `npm test -- --maxWorkers=1`, `npm run build` and `npm run build:attendance`. Serve the main site with its FastAPI backend so relative API requests resolve.
 
 ## Layout
 
 ```
-farm-ts/
+Brother-workforce-service/
   backend/   FastAPI + motor (async MongoDB) + Pydantic v2 — python, /root/.venv
   frontend/  Vite + React 19 + Tailwind v4 + shadcn/ui (TypeScript strict)
   tests/     Playwright e2e workspace (pre-scaffolded)

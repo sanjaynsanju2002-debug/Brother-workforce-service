@@ -126,7 +126,7 @@ async def test_owner_can_record_a_company_enquiry_without_email(business):
     admin_path = "/api/admin/company-requests"
     async with session() as client:
         assert (await client.post(admin_path, json=data)).status_code == 401
-        assert (await client.post("/api/company-requests", json=data)).status_code == 422
+        assert (await client.post("/api/company-requests", json={**data, "email": "invalid"})).status_code == 422
         await client.post("/api/admin/login", json={"pin": "123456"})
         saved = await client.post(admin_path, json=data)
         assert saved.status_code == 200, saved.text
@@ -373,3 +373,196 @@ async def test_response_target_requires_owner_and_is_public_only_after_setting(b
         response = await client.put("/api/admin/service-info", json={"enquiry_response_target": "Example agreed timeframe"})
         assert response.status_code == 200, response.text
         assert (await client.get("/api/service-info")).json()["enquiry_response_target"] == "Example agreed timeframe"
+
+
+@pytest.mark.asyncio
+async def test_public_phone_only_enquiry(business):
+    data = {"company_name": "Factory", "contact_person": "Manager", "mobile": "9876543210",
+            "company_location": "Mysore", "job_role": "Assembler", "worker_count": "5"}
+    async with session() as client:
+        assert (await client.post("/api/company-requests", json={**data, "email": "invalid"})).status_code == 422
+        response = await client.post("/api/company-requests", json=data)
+        assert response.status_code == 200
+        assert response.json()["reference"]
+        assert business.company_requests.records[0]["acknowledgement_status"] == "skipped"
+
+
+@pytest.mark.asyncio
+async def test_owner_directory_separates_same_name_workers(business):
+    business.workers.records = [{"id": w, "full_name": "Person", "mobile": "private"} for w in ("a", "b")]
+    business.assignments.records = [{"id": w, "worker_id": w, "client_id": "c", "company_name": "Factory",
+                                     "employee_id": "person-" + w} for w in ("a", "b")]
+    business.documents.records = [{"worker_id": "b", "title": "Confidential"}]
+    business.payroll.records = [{"company_id": "c", "month": "2026-11", "lines": [
+        {"assignment_id": "a", "payable": "500"}, {"assignment_id": "b", "payable": "12345"}],
+        "salary_payments": [{"assignment_id": "a", "amount": "25", "kind": "Advance"}]}]
+    business.attendance.records = [{"company_id": "c", "attendance_date": "2026-11-02", "status": "Approved",
+                                    "rows": [{"assignment_id": "a", "status": "Present"}, {"assignment_id": "b", "status": "Absent"}]}]
+    path = "/api/admin/operations/directory/"
+    async with session() as client:
+        url = path + "assignment/a?month=2026-11"
+        assert (await client.get(url)).status_code == 401
+        await client.post("/api/admin/login", json={"pin": "123456"})
+        result = await client.get(url)
+        assert result.status_code == 200, result.text
+        assert "475.00" in result.text and "Present" in result.text
+        for hidden in ("private", "12345", "Confidential", "Absent", "person-b"):
+            assert hidden not in result.text
+        hits = await client.post(path + "search", json={"query": "Person"})
+        assert hits.status_code == 200 and len(hits.json()) >= 2 and "private" not in hits.text
+
+
+@pytest.mark.asyncio
+async def test_month_summary_preserves_opening_receipts_and_ignores_voids(business):
+    cycle = {"company_id": "acme", "month": "2026-11"}
+    business.clients.records = [{"id": "acme"}]
+    business.attendance.records = [{"id": "s", "company_id": "acme", "revision": 2,
+                                    "status": "Approved", "attendance_date": "2026-11-01"}]
+    business.payroll.records = [{**cycle, "totals": {"payable": "600"}, "attendance_refs": {"s": 1},
+                                 "salary_payments": [{"amount": "100"}, {"amount": "500", "voided_at": "yesterday"}]}]
+    business.invoices.records = [{"invoice_number": "X", "company_id": "acme", "service_month": "2026-11",
+                                  "totals": {"total": "800"}, "opening_paid_amount": "250",
+                                  "payments": [{"amount": "100"}, {"amount": "20", "voided_at": "yesterday"}]}]
+    async with session() as client:
+        await client.post("/api/admin/login", json={"pin": "123456"})
+        response = await client.get("/api/admin/operations/month-summary", params=cycle)
+        assert response.status_code == 200
+        result = response.json()
+        assert result["outstanding"] == "450.00" and result["salary_due"] == "500.00"
+        assert result["approved"] == 1 and "earlier attendance revision" in str(result["checks"])
+        assert business.attendance_periods.records == []
+
+
+@pytest.mark.asyncio
+async def test_recovery_verifier_detects_different_content_and_missing_files(business):
+    from scripts.verify_recovery import check_manifest, compare
+    data = {key: [] for key in backups.COLLECTIONS}
+    data["workers"] = [{"id": "a", "resume_filename": "a.pdf"}]
+    manifest = {"counts": {key: len(rows) for key, rows in data.items()}}
+    with pytest.raises(ValueError):
+        check_manifest(manifest, data)
+    data["resume_files"] = [{"worker_id": "a", "data": b"expected"}]
+    manifest["counts"]["resume_files"] = 1
+    check_manifest(manifest, data)
+    for key, rows in data.items():
+        business[key].records = copy.deepcopy(rows)
+    assert await compare(business, data) == []
+    business.resume_files.records[0]["data"] = b"different"
+    assert await compare(business, data) == ["resume_files"]
+
+
+@pytest.mark.asyncio
+async def test_staff_cannot_read_owner_directory_or_cycle(business):
+    async with session() as owner, session() as staff:
+        await owner.post("/api/admin/login", json={"pin": "123456"})
+        response = await owner.post("/api/admin/team", json={
+            "name": "Test Operator", "username": "test.operator", "pin": "12345678", "role": "operator"})
+        assert response.status_code == 200
+        assert (await staff.post("/api/admin/login", json={"username": "test.operator", "pin": "12345678"})).status_code == 200
+        prefix = "/api/admin/operations/"
+        assert (await staff.post(prefix + "directory/search", json={"query": "Factory"})).status_code == 403
+        assert (await staff.get(prefix + "directory/company/acme?month=2026-11")).status_code == 403
+        assert (await staff.get(prefix + "month-summary?company_id=acme&month=2026-11")).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_directory_paging_reaches_same_name_matches_without_repetition(business):
+    business.workers.records = [{"id": f"w{i:02}", "full_name": "Common Name"} for i in reversed(range(25))]
+    path = "/api/admin/operations/directory/search"
+    async with session() as client:
+        await client.post("/api/admin/login", json={"pin": "123456"})
+        query = {"query": "Common Name"}
+        legacy = (await client.post(path, json=query)).json()
+        assert len(legacy) == 12
+        ids = []
+        for page in (1, 2, 3):
+            data = (await client.post(path, params={"page": page}, json=query)).json()
+            assert data["more"] == (page < 3)
+            if page == 1:
+                assert data["items"] == legacy
+            ids.extend(row["id"] for row in data["items"])
+        assert ids == [f"w{i:02}" for i in range(25)]
+        assert (await client.post(path + "?page=0", json=query)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_month_does_not_offset_other_invoices_or_people(business):
+    from lib.directory import month_summary
+    from lib.ledger import salary_position
+    business.clients.records = [{"id": "c"}]
+    business.invoices.records = [
+        {"company_id": "c", "invoice_number": f"INV-{i}", "service_month": "2026-11",
+         "totals": {"total": "100.00"}, "opening_paid_amount": paid}
+        for i, paid in enumerate(["140.25", "25.00"])
+    ]
+    business.payroll.records = [{
+        "company_id": "c", "month": "2026-11", "totals": {"payable": "200"},
+        "lines": [{"assignment_id": key, "payable": "100"} for key in ("a", "b")],
+        "salary_payments": [{"assignment_id": "a", "amount": "125.55"},
+                            {"assignment_id": "b", "amount": "20", "kind": "Advance"},
+                            {"assignment_id": "b", "amount": "50", "voided_at": "yesterday"},
+                            {"assignment_id": "old", "amount": "12"}]}]
+    before = copy.deepcopy(business.payroll.records)
+    data = await month_summary(business, "c", "2026-11")
+    assert data["client_credit"] == "40.25" and data["outstanding"] == "75.00"
+    assert data["salary_due"] == "80.00" and data["salary_excess"] == "25.55"
+    assert data["salary_unallocated"] == "12.00"
+    assert business.payroll.records == before
+    assert salary_position([{"totals": {"payable": "90"}, "salary_payments": [{"amount": "15"}]}])["salary_due"] == "75.00"
+
+
+@pytest.mark.asyncio
+async def test_legacy_logo_backup_and_recovery_check(business, tmp_path, monkeypatch):
+    from scripts.verify_recovery import check_manifest
+
+    monkeypatch.setattr(clients, "LOGO_DIR", tmp_path)
+    business.clients.records = [{"id": "a", "name": "Example", "logo_filename": "logo.png"}]
+
+    async def archive():
+        output = io.BytesIO()
+        await backups.write_backup(output, validate=True)
+        return backups.read_archive(output.getvalue())
+
+    manifest, data = await archive()
+    assert manifest["missing_logo_count"] == 1
+    with pytest.raises(ValueError, match="Client logo missing"):
+        check_manifest(manifest, data)
+    path = tmp_path / "a__logo.png"
+    path.write_bytes(b"legacy")
+    manifest, data = await archive()
+    check_manifest(manifest, data)
+    assert data["client_logos"] == [{"client_id": "a", "content_type": "image/png", "data": b"legacy"}]
+    business.client_logos.records = [{"client_id": "a", "content_type": "image/png", "data": b"current"}]
+    assert (await archive())[1]["client_logos"] == business.client_logos.records
+    link = tmp_path / "a__link.png"
+    link.symlink_to(path)
+    assert backups.legacy_logo({"id": "a", "logo_filename": "link.png"}) is None
+
+
+@pytest.mark.asyncio
+async def test_partial_backup_warnings_survive_incomplete_manifest(business, monkeypatch, tmp_path, caplog):
+    from lib import automatic_backups as auto
+    from fastapi import UploadFile
+
+    monkeypatch.setattr(clients, "LOGO_DIR", tmp_path)
+    business.clients.records = [{"id": "a", "name": "Example", "logo_filename": "absent.png"}]
+    response = await backups.download_backup()
+    assert response.headers["X-BWS-Missing-Logos"] == "1"
+    await response.background()
+    monkeypatch.setattr(auto, "configured", lambda: True)
+    monkeypatch.setattr(auto, "object_exists", lambda name: False)
+    monkeypatch.setattr(auto, "backup_key", lambda: None)
+    saved = []
+    monkeypatch.setattr(auto, "save_object", lambda name, source, key: saved.append(source.read()))
+    result = await auto.run_backup()
+    assert result["missing_logos"] == 1
+    assert "stored with missing attachments" in caplog.text
+    preview = await backups.inspect_backup(UploadFile(file=io.BytesIO(saved[0])))
+    assert preview["missing_logos"] == 1
+    _, data = backups.read_archive(saved[0])
+    data["workers"] = [{"id": "w", "resume_filename": "cv.pdf"}]
+    data["resume_files"] = [{"worker_id": "w", "data": b""}]
+    data["documents"] = [{"filename": "file.pdf"}, {"filename": "ok.pdf", "file_data": b"ok"}]
+    assert backups.attachment_gaps(data) == {
+        "missing_logos": 1, "missing_resumes": 1, "missing_documents": 1,
+    }

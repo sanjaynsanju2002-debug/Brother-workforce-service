@@ -161,10 +161,27 @@ def external_resume(worker):
     return {"worker_id": worker["id"], "filename": worker["resume_filename"], "content_type": content_type, "data": Binary(data)}
 
 
+def legacy_logo(client):
+    from routers.clients import LOGO_DIR, MAX_LOGO_BYTES, MEDIA_TYPES
+
+    filename = client["logo_filename"]
+    key = f"{client['id']}__{filename}"
+    path = LOGO_DIR / key
+    media = MEDIA_TYPES.get(Path(filename).suffix.lower())
+    if not media or path.name != key or path.is_symlink() or not path.is_file():
+        return None
+    with path.open("rb") as source:
+        data = source.read(MAX_LOGO_BYTES + 1)
+    if not data or len(data) > MAX_LOGO_BYTES:
+        return None
+    return {"client_id": client["id"], "content_type": media, "data": Binary(data)}
+
+
 async def backup_records(name, missing):
     query = {"id": {"$in": ["invoice_profile", "public_service_info"]}} if name == "settings" else {}
     use_mongo_id = name in {"attendance_shift_configs", "attendance_shift_overrides"}
     resumes = set()
+    logos = set()
     cursor = db[name].find(query, None if use_mongo_id else {"_id": 0}, batch_size=8)
     async for row in cursor:
         if use_mongo_id:
@@ -179,7 +196,20 @@ async def backup_records(name, missing):
                 row.pop(key, None)
         if name == "resume_files":
             resumes.add(row["worker_id"])
+        if name == "client_logos":
+            logos.add(row["client_id"])
         yield row
+    if name == "client_logos":
+        projection = {"_id": 0, "id": 1, "logo_filename": 1}
+        async for client in db.clients.find({"logo_filename": {"$exists": True}}, projection, batch_size=64):
+            if not client.get("logo_filename") or client["id"] in logos:
+                continue
+            try:
+                logo = await run_in_threadpool(legacy_logo, client)
+            except (OSError, ValueError):
+                continue
+            if logo:
+                yield logo
     if name == "resume_files":
         projection = {"_id": 0, "id": 1, "resume_filename": 1, "resume_object_key": 1}
         async for worker in db.workers.find({"resume_filename": {"$exists": True}}, projection, batch_size=64):
@@ -193,8 +223,22 @@ async def backup_records(name, missing):
                 yield resume
 
 
+def attachment_gaps(data):
+    """Recount from the records, including archives predating attachment warnings."""
+    logos = {r["client_id"] for r in data["client_logos"] if r.get("data") and r.get("content_type")}
+    resumes = {r["worker_id"] for r in data["resume_files"] if r.get("data")}
+    return {
+        "missing_logos": sum(1 for c in data["clients"] if c.get("logo_filename") and c["id"] not in logos),
+        "missing_resumes": sum(1 for w in data["workers"] if w.get("resume_filename") and w["id"] not in resumes),
+        "missing_documents": sum(1 for d in data["documents"] if d.get("filename") and not d.get("file_data")),
+    }
+
+
 async def write_backup(output, *, validate=False):
     counts = {}
+    missing_documents = 0
+    missing_resumes = set()
+    missing_logos = set()
     missing = []
     total_bytes = 0
     total_rows = 0
@@ -213,6 +257,16 @@ async def write_backup(output, *, validate=False):
             with archive.open(name + ".json", "w") as member:
                 write(member, b"[")
                 async for row in backup_records(name, missing):
+                    if name == "clients" and row.get("logo_filename"):
+                        missing_logos.add(row["id"])
+                    if name == "client_logos" and row.get("data") and row.get("content_type"):
+                        missing_logos.discard(row["client_id"])
+                    if name == "workers" and row.get("resume_filename"):
+                        missing_resumes.add(row["id"])
+                    if name == "resume_files" and row.get("data"):
+                        missing_resumes.discard(row["worker_id"])
+                    if name == "documents" and row.get("filename") and not row.get("file_data"):
+                        missing_documents += 1
                     total_rows += 1
                     if total_rows > MAX_ROWS:
                         raise HTTPException(413, "This backup has too many records. Ask your website maintainer for a database export.")
@@ -234,7 +288,8 @@ async def write_backup(output, *, validate=False):
                 write(member, b"]")
             counts[name] = count
         manifest = {"format": "bws-business-backup", "version": 2, "created_at": datetime.now(timezone.utc),
-                    "counts": counts, "missing_resume_ids": missing,
+                    "counts": counts, "missing_resume_ids": sorted(missing_resumes.union(missing)),
+                    "missing_document_count": missing_documents, "missing_logo_count": len(missing_logos),
                     "excludes": ["login credentials", "employee self-service access and payslip releases", "employee attendance PINs", "sessions", "email credentials", "analytics", "hosting configuration"],
                     "restore": "Adds missing records only; never replaces existing records. Keep a separate database backup for disaster recovery."}
         with archive.open("manifest.json", "w") as member:
@@ -260,7 +315,9 @@ async def download_backup():
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H%M")
     return StreamingResponse(file_chunks(output), media_type="application/zip", background=BackgroundTask(output.close), headers={
         "Content-Disposition": f'attachment; filename="BWS-business-backup-{date}.zip"', "Cache-Control": "no-store",
-        "Content-Length": str(size), "X-BWS-Missing-Resumes": str(len(manifest["missing_resume_ids"])),
+        "Content-Length": str(size), "X-BWS-Missing-Logos": str(manifest["missing_logo_count"]),
+        "X-BWS-Missing-Documents": str(manifest["missing_document_count"]),
+        "X-BWS-Missing-Resumes": str(len(manifest["missing_resume_ids"])),
     })
 
 
@@ -285,7 +342,7 @@ async def inspect_backup(file: UploadFile = File(...)):
         existing = sum([bool(await existing_record(name, row)) for row in rows])
         counts[name] = {"new": len(rows) - existing, "existing": existing}
     return {"sha256": hashlib.sha256(raw).hexdigest(), "created_at": manifest.get("created_at"),
-            "counts": counts, "missing_resumes": len(manifest.get("missing_resume_ids", []))}
+            "counts": counts, **attachment_gaps(data)}
 
 
 @router.post("/restore")
@@ -357,3 +414,42 @@ async def download_automatic_backup(day: str):
     except Exception as e:
         raise HTTPException(503,"Backup could not be decrypted and verified") from e
     return Response(raw,media_type="application/zip",headers={"Content-Disposition":f'attachment; filename="BWS-business-backup-{day}.zip"',"Cache-Control":"private, no-store"})
+
+
+def latest_coverage():
+    """Authenticate the latest stored archive without exposing its contents."""
+    from lib.automatic_backups import IST, list_backups, recover_backup
+
+    listing = list_backups()
+    if not listing["configured"]:
+        raise HTTPException(409, "Automatic backup storage is not configured.")
+    if not listing["backups"]:
+        raise HTTPException(404, "No automatic backups found.")
+    day = listing["backups"][0]["date"]
+    manifest, data = read_archive(recover_backup(day))
+    created = manifest["created_at"]
+    if not created.tzinfo:
+        created = created.replace(tzinfo=timezone.utc)
+    if created.astimezone(IST).date().isoformat() != day:
+        raise ValueError("Backup date mismatch")
+    if manifest["counts"] != {name: len(rows) for name, rows in data.items()}:
+        raise ValueError("Backup counts mismatch")
+    gaps = attachment_gaps(data)
+    for kind, reported in (
+        ("missing_resumes", len(manifest.get("missing_resume_ids", []))),
+        ("missing_logos", manifest.get("missing_logo_count", 0)),
+        ("missing_documents", manifest.get("missing_document_count", 0)),
+    ):
+        gaps[kind] = max(gaps[kind], reported)
+    return {"created_at": created, "workers": len(data["workers"]),
+            "resumes": len(data["resume_files"]), **gaps}
+
+
+@router.get("/coverage")
+async def backup_coverage():
+    try:
+        return await run_in_threadpool(latest_coverage)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Could not verify the latest encrypted backup.") from exc

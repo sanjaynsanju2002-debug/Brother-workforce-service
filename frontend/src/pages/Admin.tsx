@@ -1,9 +1,9 @@
+import type { Cycle } from "@/components/dashboard/MonthSummary";
+import { TaskLinks } from "@/components/dashboard/TaskLinks";
 import JourneyCounts from "@/components/site/JourneyCounts";
 import { allowedTab } from "@/lib/adminNavigation";
 import { DashboardTheme, DashboardThemeToggle } from "@/components/dashboard/DashboardTheme";
 import AdminNotificationCenter from "@/components/dashboard/AdminNotificationCenter";
-import CashPlanning from "@/components/workflows/CashPlanning";
-import EmployeeServicesAdmin from "@/components/workflows/EmployeeServices";
 import { DailyWork, MonthlyReview } from "@/components/workflows/BusinessWorkflows";
 import { Quotations } from "@/components/workflows/Quotations";
 import type { InvoiceDraftSeed } from "@/components/site/Invoices";
@@ -12,7 +12,7 @@ import { jobSaveError } from "@/lib/jobValidation";
 import { JobSearchVerification } from "@/components/site/JobReadiness";
 import { indiaToday } from "@/lib/finance";
 import { formatIndianDate } from "@/lib/calendarDate";
-import { useEffect, useRef, useState } from "react";
+import { lazy, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Briefcase, Building2, Download, Eye, FileText, Loader2, Lock, MailWarning, MessageSquare, Plus, Trash2, TrendingUp, Users } from "lucide-react";
@@ -25,33 +25,13 @@ import { DateInput } from "@/components/ui/date-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { AdminNavigation, AdminSection } from "@/components/dashboard/AdminNavigation";
-import EmailSettings from "@/components/site/EmailSettings";
 import EnquiryFollowUp, { enquiryEmailLabel } from "@/components/site/EnquiryFollowUp";
-import ClientsManager from "@/components/site/ClientsManager";
 import CompanyForm from "@/components/site/CompanyForm";
 import WorkforceManager, { type DeploymentDraft } from "@/components/site/WorkforceManager";
-import Security from "@/components/site/Security";
 import TrafficChart from "@/components/site/TrafficChart";
-import Shortlists from "@/components/site/Shortlists";
-import JobMatches from "@/components/site/JobMatches";
-import TalentBank from "@/components/site/TalentBank";
-import Invoices from "@/components/site/Invoices";
-import Expenses from "@/components/site/Expenses";
-import ProfitLoss from "@/components/site/ProfitLoss";
-import Banking from "@/components/site/Banking";
-import BalanceSheet from "@/components/site/BalanceSheet";
-import Accounting from "@/components/site/Accounting";
 import WorkforcePhase2, { ClientAttendance } from "@/components/operations/WorkforcePhase2";
-import Payroll from "@/components/site/Payroll";
-import Staffing from "@/components/operations/Staffing";
-import Attendance from "@/components/operations/Attendance";
-import EmployeeAccessManager from "@/components/operations/EmployeeAccessManager";
-import Recruitment from "@/components/operations/Recruitment";
 import SalaryPayments from "@/components/operations/Payments";
-import Documents from "@/components/operations/Documents";
 import BusinessOverview from "@/components/operations/BusinessOverview";
-import CompanyProfitability from "@/components/operations/CompanyProfitability";
-import ActivityHistory from "@/components/operations/ActivityHistory";
 import { waLink, workerMessage, companyMessage } from "@/lib/wa";
 import {
   Table,
@@ -74,6 +54,29 @@ import type { AdminStats, AdminCompanyRequest, EnquiryAging, Job, JobApplication
 
 const EMPTY_FILTERS = { skill_category: "", location: "", availability: "", status: "", q: "" };
 const EMPTY_JOB: JobCreate = { title: "", location: "Mysore, Karnataka", skill_category: "Skilled", openings: 1 };
+
+const CashPlanning = lazy(() => import("@/components/workflows/CashPlanning"));
+const EmployeeServicesAdmin = lazy(() => import("@/components/workflows/EmployeeServices"));
+const EmailSettings = lazy(() => import("@/components/site/EmailSettings"));
+const ClientsManager = lazy(() => import("@/components/site/ClientsManager"));
+const Security = lazy(() => import("@/components/site/Security"));
+const Shortlists = lazy(() => import("@/components/site/Shortlists"));
+const JobMatches = lazy(() => import("@/components/site/JobMatches"));
+const TalentBank = lazy(() => import("@/components/site/TalentBank"));
+const Invoices = lazy(() => import("@/components/site/Invoices"));
+const Expenses = lazy(() => import("@/components/site/Expenses"));
+const ProfitLoss = lazy(() => import("@/components/site/ProfitLoss"));
+const Banking = lazy(() => import("@/components/site/Banking"));
+const BalanceSheet = lazy(() => import("@/components/site/BalanceSheet"));
+const Accounting = lazy(() => import("@/components/site/Accounting"));
+const Payroll = lazy(() => import("@/components/site/Payroll"));
+const Staffing = lazy(() => import("@/components/operations/Staffing"));
+const Attendance = lazy(() => import("@/components/operations/Attendance"));
+const EmployeeAccessManager = lazy(() => import("@/components/operations/EmployeeAccessManager"));
+const Recruitment = lazy(() => import("@/components/operations/Recruitment"));
+const Documents = lazy(() => import("@/components/operations/Documents"));
+const CompanyProfitability = lazy(() => import("@/components/operations/CompanyProfitability"));
+const ActivityHistory = lazy(() => import("@/components/operations/ActivityHistory"));
 
 const WORKER_STATUS = ["New", "Contacted", "Deployed", "Archived"];
 type EnquiryView = "all" | "pending" | "follow-ups";
@@ -261,7 +264,9 @@ function Dashboard({
   const [payrollSeed, setPayrollSeed] = useState<{ companyId: string; month: string }>();
   const [invoiceSeed, setInvoiceSeed] = useState<InvoiceDraftSeed>();
   const arnaPending = useRef({ dirty: false, busy: false });
+  const recruitmentGuard = useRef<(() => boolean) | null>(null);
   const leaveAttendance = () => {
+    if (activeTab === "recruitment" || activeTab === "requirements") return recruitmentGuard.current?.() ?? true;
     if (!["attendance", "profit-loss", "accounting", "balance-sheet", "banking", "expenses", "daily-work", "monthly-review", "quotations", "invoices", "cash-planning", "employee-services", "payroll", "workforce-operations", "client-attendance"].includes(activeTab)) return true;
     const pending = activeTab === "payroll" ? payrollPending.current : ["workforce-operations", "client-attendance"].includes(activeTab) ? workflowPending.current : activeTab === "accounting" ? accountingPending.current : ["daily-work", "monthly-review", "quotations", "cash-planning", "employee-services"].includes(activeTab) ? workflowPending.current : activeTab === "invoices" ? invoicePending.current : activeTab === "banking" ? bankPending.current : activeTab === "expenses" ? expensePending.current : activeTab === "attendance" ? attendancePending.current : activeTab === "balance-sheet" ? balancePending.current : capitalPending.current;
     if (pending.busy) { toast.info("Wait for the current save to finish before leaving."); return false; }
@@ -272,9 +277,12 @@ function Dashboard({
     if (arnaPending.current.dirty && !window.confirm("Discard unsaved changes in Arna before leaving the dashboard?")) return false;
     return leaveAttendance();
   };
-  const navigateSection = (tab: string, action?: string) => {
+  const [cycle, setCycle] = useState<Cycle>();
+  const navigateSection = (tab: string, action?: string, nextCycle?: Cycle) => {
     if (tab === "arna") { if (account.data?.role === "owner") setArnaOpen(true); return; }
     if (tab !== activeTab && !leaveAttendance()) return;
+    if (tab !== activeTab) setCycle(nextCycle);
+    if (tab !== "requirements") setRequirementSeed(undefined);
     if (tab !== "payroll") setPayrollSeed(undefined);
     if (tab !== "workforce") setDeployment(undefined);
     if (tab !== "attendance-access") setAttendanceAccessTarget(undefined);
@@ -288,6 +296,7 @@ function Dashboard({
       setRequestView(action === "enquiry-callbacks" ? "follow-ups" : "pending");
     }
     setActiveTab(tab);
+    return true;
   };
   const sectionEnabled = (...tabs: string[]) => !!account.data && allowedTab(account.data.role, activeTab) && tabs.includes(activeTab);
 
@@ -455,6 +464,7 @@ function Dashboard({
     },
   });
 
+  const [requirementSeed, setRequirementSeed] = useState<AdminCompanyRequest>();
   const [job, setJob] = useState<JobCreate>(EMPTY_JOB);
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const editJob = useMutation({
@@ -502,9 +512,10 @@ function Dashboard({
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[224px_minmax(0,1fr)]">
           <AdminNavigation role={account.data?.role} activeTab={activeTab} onNavigate={navigateSection} />
           <div className="min-w-0">
+            <TaskLinks role={account.data?.role} active={activeTab} navigate={navigateSection} openCycle={(tab, next) => navigateSection(tab, undefined, next)} />
             <AdminSection activeTab={activeTab} value="cash-planning" className="mt-0">{account.data?.role === "owner" && <CashPlanning onPendingChange={s => { workflowPending.current = s; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="employee-services" className="mt-0">{account.data?.role === "owner" && <EmployeeServicesAdmin onNavigate={navigateSection} onPendingChange={s => { workflowPending.current = s; }} />}</AdminSection>
-            <AdminSection activeTab={activeTab} value="daily-work" className="mt-0">{account.data?.role === "owner" && <DailyWork onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
+            <AdminSection activeTab={activeTab} value="daily-work" className="mt-0">{account.data?.role === "owner" && <><DailyWork onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} /><BusinessOverview onNavigate={navigateSection} /></>}</AdminSection>
             <AdminSection activeTab={activeTab} value="monthly-review" className="mt-0">{account.data?.role === "owner" && <MonthlyReview onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="quotations" className="mt-0">{account.data?.role === "owner" && <Quotations onInvoiceDraft={seed => { workflowPending.current = { dirty: false, busy: false }; setInvoiceSeed(seed); setActiveTab("invoices"); }} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="overview" className="mt-0">
@@ -864,6 +875,24 @@ function Dashboard({
                         </TableCell>
                         <TableCell>
                           {r.job_role}
+                          {["owner", "operator", "recruiter"].includes(account.data?.role || "") &&
+                            <Button type="button" size="sm" variant="outline" className="mt-2 block"
+                              onClick={() => { setRequirementSeed(r); navigateSection("requirements"); }}>Prepare requirement</Button>}
+                          {["owner", "operator", "recruiter"].includes(account.data?.role || "") &&
+                            <Button type="button" size="sm" variant="outline" className="mt-2 block"
+                              disabled={createJob.isPending || editJob.isPending}
+                              onClick={() => {
+                                if (editingJobId || job !== EMPTY_JOB) {
+                                  toast.error("Finish or clear the current job draft before starting another.");
+                                  navigateSection("jobs");
+                                  return;
+                                }
+                                setJob({ ...EMPTY_JOB, title: r.job_role, location: r.work_location || r.company_location,
+                                  openings: Number(r.worker_count) || 1, shift: r.shift_details || "" });
+                                setJobProblem("");
+                                navigateSection("jobs");
+                                toast.success("Review job details and category before saving the draft.");
+                              }}>Prepare job draft</Button>}
                           {(r.shift_details || r.joining_date || r.description) && <details className="mt-1 min-w-36 whitespace-normal text-xs text-slate-600">
                             <summary className="cursor-pointer font-medium">View requirement details</summary>
                             {r.shift_details && <p className="mt-2">Working hours {r.shift_details}</p>}
@@ -1074,6 +1103,8 @@ function Dashboard({
                   >
                     <Plus className="mr-2 h-4 w-4" /> {editingJobId ? "Save Changes" : "Save Job Draft"}
                   </Button>
+                  {!editingJobId && job !== EMPTY_JOB && <Button type="button" variant="outline" disabled={createJob.isPending}
+                    onClick={() => { if (window.confirm("Discard this unsaved job draft?")) { setJob(EMPTY_JOB); setJobProblem(""); } }}>Clear draft</Button>}
                   {editingJobId && (
                     <Button type="button" variant="outline" className="w-full" onClick={() => {
                       setJobProblem("");
@@ -1181,7 +1212,7 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="balance-sheet" className="mt-0"><BalanceSheet onPendingChange={state => { balancePending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="profit-loss" className="mt-0"><ProfitLoss canManageCapital={account.data?.role === "owner"} onPendingChange={state => { capitalPending.current = state; }} /></AdminSection>
           <AdminSection activeTab={activeTab} value="payroll" className="mt-0"><Payroll key={payrollSeed ? payrollSeed.companyId+payrollSeed.month : "regular"} initialCompanyId={payrollSeed?.companyId} initialMonth={payrollSeed?.month} guided={!!payrollSeed} lockedDraft={!!payrollSeed} onPendingChange={state => {payrollPending.current = state;}} /></AdminSection>
-          <AdminSection activeTab={activeTab} value="workforce-operations" className="mt-0">{account.data?.role==="owner" && <WorkforcePhase2 onPendingChange={s=>{workflowPending.current=s;}} onPayroll={(companyId,month)=>{setPayrollSeed({companyId,month});setActiveTab("payroll");}} onInvoice={seed=>{setInvoiceSeed(seed);setActiveTab("invoices");}} onNavigate={navigateSection}/>}</AdminSection>
+          <AdminSection activeTab={activeTab} value="workforce-operations" className="mt-0">{account.data?.role==="owner" && <WorkforcePhase2 initial={cycle} onPendingChange={s=>{workflowPending.current=s;}} onPayroll={(companyId,month)=>{setPayrollSeed({companyId,month});setActiveTab("payroll");}} onInvoice={seed=>{setInvoiceSeed(seed);setActiveTab("invoices");}} onNavigate={navigateSection}/>}</AdminSection>
           <AdminSection activeTab={activeTab} value="client-attendance" className="mt-0">{account.data?.role==="client" && <ClientAttendance onPendingChange={s=>{workflowPending.current=s;}}/>}</AdminSection>
           <AdminSection activeTab={activeTab} value="attendance" className="mt-0">
             <Attendance canManage={account.data?.role === "owner"} onPendingChange={state => { attendancePending.current = state; }} />
@@ -1189,11 +1220,11 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="attendance-access" className="mt-0">
             {account.data?.role === "owner" && <EmployeeAccessManager initialCompanyId={attendanceAccessTarget?.companyId} initialAssignmentId={attendanceAccessTarget?.assignmentId} />}
           </AdminSection>
-          <AdminSection activeTab={activeTab} value="requirements" className="mt-0"><Staffing /></AdminSection>
-          <AdminSection activeTab={activeTab} value="recruitment" className="mt-0"><Recruitment prepare={["owner", "operator"].includes(account.data?.role ?? "") ? draft => { setDeployment(draft); navigateSection("workforce"); } : undefined} /></AdminSection>
-          <AdminSection activeTab={activeTab} value="salary-payments" className="mt-0"><SalaryPayments /></AdminSection>
+          <AdminSection activeTab={activeTab} value="requirements" className="mt-0"><Staffing guard={recruitmentGuard} initial={requirementSeed} /></AdminSection>
+          <AdminSection activeTab={activeTab} value="recruitment" className="mt-0"><Recruitment guard={recruitmentGuard} prepare={["owner", "operator"].includes(account.data?.role ?? "") ? draft => { if (navigateSection("workforce")) setDeployment(draft); } : undefined} /></AdminSection>
+          <AdminSection activeTab={activeTab} value="salary-payments" className="mt-0"><SalaryPayments initial={cycle} /></AdminSection>
           <AdminSection activeTab={activeTab} value="documents" className="mt-0"><Documents /></AdminSection>
-          <AdminSection activeTab={activeTab} value="company-profitability" className="mt-0"><CompanyProfitability /></AdminSection>
+          <AdminSection activeTab={activeTab} value="company-profitability" className="mt-0"><CompanyProfitability initialMonth={cycle?.month} /></AdminSection>
           <AdminSection activeTab={activeTab} value="activity" className="mt-0">{account.data?.role === "owner" && <ActivityHistory />}</AdminSection>
           <AdminSection activeTab={activeTab} value="workforce" className="mt-6">
             <WorkforceManager pin={pin} draft={deployment} onOpenAttendanceAccess={account.data?.role === "owner" ? (companyId, assignmentId) => { setAttendanceAccessTarget({ companyId, assignmentId }); navigateSection("attendance-access"); } : undefined} />

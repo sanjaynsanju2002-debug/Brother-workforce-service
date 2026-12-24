@@ -1,14 +1,15 @@
+import ClientLogo from "@/components/site/ClientLogo";
+import ApplicationLookup from "@/components/site/ApplicationLookup";
 import { watchPageReveals } from "@/lib/pageReveals";
 import RecruitmentFAQ from "@/components/site/RecruitmentFAQ";
 import JobListings from "@/components/site/JobListings";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   Award,
   Box,
   Briefcase,
-  Building2,
   Car,
   Cpu,
   Factory,
@@ -128,9 +129,19 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const anchor = window.location.hash.slice(1);
-    if (anchor) document.getElementById(anchor)?.scrollIntoView({ behavior: "instant" });
-    return watchPageReveals();
+    const revealAnchor = () => {
+      const target = document.getElementById(window.location.hash.slice(1));
+      const panel = target?.closest("details");
+      if (panel) panel.open = true;
+      target?.scrollIntoView({ behavior: "instant" });
+    };
+    revealAnchor();
+    window.addEventListener("hashchange", revealAnchor);
+    const cleanup = watchPageReveals();
+    return () => {
+      window.removeEventListener("hashchange", revealAnchor);
+      cleanup?.();
+    };
   }, []);
 
   const jobsQuery = useQuery({ queryKey: ["jobs"], queryFn: () => apiGet<Job[]>("/jobs") });
@@ -185,7 +196,7 @@ export default function Home() {
                 {copy.hireWorkers}
               </a>
               <a href="#worker-registration"
-                className={HERO_SECONDARY_ACTION}
+                className="self-center px-2 py-3 text-sm font-semibold text-white underline underline-offset-4"
                 data-testid="hero-btn-register-job"
               >
                 {copy.registerJob}
@@ -280,6 +291,90 @@ export default function Home() {
         </div>
       </Section>
 
+      {/* WORKER REGISTRATION */}
+      <Section id="worker-registration" bg="bg-white">
+        <div className="grid gap-10 lg:grid-cols-[1fr_1.5fr]">
+          <div>
+            <p className="bws-overline">{candidateLang === "kn" ? "ಅಭ್ಯರ್ಥಿಗಳಿಗಾಗಿ" : "For Workers"}</p>
+            <h2 className="mt-3 text-3xl font-bold tracking-tight text-[#0F2444] lg:text-4xl">
+              {copy.workerTitle}
+            </h2>
+            <p className="mt-4 text-slate-600">{copy.workerIntro}</p>
+            <ApplicationLookup kn={candidateLang === "kn"} />
+            <div className="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
+              {(candidateLang === "kn" ? [
+                ["01", "ವಿವರಗಳನ್ನು ನೀಡಿ"],
+                ["02", "ಸ್ವವಿವರ ಪತ್ರ ಸೇರಿಸಿ (ಐಚ್ಛಿಕ)"],
+                ["03", "ಸೂಕ್ತ ಅವಕಾಶ ಪಡೆಯಿರಿ"],
+              ] : [
+                ["01", "Create Profile"],
+                ["02", "Add Resume (Optional)"],
+                ["03", "Get Matched"],
+              ]).map(([step, title]) => (
+                <div key={step} className="bws-process-step">
+                  <span>{step}</span>
+                  <strong>{title}</strong>
+                </div>
+              ))}
+            </div>
+            <img
+              src={IMAGES.assembly}
+              alt="Technicians collaborating at a precision assembly workstation"
+              loading="lazy"
+              decoding="async"
+              className="bws-image-soft mt-8 hidden h-64 w-full rounded-2xl object-cover lg:block"
+            />
+          </div>
+          <div className="bws-panel-3d rounded-2xl border border-slate-200 bg-[#F8FAFC] p-6 sm:p-8">
+            <WorkerForm language={candidateLang} />
+          </div>
+        </div>
+      </Section>
+
+      {/* MANPOWER REQUEST */}
+      <Section id="manpower-request" bg="bg-[#F1F5F9]">
+        <div className="grid gap-10 lg:grid-cols-[1fr_1.5fr]">
+          <div>
+            <p className="bws-overline">For Companies</p>
+            <h2 className="mt-3 text-3xl font-bold tracking-tight text-[#0F2444] lg:text-4xl">
+              Need Reliable Workforce?
+            </h2>
+            <p className="mt-4 text-slate-600">
+              Share your requirement and our workforce team will respond with a deployment plan for your facility.
+            </p>
+            <div className="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
+              {[
+                ["01", "Share Requirement"],
+                ["02", "Candidate Screening"],
+                ["03", "Workforce Deployment"],
+              ].map(([step, title]) => (
+                <div key={step} className="bws-process-step bws-process-step-company">
+                  <span>{step}</span>
+                  <strong>{title}</strong>
+                </div>
+              ))}
+            </div>
+            <div className="mt-8 space-y-3">
+              {["Compliant contract staffing", "Multi-shift deployment", "Skilled to general workforce tiers"].map(
+                (p) => (
+                  <div key={p} className="flex items-center gap-3 rounded-md bg-white p-3 text-sm text-slate-700">
+                    <ShieldCheck className="h-4 w-4 text-[#C2410C]" />
+                    {p}
+                  </div>
+                ),
+              )}
+            </div>
+          </div>
+          <div className="bws-panel-3d rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
+            <CompanyForm />
+          </div>
+        </div>
+      </Section>
+
+      <details className="group bg-slate-50" id="company-information">
+        <summary className="mx-auto max-w-7xl cursor-pointer px-6 py-7 text-lg font-semibold text-[#0F2444]">
+          {candidateLang === "kn" ? "ನಮ್ಮ ಬಗ್ಗೆ, ಸೇವೆಗಳು ಮತ್ತು ಕೈಗಾರಿಕೆಗಳು" : "About us, services, industries & compliance"}
+        </summary>
       {/* BROCHURE-INSPIRED WORKFORCE FEATURE */}
       <section className="bws-brochure-band bg-white py-14">
         <div className="mx-auto grid max-w-7xl items-center gap-10 px-6 lg:grid-cols-[0.72fr_1.28fr]">
@@ -526,84 +621,7 @@ export default function Home() {
         </div>
       </Section>
 
-      {/* WORKER REGISTRATION */}
-      <Section id="worker-registration" bg="bg-white">
-        <div className="grid gap-10 lg:grid-cols-[1fr_1.5fr]">
-          <div>
-            <p className="bws-overline">{candidateLang === "kn" ? "ಅಭ್ಯರ್ಥಿಗಳಿಗಾಗಿ" : "For Workers"}</p>
-            <h2 className="mt-3 text-3xl font-bold tracking-tight text-[#0F2444] lg:text-4xl">
-              {copy.workerTitle}
-            </h2>
-            <p className="mt-4 text-slate-600">{copy.workerIntro}</p>
-            <div className="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
-              {(candidateLang === "kn" ? [
-                ["01", "ವಿವರಗಳನ್ನು ನೀಡಿ"],
-                ["02", "ಸ್ವವಿವರ ಪತ್ರ ಸೇರಿಸಿ (ಐಚ್ಛಿಕ)"],
-                ["03", "ಸೂಕ್ತ ಅವಕಾಶ ಪಡೆಯಿರಿ"],
-              ] : [
-                ["01", "Create Profile"],
-                ["02", "Add Resume (Optional)"],
-                ["03", "Get Matched"],
-              ]).map(([step, title]) => (
-                <div key={step} className="bws-process-step">
-                  <span>{step}</span>
-                  <strong>{title}</strong>
-                </div>
-              ))}
-            </div>
-            <img
-              src={IMAGES.assembly}
-              alt="Technicians collaborating at a precision assembly workstation"
-              loading="lazy"
-              decoding="async"
-              className="bws-image-soft mt-8 hidden h-64 w-full rounded-2xl object-cover lg:block"
-            />
-          </div>
-          <div className="bws-panel-3d rounded-2xl border border-slate-200 bg-[#F8FAFC] p-6 sm:p-8">
-            <WorkerForm language={candidateLang} />
-          </div>
-        </div>
-      </Section>
-
-      {/* MANPOWER REQUEST */}
-      <Section id="manpower-request" bg="bg-[#F1F5F9]">
-        <div className="grid gap-10 lg:grid-cols-[1fr_1.5fr]">
-          <div>
-            <p className="bws-overline">For Companies</p>
-            <h2 className="mt-3 text-3xl font-bold tracking-tight text-[#0F2444] lg:text-4xl">
-              Need Reliable Workforce?
-            </h2>
-            <p className="mt-4 text-slate-600">
-              Share your requirement and our workforce team will respond with a deployment plan for your facility.
-            </p>
-            <div className="mt-6 grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
-              {[
-                ["01", "Share Requirement"],
-                ["02", "Candidate Screening"],
-                ["03", "Workforce Deployment"],
-              ].map(([step, title]) => (
-                <div key={step} className="bws-process-step bws-process-step-company">
-                  <span>{step}</span>
-                  <strong>{title}</strong>
-                </div>
-              ))}
-            </div>
-            <div className="mt-8 space-y-3">
-              {["Compliant contract staffing", "Multi-shift deployment", "Skilled to general workforce tiers"].map(
-                (p) => (
-                  <div key={p} className="flex items-center gap-3 rounded-md bg-white p-3 text-sm text-slate-700">
-                    <ShieldCheck className="h-4 w-4 text-[#C2410C]" />
-                    {p}
-                  </div>
-                ),
-              )}
-            </div>
-          </div>
-          <div className="bws-panel-3d rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
-            <CompanyForm />
-          </div>
-        </div>
-      </Section>
+      </details>
 
       {/* CLIENTS */}
       <Section id="clients" bg="bg-white">
@@ -744,7 +762,7 @@ function EngineeringPlasticsTraining({ language }: { language: CandidateLanguage
 
 function Section({ id, bg, children }: { id: string; bg: string; children: React.ReactNode }) {
   return (
-    <section id={id} className={`bws-section ${bg} py-20`}>
+    <section id={id} className={`bws-section ${bg} scroll-mt-28 py-10 lg:py-16`}>
       <div className="relative mx-auto max-w-7xl px-6">{children}</div>
     </section>
   );
@@ -757,27 +775,5 @@ function Heading({ overline, title, subtitle }: { overline: string; title: strin
       <h2 className="mt-3 text-3xl font-bold tracking-tight text-[#0F2444] lg:text-4xl">{title}</h2>
       <p className="mt-4 text-slate-600">{subtitle}</p>
     </div>
-  );
-}
-
-const CLIENT_LOGO_FALLBACKS: Record<string, string> = { "SSB Technologies": "/client-logos/ssbt.png", "Dhatu Organics & Naturals": "/client-logos/dhatu.jpg" };
-
-function ClientLogo({ client }: { client: Client }) {
-  const [step, setStep] = useState(0);
-  const suppliedLogo = CLIENT_LOGO_FALLBACKS[client.name];
-  const source = step === 0 && client.logo_filename
-    ? `/api/clients/${client.id}/logo`
-    : step <= 1 ? suppliedLogo : undefined;
-
-  if (!source) {
-    return <Building2 className="h-7 w-7 text-slate-400" aria-hidden="true" />;
-  }
-  return (
-    <img
-      src={source}
-      alt={client.name}
-      className="h-20 w-full max-w-[180px] object-contain"
-      onError={() => setStep(step === 0 && client.logo_filename ? 1 : 2)}
-    />
   );
 }

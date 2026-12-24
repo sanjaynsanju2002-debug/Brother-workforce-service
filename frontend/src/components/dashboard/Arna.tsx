@@ -1,3 +1,4 @@
+import BusinessAnswers from "./BusinessAnswers";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Bot, CalendarDays, ClipboardCheck, WalletCards } from "lucide-react";
@@ -50,6 +51,7 @@ export default function Arna({ onPendingChange, chat = false, onWorkspaceChange,
       <p className="mt-5 max-w-2xl text-sm leading-relaxed text-slate-200">Hello! Choose a task and I’ll guide you through it, one step at a time. You review attendance and calculated payroll before confirming changes.</p>
       <p className="mt-4 inline-flex rounded-full border border-slate-500 bg-white/10 px-3 py-1 text-xs">Guided mode · No AI API required</p>
     </div>}
+    {!task && onNavigate && <BusinessAnswers navigate={onNavigate} />}
     {!task && onNavigate && <div className="flex flex-wrap gap-2" aria-label="Arna business workflows">
       {[["daily-work", "Today’s work"], ["monthly-review", "Review a month"], ["quotations", "Quotations & terms"], ["cash-planning", "Cash planning"], ["employee-services", "Employee services"]].map(([tab, label]) => <Button key={tab} variant="outline" onClick={() => onNavigate(tab)}>{label}</Button>)}
     </div>}

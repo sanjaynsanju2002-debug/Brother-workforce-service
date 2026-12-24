@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { BriefcaseBusiness, ChevronRight, LayoutDashboard, Menu, Settings2, UsersRound, WalletCards } from "lucide-react";
 import { adminGroups, allowedTab, groupTabs } from "@/lib/adminNavigation";
 import "./admin-navigation.css";
@@ -75,5 +75,5 @@ export function AdminSection({ activeTab, value, className = "", children }: {
 }) {
   if (activeTab !== value) return null;
   const label = adminGroups.flatMap(groupTabs).find(([key]) => key === value)?.[1] ?? value;
-  return <section id={`admin-panel-${value}`} aria-label={label} tabIndex={0} className={`flex-1 text-sm outline-none ${className}`}>{children}</section>;
+  return <section id={`admin-panel-${value}`} aria-label={label} tabIndex={0} className={`flex-1 text-sm outline-none ${className}`}><Suspense fallback={<p role="status">Loading {label}…</p>}>{children}</Suspense></section>;
 }
