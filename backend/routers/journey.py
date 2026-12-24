@@ -23,3 +23,18 @@ async def journey_counts():
     since = datetime.now(timezone.utc) - timedelta(days=30)
     from typing import get_args
     return {"days": 30, "counts": {name: await db.journey_events.count_documents({"event": name, "created_at": {"$gte": since}}) for name in get_args(EventName)}}
+
+
+@router.get("/admin/workforce-metrics", dependencies=[Depends(require_owner)])
+async def workforce_metrics():
+    from lib.workforce_metrics import retention
+
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    fields = {"_id": 0, "worker_id": 1, "status": 1, "start_date": 1, "end_date": 1}
+    rows = await db.assignments.find({}, fields).to_list(None)
+    stages = {name: 0 for name in ("Contacted", "Interview", "Selected", "Joining Scheduled",
+                                   "Joined", "No-show", "Rejected", "Withdrawn", "Other")}
+    async for row in db.recruitment.find({}, {"_id": 0, "stage": 1}):
+        stage = row.get("stage")
+        stages[stage if stage in stages else "Other"] += 1
+    return {"coverage": retention(rows, today), "stages": stages}
