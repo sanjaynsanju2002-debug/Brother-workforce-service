@@ -153,6 +153,7 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
       <Navbar language={candidateLang} />
+      <main>
 
       {/* HERO */}
       <section id="home" className="bws-hero-3d relative overflow-hidden bg-[#0F2444]">
@@ -722,6 +723,7 @@ export default function Home() {
         <a className="underline" href="/services/warehouse">Warehouse staffing</a>
         <a className="underline" href="/services/packaging">Packaging staffing</a>
       </nav>
+      </main>
       <Footer />
       <BusinessChat jobs={jobsQuery.data ?? null} clients={clientsQuery.data ?? null} />
     </div>

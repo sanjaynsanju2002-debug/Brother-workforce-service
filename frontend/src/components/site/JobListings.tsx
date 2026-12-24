@@ -29,7 +29,7 @@ export function PayEnquiry({ job, language }: { job: Job; language: CandidateLan
 export function JobShare({ job, language }: { job: Job; language: CandidateLanguage }) {
   const url = `https://brothersworkforcesolutions.in/jobs/${encodeURIComponent(job.id)}`;
   const text = `${jobText(job.title, language, job.title_kn)} — ${jobText(job.location, language, job.location_kn)}\n${url}`;
-  return <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer" className="bws-btn-soft-lift inline-flex min-h-11 items-center justify-center rounded-lg border border-emerald-300 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50" aria-label={language === "kn" ? "ಈ ಉದ್ಯೋಗವನ್ನು ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ" : `Share ${job.title} on WhatsApp`}>{language === "kn" ? "ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ" : "Share on WhatsApp"}</a>;
+  return <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer" className="bws-btn-soft-lift inline-flex min-h-11 items-center justify-center rounded-lg border border-emerald-300 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50" aria-label={language === "kn" ? "ಈ ಉದ್ಯೋಗವನ್ನು ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ" : `Share on WhatsApp · ${job.title}`}>{language === "kn" ? "ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ" : "Share on WhatsApp"}</a>;
 }
 
 export default function JobListings({ jobs, language }: { jobs: Job[]; language: CandidateLanguage }) {
