@@ -56,6 +56,9 @@ class Collection(BusinessCollection):
                 continue
             v = row.get(field)
             if not isinstance(expected, dict):
+                # MongoDB scalar equality also matches a member of an array.
+                if isinstance(v, list) and not isinstance(expected, list) and expected in v:
+                    continue
                 if v != expected: return False
                 continue
             for op, target in expected.items():
