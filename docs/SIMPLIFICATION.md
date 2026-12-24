@@ -19,7 +19,7 @@ The December 24, 9 AM IST target covers the eight remaining phases. The table tr
 
 ## Read-only recovery checks
 
-Render logged seven verified automatic business backups dated December 17–23, 2026. The live readiness endpoint returned ready. Neither establishes the authoritative Atlas cluster, the completeness of stored files or a successful recovery. The portable export excludes credentials, employee self-service access, payslip releases, attendance PINs, sessions, email credentials, analytics and hosting configuration.
+Render logged eight verified automatic business backups dated December 17–24, 2026. The live readiness endpoint returned ready. Neither establishes the authoritative Atlas cluster, the completeness of stored files or a successful recovery. The portable export excludes credentials, employee self-service access, payslip releases, attendance PINs, sessions, email credentials, analytics and hosting configuration.
 
 Run the recovery comparison only from a private environment with existing BWS storage settings and read access to the live database and an independently restored copy. Set the expected host and database independently of the live connection string. Supply a separate recovery URI and database through private environment settings. See the variables in [the verification script](../backend/scripts/verify_recovery.py).
 
@@ -38,3 +38,13 @@ Exercise operator, finance, recruiter, client and owner accounts in staging. Che
 Dashboard shortcuts prompt before discarding changed recruitment and staffing forms and prevent leaving during a save. The owner’s outstanding invoice list now uses the same all-month invoice balances as the overview, including opening receipts and excluding voids. Monthly checks flag discrepancies without editing payroll, invoices or receipts.
 
 The recovery comparison reports only collection names. Changes after a snapshot can be legitimate. Reconcile each difference against dated activity before release. A successful application readiness response and automatic backup readback cannot establish cluster identity or prove that a restore is usable.
+
+
+## December 24, 6 AM IST checkpoint
+
+- Directory paging reached 25 same-name workers across three pages without repeating IDs. Browser checks covered forward and back navigation at 375 and 1440 pixels.
+- Monthly views keep balances per invoice and employee. Review credits, excess wage payments and payments without an employee link separately. These views do not write transactions.
+- Arna separates expired documents, documents expiring today and upcoming expiries from unrelated follow-ups.
+- An isolated test restored a synthetic archive into an empty test store, compared the restored records and file bytes, and repeated the restore with zero new records. The test used synthetic data throughout.
+
+All eight remaining phases have changes in the branch. A phase with tested code still needs the checks in the last column above. No live deployment is authorised until the production source, attachment coverage and isolated recovery checks pass.
