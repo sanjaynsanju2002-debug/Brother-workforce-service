@@ -380,7 +380,7 @@ function Dashboard({
   });
 
   const removeWorker = useMutation({
-    mutationFn: (id: string) => apiDelete<Ok>(`/admin/workers/${id}${q}`),
+    mutationFn: (id: string) => apiPatch<Worker>(`/admin/workers/${id}${q}`,{status:"Archived"}),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["admin-workers", pin] });
       qc.invalidateQueries({ queryKey: ["admin-worker-filters", pin] });
@@ -390,7 +390,7 @@ function Dashboard({
       qc.invalidateQueries({ queryKey: ["admin-shortlists", pin] });
       qc.invalidateQueries({ queryKey: ["shortlist-members", pin] });
       qc.invalidateQueries({ queryKey: ["workflows", "daily"] });
-      toast.success("Application permanently deleted");
+      toast.success("Application archived");
     },
     onError: (e) => toast.error(e instanceof ApiError && typeof (e.body as { detail?: string })?.detail === "string" ? (e.body as { detail: string }).detail : "Could not delete application"),
   });
@@ -422,13 +422,13 @@ function Dashboard({
   });
 
   const removeRequest = useMutation({
-    mutationFn: (id: string) => apiDelete<Ok>(`/admin/company-requests/${id}${q}`),
+    mutationFn: (id: string) => apiPost<Ok>(`/admin/system/bin/company_requests/${id}`,{}),
     onSuccess: () => {
       refreshEnquiries();
       qc.invalidateQueries({ queryKey: ["admin-stats", pin] });
       qc.invalidateQueries({ queryKey: ["admin-traffic", pin] });
       qc.invalidateQueries({ queryKey: ["admin-enquiry-aging", pin] });
-      toast.success("Company enquiry permanently deleted");
+      toast.success("Company enquiry moved to the recycle bin");
     },
     onError: () => toast.error("Could not delete company enquiry"),
   });
@@ -768,14 +768,14 @@ function Dashboard({
                               onClick={() => {
                                 if (
                                   window.confirm(
-                                    `Permanently delete ${w.full_name}'s application? This will also remove the record from the backend database and delete the stored resume.`
+                                    `Archive this application and keep the resume? Restore by changing its status.`
                                   )
                                 ) {
                                   removeWorker.mutate(w.id);
                                 }
                               }}
-                              aria-label={`Delete ${w.full_name}'s application`}
-                              title="Delete application permanently"
+                              aria-label={`Archive ${w.full_name}'s application`}
+                              title="Archive application"
                               data-testid={`admin-worker-delete-${w.id}`}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -946,14 +946,14 @@ function Dashboard({
                               onClick={() => {
                                 if (
                                   window.confirm(
-                                    `Permanently delete the enquiry from ${r.company_name}? This cannot be undone.`
+                                    `Move the enquiry from ${r.company_name} to the recycle bin for 30 days?`
                                   )
                                 ) {
                                   removeRequest.mutate(r.id);
                                 }
                               }}
                               aria-label={`Delete ${r.company_name} enquiry`}
-                              title="Delete enquiry permanently"
+                              title="Move enquiry to recycle bin"
                               data-testid={`admin-request-delete-${r.id}`}
                             >
                               <Trash2 className="h-3.5 w-3.5" />

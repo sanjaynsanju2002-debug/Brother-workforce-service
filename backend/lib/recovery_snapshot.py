@@ -16,7 +16,7 @@ TEMPORARY = {
     "employee_attendance_sessions",
     "admin_login_attempts",
     "employee_login_attempts",
-    "public_rate_limits",
+    "public_rate_limits", "recycle",
 }
 LIMIT = 128 * 1024 * 1024
 

@@ -38,7 +38,7 @@ export default function Directory({active, open}: {active: string; open: (tab: s
   return <details className="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
     <summary className="cursor-pointer font-semibold">Find a company, employee or candidate</summary>
     <form className="mt-3 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); void search(1); }}>
-      <input type="search" disabled={pending} value={term} placeholder="Name, employee ID or mobile" aria-label="Directory search"
+      <input type="search" disabled={pending} value={term} placeholder="Name, mobile, employee ID, invoice or payment reference" aria-label="Directory search"
         minLength={2} maxLength={80} required className="min-h-11 min-w-0 flex-1 rounded border bg-white px-3"
         onChange={e => { setTerm(e.target.value); setError(false); setResults(undefined); setSelected(undefined); }} />
       <button disabled={pending} className="rounded bg-[#0F2444] px-4 text-white">{pending ? "Searching…" : "Search"}</button>
