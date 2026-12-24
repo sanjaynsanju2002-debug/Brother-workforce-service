@@ -10,12 +10,13 @@ import { formatIndianDateTime } from "@/lib/calendarDate";
 
 type Staff = { id: string; name: string; username: string; role: "operator" | "viewer" | "recruiter" | "attendance" | "finance" | "client"; company_ids?: string[]; disabled: boolean };
 type Gaps = { missing_resumes: number; missing_logos?: number; missing_documents?: number };
-type Coverage = Gaps & { created_at: string; workers: number; resumes: number };
+type Coverage = Gaps & { records: number; record_limit: number; bytes_used: number; byte_limit: number; overdue: boolean; created_at: string; workers: number; resumes: number };
 
 export function BackupCheck() {
   const check = useMutation({ mutationFn: () => apiGet<Coverage>("/admin/backups/coverage") });
   const report = check.data;
   const warning = report && attachmentWarning(report);
+  const usage = report && Math.max(report.records / report.record_limit, report.bytes_used / report.byte_limit);
   return (
     <div className="mt-4 rounded-lg border p-4 text-sm">
       <Button type="button" variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>
@@ -25,6 +26,13 @@ export function BackupCheck() {
         {check.isError && <p role="alert" className="text-red-700">{message(check.error)}</p>}
         {report && <>
           <p>Verified encrypted copy from {formatIndianDateTime(report.created_at)}</p>
+          {report.overdue && <p role="alert" className="text-red-700">Backup overdue by the 26-hour freshness check. Check storage and the scheduler.</p>}
+          {report.byte_limit > 0 && <>
+            <p>{report.records} / {report.record_limit} records · {(report.bytes_used / 1048576).toFixed(1)} / {report.byte_limit / 1048576} MiB uncompressed</p>
+            {usage !== undefined && usage >= 0.7 && <p role="alert" className="text-amber-900">
+              {usage >= 0.95 ? "Critical" : usage >= 0.85 ? "High" : "Warning"} · {Math.floor(usage * 100)}% of a backup limit used. Arrange a larger export before the limit is reached.
+            </p>}
+          </>}
           <p>{report.workers} workers · {report.resumes} résumé files</p>
           <p className={warning ? "font-medium text-amber-900" : "text-emerald-800"}>
             {warning || "No missing attachments detected in this copy."}
