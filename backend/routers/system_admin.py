@@ -26,3 +26,20 @@ async def system_status():
         "review_note": "Review older recruitment profiles for continuing relevance. No automatic deletion is performed.",
         "backup_note": "Business ZIP restore adds missing records only. Verify database snapshots and attachment recovery separately.",
     }
+
+
+# Only these counts are exposed. Never return device tokens, visitor paths or access records.
+RECOVERY_COLLECTIONS = (
+    "attendance_report_deliveries", "attendance_reminder_devices",
+    "employee_portal_access", "invoice_counters", "visits", "journey_events",
+)
+
+
+@router.get("/recovery-counts")
+async def recovery_counts():
+    from fastapi import HTTPException
+    try:
+        counts = {name: await db[name].count_documents({}) for name in RECOVERY_COLLECTIONS}
+    except Exception as exc:
+        raise HTTPException(503, "Database counts unavailable. Try again.") from exc
+    return {"checked_at": datetime.now(timezone.utc), "counts": counts}

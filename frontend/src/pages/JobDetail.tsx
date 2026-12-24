@@ -17,7 +17,7 @@ export default function JobDetail() {
   const [language, setLanguage] = useCandidateLanguage();
   const copy = candidateCopy[language];
   const { jobId } = useParams();
-  useEffect(() => { trackVisit(window.location.pathname); trackJourney("job_view"); return watchContactActions(); }, []);
+  useEffect(() => { trackVisit(window.location.pathname); trackJourney("job_view"); return watchContactActions(); }, [jobId]);
   const job = useQuery({
     queryKey: ["job-detail", jobId],
     queryFn: () => apiGet<Job>(`/jobs/${encodeURIComponent(jobId ?? "")}`),
@@ -28,13 +28,17 @@ export default function JobDetail() {
   const { hash, state } = useLocation();
   const relatedScore = (item: Job) => Number(item.location === state?.location) + 2 * Number(item.skill_category === state?.category);
   useEffect(() => {
-    if (job.data && hash === "#apply") document.getElementById("apply")?.scrollIntoView({ behavior: "instant" });
+    if (job.data?.id && hash === "#apply") document.getElementById("apply")?.scrollIntoView({ behavior: "instant" });
   }, [job.data?.id, hash]);
 
   const closed = job.error instanceof ApiError && job.error.status === 404;
   const alternatives = useQuery({
     queryKey: ["jobs"], queryFn: () => apiGet<Job[]>("/jobs"), enabled: closed,
   });
+
+  const suggestions = closed && alternatives.isSuccess
+    ? alternatives.data.filter(item => item.id !== jobId).sort((a, b) => relatedScore(b) - relatedScore(a)).slice(0, 3)
+    : [];
 
   useEffect(() => {
     const previous = document.title;
@@ -82,18 +86,26 @@ export default function JobDetail() {
         {job.isPending && <p className="rounded-xl bg-white p-8">{copy.loading}</p>}
         {job.isError && (
           <div role="alert" className="rounded-xl border bg-white p-8">
-            <h1 className="text-2xl font-bold">{job.error instanceof ApiError && job.error.status === 404 ? "This opening is no longer available" : "Could not load this opening"}</h1>
-            <p className="mt-3 text-slate-600">{job.error instanceof ApiError && job.error.status === 404 ? "You can see current openings or register your profile for future opportunities." : "Please try again. Our recruitment team can also help by phone or WhatsApp."}</p>
-            {!(job.error instanceof ApiError && job.error.status === 404) && <button type="button" className="mr-5 mt-5 font-semibold text-[#C2410C] underline" onClick={() => job.refetch()}>Try again</button>}
-            <Link to="/#jobs" className="mt-5 inline-block font-semibold text-[#C2410C] underline">View current jobs</Link>
-            <Link to="/#worker-registration" className="ml-4 inline-block font-semibold underline">{copy.registerJob}</Link>
-            {closed && alternatives.data?.filter(item => item.id !== jobId).sort((a,b) => relatedScore(b) - relatedScore(a)).slice(0, 3).map(item =>
-              <Link key={item.id} to={`/jobs/${item.id}`} className="mt-4 block rounded-lg border p-4 hover:bg-slate-50">
+            <h1 className="text-2xl font-bold">{closed ? copy.closedTitle : copy.jobError}</h1>
+            <p className="mt-3 text-slate-600">{closed ? copy.closedHelp : copy.jobHelp}</p>
+            <div className="mt-5 flex flex-wrap gap-4 font-semibold underline">
+              {!closed && <button type="button" disabled={job.isFetching} onClick={() => job.refetch()}>{copy.retry}</button>}
+              <Link to="/#jobs" className="text-[#C2410C]">{copy.allOpenings}</Link>
+              <Link to="/#worker-registration">{copy.registerJob}</Link>
+            </div>
+            {closed && alternatives.isPending && <p role="status" className="mt-4">{copy.loading}</p>}
+            {closed && alternatives.isError && <p className="mt-4">{copy.loadError}{" "}
+              <button type="button" disabled={alternatives.isFetching} className="font-semibold underline" onClick={() => alternatives.refetch()}>{copy.retry}</button>
+            </p>}
+            {closed && alternatives.isSuccess && !suggestions.length && <p className="mt-4">{copy.noJobs}</p>}
+            {closed && suggestions.length > 0 && <h2 className="mt-6 font-bold">{copy.otherJobs}</h2>}
+            {closed && suggestions.map(item =>
+              <Link key={item.id} to={`/jobs/${encodeURIComponent(item.id)}`} state={{ location: item.location, category: item.skill_category }} className="mt-4 block rounded-lg border p-4 hover:bg-slate-50">
                 <strong>{jobText(item.title, language, item.title_kn)}</strong> · {jobText(item.location, language, item.location_kn)}
               </Link>)}
           </div>
         )}
-        {job.data && (
+        {job.data && !closed && (
           <>
             <div className="rounded-2xl bg-[#0F2444] p-7 text-white sm:p-10">
               <p className="text-xs font-bold uppercase tracking-widest text-orange-300">{copy.currentOpening} · {job.data.skill_category}</p>

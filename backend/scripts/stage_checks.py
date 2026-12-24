@@ -47,6 +47,13 @@ async def run(socket):
         await request(owner, "GET", "backups/coverage", 401)
         await request(owner, "POST", "login", json={"pin": pin})
         await request(owner, "GET", "backups/coverage", 409)
+        # Keep raw fields out of the owner diagnostics, including device credentials.
+        from routers.system_admin import RECOVERY_COLLECTIONS
+        for name in RECOVERY_COLLECTIONS:
+            await db[name].insert_one({"_id": "fixture", "private": "never-return"})
+        report = await request(owner, "GET", "system/recovery-counts")
+        assert set(report) == {"counts", "checked_at"}
+        assert report["counts"] == dict.fromkeys(RECOVERY_COLLECTIONS, 1)
         companies = [(await request(owner, "POST", "clients", json={"name": name, "visible": False}))["id"]
                      for name in ("Test factory", "Other factory")]
         cid, other = companies
@@ -61,7 +68,7 @@ async def run(socket):
             c = roles[role] = await session()
             await request(c, "POST", "login", json=dict(username=user["username"], pin=pin))
             for route, allowed in [
-                ("team", ()), ("backups/coverage", ()), ("payroll", ("finance",)),
+                ("team", ()), ("backups/coverage", ()), ("system/recovery-counts", ()), ("payroll", ("finance",)),
                 ("workers?page=1", ("operator", "recruiter", "viewer")),
                 ("client-attendance/companies", ("client",)),
             ]:
