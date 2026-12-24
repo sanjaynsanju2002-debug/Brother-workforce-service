@@ -37,8 +37,16 @@ GUIDES = {
 }
 
 
+KANNADA = {
+    "manufacturing": ("ಉತ್ಪಾದನಾ ಘಟಕಕ್ಕೆ ಸಿಬ್ಬಂದಿ", "ಯಂತ್ರಗಳ ವಿವರ, ಬೇಕಾದ ಕೌಶಲ್ಯ, ಸುರಕ್ಷತಾ ತರಬೇತಿ ಮತ್ತು ಪ್ರತಿ ಪಾಳಿಯ ಕೆಲಸದ ಗುರಿಯನ್ನು ತಿಳಿಸಿ."),
+    "warehouse": ("ಗೋದಾಮಿಗೆ ಸಿಬ್ಬಂದಿ", "ಸರಕುಗಳ ತೂಕ, ಸಾಮಾನು ಎತ್ತುವ ವಿಧಾನ, ಸ್ಕ್ಯಾನರ್ ಬಳಕೆ ಮತ್ತು ಸರಕು ಬರುವ ಹಾಗೂ ಹೊರಡುವ ಸಮಯವನ್ನು ತಿಳಿಸಿ."),
+    "packaging": ("ಪ್ಯಾಕಿಂಗ್ ಕೆಲಸಕ್ಕೆ ಸಿಬ್ಬಂದಿ", "ಉತ್ಪನ್ನದ ಗಾತ್ರ, ಪ್ಯಾಕಿಂಗ್ ವಿಧಾನ, ಲೇಬಲ್ ಪರಿಶೀಲನೆ ಮತ್ತು ಪ್ರತಿ ಪಾಳಿಗೆ ಎಷ್ಟು ಪ್ಯಾಕೆಟ್ ಬೇಕು ಎಂದು ತಿಳಿಸಿ."),
+}
+
+
 def guide(slug, domain):
     service, heading, intro, steps, example = GUIDES[slug]
+    kn_title, kn_note = KANNADA[slug]
     title = service + " in Mysuru"
     url = domain + "/services/" + slug
     schema = json.dumps({"@context":"https://schema.org","@type":"Service","name":title,
@@ -55,8 +63,11 @@ def guide(slug, domain):
 <body><header><a href="/">Brothers Workforce Solutions</a><a href="tel:+919606333542">+91 96063 33542</a></header>
 <main><section><small>MYSURU · EMPLOYER GUIDE</small><h1>{title}</h1><p>{intro}</p>
 <a class="cta" href="/#manpower-request">Request workers</a> <a lang="kn" href="/#manpower-request">ಕೆಲಸಗಾರರನ್ನು ವಿನಂತಿಸಿ</a></section>
+<details lang="kn"><summary>ಕನ್ನಡದಲ್ಲಿ ಓದಿ · {kn_title}</summary>
+<p>{kn_note}</p><p>ಕೆಲಸದ ಸ್ಥಳ, ಪಾಳಿಯ ಸಮಯ, ಬೇಕಾದ ಜನರ ಸಂಖ್ಯೆ ಮತ್ತು ಕೆಲಸ ಪ್ರಾರಂಭಿಸುವ ದಿನಾಂಕವನ್ನು ತಿಳಿಸಿ. ಚರ್ಚೆಯ ನಂತರ ಲಭ್ಯತೆ ಮತ್ತು ದರವನ್ನು ಖಚಿತಪಡಿಸುತ್ತೇವೆ.</p>
+<a href="/#manpower-request">ಸಿಬ್ಬಂದಿಗಾಗಿ ವಿನಂತಿ ಕಳುಹಿಸಿ</a></details>
 <h2>{heading}</h2><ol>{items}</ol>
 <aside><h2>Example enquiry</h2><p>{example}</p>
 <a class="cta" href="https://wa.me/919606333542?text={quote('Hello BWS, I would like to discuss '+title+'.')}">Discuss on WhatsApp</a>
 <p>Include your worksite, required headcount and preferred start date. Availability and rates are confirmed after discussion.</p></aside>
-<footer>{links}<a href="/privacy">Privacy</a></footer></main></body></html>"""
+<footer>{links}<a href="/privacy">Privacy</a></footer></main><script defer src="/guide-events.js"></script></body></html>"""

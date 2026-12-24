@@ -8,7 +8,7 @@ from lib.db import db
 from lib.submission_limits import limit_submission
 
 router = APIRouter()
-EventName = Literal["candidate_start", "candidate_saved", "employer_start", "employer_saved", "call_click", "whatsapp_click", "job_view"]
+EventName = Literal["candidate_start", "candidate_saved", "employer_start", "employer_saved", "call_click", "whatsapp_click", "job_view", "guide_request"]
 class Event(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event: EventName

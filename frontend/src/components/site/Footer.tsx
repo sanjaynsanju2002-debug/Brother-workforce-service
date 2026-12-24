@@ -57,12 +57,12 @@ export default function Footer() {
               </a>
             </li>
           </ul>
-          <p className="mt-4 text-xs text-slate-500">GST No: {BRAND.gst}</p>
-          <p className="mt-1 text-xs text-slate-500">Licensed Labour Contractor · Licence details on request</p>
-          <p className="mt-1 text-xs text-slate-500">Establishment Reg. No: {BRAND.establishmentRegistrationNumber}</p>
+          <p className="mt-4 text-xs text-slate-400">GST No: {BRAND.gst}</p>
+          <p className="mt-1 text-xs text-slate-400">Licensed Labour Contractor · Licence details on request</p>
+          <p className="mt-1 text-xs text-slate-400">Establishment Reg. No: {BRAND.establishmentRegistrationNumber}</p>
         </div>
       </div>
-      <div className="border-t border-slate-800 py-5 text-center text-xs text-slate-500">
+      <div className="border-t border-slate-800 py-5 text-center text-xs text-slate-400">
         © {new Date().getFullYear()} {BRAND.name}. All rights reserved.
       </div>
     </footer>
