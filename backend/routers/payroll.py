@@ -6,6 +6,7 @@ import re
 from datetime import datetime, timezone
 from uuid import NAMESPACE_URL, uuid5
 
+from lib.close import editable
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import AwareDatetime
 from pymongo.errors import DuplicateKeyError
@@ -115,6 +116,7 @@ async def list_payroll(company_id: str | None = Query(default=None, max_length=8
 
 @router.post("", response_model=Payroll)
 async def save_payroll(payload: PayrollSave, request: Request):
+    await editable(payload.month)
     if payload.locked_attendance_refs is not None:
         if request.state.admin["role"]!="owner": raise HTTPException(403,"Only the owner may approve locked-attendance financial drafts")
         from lib.attendance_management import period_guard
@@ -230,6 +232,7 @@ async def delete_payroll(run_id: str, revision: int = Query(ge=1), updated_at: A
     if not doc:
         raise HTTPException(404, "Payroll not found")
     saved = record_model(doc)
+    await editable(saved.month)
     if doc.get("salary_payments"):
         raise HTTPException(409, "Payroll with a salary payment history must be kept. Correct entries in the Salary Payments register.")
     conflict = "This payroll changed in another session. Refresh saved payroll before deleting it."

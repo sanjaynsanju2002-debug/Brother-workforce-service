@@ -11,6 +11,7 @@ from uuid import UUID
 from typing import Literal
 
 from bson.binary import Binary
+from lib.close import editable
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pymongo import ReturnDocument
@@ -203,6 +204,7 @@ async def list_expenses(month: str = Query(pattern=MONTH_PATTERN), page: int = Q
 
 @router.post("", response_model=Expense)
 async def create_expense(request: Request, request_id: UUID = Form(), form: dict = Depends(expense_form)):
+    await editable(form["values"]["month"])
     values, bill = form["values"], form["bill"]
     tracked = settlement_values(values, form["settlement"], form["payment_date"], form["payment_method"], form["payment_reference"], request_id, request.state.admin["name"])
     hash_values = {**values, **{key: form[key] for key in ("settlement", "payment_date", "payment_method", "payment_reference")}} if form["settlement"] is not None else values
@@ -229,7 +231,9 @@ async def create_expense(request: Request, request_id: UUID = Form(), form: dict
 
 @router.put("/{expense_id}", response_model=Expense)
 async def update_expense(expense_id: UUID, request: Request, revision: int = Form(ge=1), form: dict = Depends(expense_form)):
+    await editable(form["values"]["month"])
     old = await db.expenses.find_one({"id": str(expense_id)}, {"bill_data": 0})
+    if old: await editable(old.get("month") or old["expense_date"][:7])
     if not old:
         raise HTTPException(404, "Expense not found")
     values = form["values"]
@@ -307,7 +311,8 @@ async def download_bill(expense_id: UUID):
 
 @router.delete("/{expense_id}", response_model=Ok)
 async def delete_expense(expense_id: UUID, revision: int = Query(ge=1)):
-    doc = await db.expenses.find_one({"id": str(expense_id)}, {"payments": 1})
+    doc = await db.expenses.find_one({"id": str(expense_id)}, {"payments": 1,"month":1,"expense_date":1})
+    if doc: await editable(doc.get("month") or doc["expense_date"][:7])
     if doc and doc.get("payments"):
         raise HTTPException(409, "Keep expenses with payment history. Void incorrect payments instead.")
     result = await db.expenses.delete_one({"_id": str(expense_id), "revision": revision})

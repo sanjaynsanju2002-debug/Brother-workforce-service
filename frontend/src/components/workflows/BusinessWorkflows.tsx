@@ -8,7 +8,7 @@ import { DateInput } from "@/components/ui/date-input";
 import { Field, Heading, Problem, QueryStatus } from "@/components/operations/Common";
 import { apiGet, apiPut } from "@/lib/api";
 import { operationError, selectClass } from "@/lib/operations";
-import { indiaToday, monthLabel, previousMonth } from "@/lib/finance";
+import { indiaToday, monthLabel, previousMonth, rupees } from "@/lib/finance";
 
 const ROOT = "/admin/workflows";
 export type Pending = { dirty: boolean; busy: boolean };
@@ -70,12 +70,14 @@ export function DailyWork({ onNavigate, onPendingChange }: Navigation) {
 
 type ReviewRecord = { revision: number; notes: string; reviewed_by: string; updated_at: string };
 type ReviewStep = { id: string; title: string; tab: string; detail: string; reviewed: boolean; record: ReviewRecord | null };
-type ReviewData = { month: string; fingerprint: string; period_ended: boolean; completed: boolean; steps: ReviewStep[] };
+type ReviewData = { closed?:boolean; contributions?:Record<string,string>; month: string; fingerprint: string; period_ended: boolean; completed: boolean; steps: ReviewStep[] };
 export function MonthlyReview({ onNavigate, onPendingChange }: Navigation) {
   const [month, setMonth] = useState(previousMonth(indiaToday()));
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState("");
   const query = useQuery({ queryKey: ["workflows", "review", month], queryFn: () => apiGet<ReviewData>(`${ROOT}/month-review?month=${month}`) });
+  const close=useMutation({mutationFn:(review:ReviewData)=>apiPut(ROOT+"/financial-close?"+new URLSearchParams({month:review.month,lock:String(!review.closed),fingerprint:review.fingerprint}),{}),
+    onSuccess:()=>{setProblem("");void query.refetch()},onError:e=>setProblem(operationError(e))});
   const save = useMutation({ mutationFn: (step: ReviewStep) => apiPut(`${ROOT}/month-review/${month}/${step.id}`, { fingerprint: query.data!.fingerprint, notes: notes[step.id]?.trim(), revision: step.record?.revision ?? null }),
     onSuccess: (_, step) => { setNotes(old => { const next = { ...old }; delete next[step.id]; return next; }); setProblem(""); void query.refetch(); }, onError: error => setProblem(operationError(error)) });
   const dirty = Object.values(notes).some(Boolean);
@@ -85,6 +87,14 @@ export function MonthlyReview({ onNavigate, onPendingChange }: Navigation) {
     <div className={`${box} flex flex-wrap items-end gap-4`}><Field label="Review month"><DateInput type="month" required aria-label="Review month" value={month} disabled={save.isPending} onValueChange={v => { if (!v) return; if (!dirty || window.confirm("Discard unsaved review notes before changing month?")) { setMonth(v); setNotes({}); setProblem(""); } }} /></Field><Button variant="outline" disabled={save.isPending || query.isFetching} onClick={() => void query.refetch()}>Refresh evidence</Button></div>
     <Problem text={problem} /><QueryStatus pending={query.isPending} error={query.error} retry={() => query.refetch()} />
     {query.data && !query.isError && <><div className={`${box} border-orange-200 bg-orange-50`}><p className="font-semibold">{monthLabel(month)} · {query.data.steps.filter(s => s.reviewed).length} of {query.data.steps.length} steps reviewed</p><p className="mt-2 text-sm">{query.data.completed ? "Month review completed for the current source records." : !query.data.period_ended ? "This month has not ended. You can review current records; the checklist cannot be completed yet." : "Review each area and record findings or any unresolved items."}</p><p className="mt-2 text-sm text-slate-600">This records your review; it does not lock the books, certify accuracy or settle balances. Changes to source records require a fresh review. Use the linked editors to resolve discrepancies.</p></div>
+      {query.data.contributions && <section className={box+" space-y-4"}>
+        <h2 className="font-semibold">Agency payroll and service-month tax summary</h2>
+        <p className="text-sm text-slate-600">Saved registers and dated service months only. Verify rates, eligibility, credits and filing periods with your accountant before filing.</p>
+        <dl className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">{Object.entries(query.data.contributions).map(([key,value])=><div key={key} className="rounded-lg bg-slate-50 p-3"><dt className="text-xs uppercase">{key.replaceAll("_"," ")}</dt><dd className="font-semibold">{rupees(value)}</dd></div>)}</dl>
+        <p>Payroll, invoice and expense records · {query.data.closed?"Closed":"Open"}</p>
+        <p className="text-sm">Close an ended month after review to prevent editing these records. Receipts and payments can still be recorded. Close bank and attendance separately.</p>
+        <Button disabled={close.isPending||query.isFetching||dirty||(!query.data.completed&&!query.data.closed)} onClick={()=>{const r=query.data!;if(confirm((r.closed?"Reopen ":"Close ")+monthLabel(r.month)+" for edits?"))close.mutate(r);}}>{query.data.closed?"Reopen financial records":"Close financial records"}</Button>
+      </section>}
       {query.data.steps.map(step => <article key={step.id} className={`${box} space-y-3`}><div className="flex flex-wrap items-start justify-between gap-3"><h2 className="text-lg font-semibold">{step.title}</h2><span className={`rounded-full px-3 py-1 text-sm ${step.reviewed ? "bg-green-50 text-green-900" : "bg-orange-50 text-orange-900"}`}>{step.reviewed ? "Reviewed" : step.record ? "Records changed · review again" : "Needs review"}</span></div><p className="text-sm leading-relaxed text-slate-600">{step.detail}</p>
         {step.record && <p className="text-sm text-slate-500">Previous review by {step.record.reviewed_by}: {step.record.notes}</p>}
         <Field label="Review findings / unresolved items"><Textarea aria-label={`${step.title} notes`} maxLength={1000} disabled={save.isPending} value={notes[step.id] ?? ""} onChange={e => setNotes(old => ({ ...old, [step.id]: e.target.value }))} placeholder="Record what you checked and any outstanding differences." /></Field>

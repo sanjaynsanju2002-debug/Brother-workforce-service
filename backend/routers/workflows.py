@@ -11,6 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 from lib.auth import require_owner
+from lib.close import closed, contributions
 from lib.db import db
 from lib.enquiries import due_enquiries
 from lib.invoices import InvoiceInput, InvoiceLine, InvoiceProfile, InvoiceTotals, calculate_invoice
@@ -141,7 +142,7 @@ async def review_evidence(month):
     by_step = {r["step"]: r for r in saved}
     steps = [{"id": k, "title": title, "tab": tab, "detail": details[k], "record": by_step.get(k),
               "reviewed": by_step.get(k, {}).get("fingerprint") == fingerprint} for k, (title, tab) in STEPS.items()]
-    return {"month": month, "fingerprint": fingerprint, "period_ended": last < today(), "steps": steps,
+    return {"contributions":contributions(payrolls,period_invoices), "closed":await closed(month), "month": month, "fingerprint": fingerprint, "period_ended": last < today(), "steps": steps,
             "completed": last < today() and all(s["reviewed"] for s in steps)}
 
 
@@ -276,3 +277,14 @@ async def quotation_pdf(quote_id: UUID):
     totals = calculate_invoice(quote_invoice(quote, {"name": quote.company_name}, quote.quote_date.isoformat()[:7]))
     content = await run_in_threadpool(export_quotation_pdf, quote, totals)
     return Response(content, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{q["number"]}.pdf"', "Cache-Control": "private, no-store"})
+
+
+@router.put("/financial-close")
+async def financial_close(request:Request, month:str=Query(pattern=MONTH_PATTERN), lock:bool=Query(), fingerprint:str=Query(min_length=64,max_length=64)):
+    evidence=await review_evidence(month)
+    if fingerprint!=evidence["fingerprint"] or (lock and not evidence["completed"]):
+        raise HTTPException(409,"Refresh and complete the review for this ended month first.")
+    key="close:"+month
+    await db.settings.update_one({"id":key},{"$set":{"id":key,"closed":lock},
+        "$push":{"history":{"at":today(),"actor":request.state.admin["name"],"closed":lock,"fingerprint":fingerprint}}},upsert=True)
+    return {"closed":lock}
