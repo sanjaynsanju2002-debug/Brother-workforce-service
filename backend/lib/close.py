@@ -20,3 +20,21 @@ def contributions(payrolls,invoices):
     def total(rows,field):
         return money(sum((amount(p["totals"].get(field,0)) for p in rows),amount(0)))
     return {**{k:total(agency,k) for k in keys},**{k:total(invoices,k) for k in ["subtotal","cgst_amount","sgst_amount","gst_amount"]}}
+
+
+def register_checks(payrolls):
+    """Compare saved line sums to register totals without recalculating historical rates."""
+    from lib.ledger import amount
+    fields = ("gross_wages", "payable", "pf_deduction", "esi_deduction",
+              "pf_employer_contribution", "esi_employer_contribution")
+    exceptions = 0
+    for row in payrolls:
+        lines = row.get("lines") or []
+        totals = row.get("totals") or {}
+        if not lines or any(
+            totals.get(key) is None or any(line.get(key) is None for line in lines)
+            or sum(amount(line[key]) for line in lines) != amount(totals[key])
+            for key in fields
+        ):
+            exceptions += 1
+    return {"checked": len(payrolls), "exceptions": exceptions}

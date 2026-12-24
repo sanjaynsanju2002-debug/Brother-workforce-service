@@ -33,3 +33,13 @@ def test_summary_excludes_client_payroll():
     p={"totals":{"pf_deduction":"99.39","pf_employer_contribution":"42.25"}}
     data=contributions([p,dict(p,cost_responsibility="Client")],[{"totals":{"gst_amount":"13.20"}}])
     assert data["pf_deduction"]=="99.39" and data["gst_amount"]=="13.20"
+
+
+def test_register_checks_compare_every_line():
+    from lib.close import register_checks
+    line = dict.fromkeys(("gross_wages", "payable", "pf_deduction", "esi_deduction",
+                          "pf_employer_contribution", "esi_employer_contribution"), "0.10")
+    totals = dict.fromkeys(line, "0.20")
+    register = {"lines": [line, line], "totals": totals}
+    assert register_checks([register, {}, dict(register, totals=dict(totals, payable="0.21"))]) == {
+        "checked": 3, "exceptions": 2}

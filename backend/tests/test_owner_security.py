@@ -30,3 +30,21 @@ async def test_owner_enrollment_and_atomic_recovery():
     for code in ("", setup["codes"][0], pyotp.TOTP(setup["secret"]).now()):
         with pytest.raises(HTTPException):
             await check_factor(db, code)
+
+
+@pytest.mark.asyncio
+async def test_rotate_requires_new_authenticator_step():
+    from lib.owner_security import rotate
+    db = SimpleNamespace(admin_sessions=AsyncMock(), settings=AsyncMock())
+    secret = pyotp.random_base32()
+    db.settings.find_one.return_value = {"totp_secret": secret}
+    with pytest.raises(HTTPException):
+        await rotate(db, "session", "x"*20)
+    db.settings.update_one.assert_not_awaited()
+    codes = (await rotate(db, "session", pyotp.TOTP(secret).now()))["codes"]
+    query, update = db.settings.update_one.await_args.args
+    assert query["totp_step"]["$lt"] == update["$set"]["totp_step"]
+    assert update["$set"]["recovery_hashes"] == [digest(c) for c in codes]
+    db.settings.update_one.return_value.modified_count = 0
+    with pytest.raises(HTTPException):
+        await rotate(db, "session", pyotp.TOTP(secret).now())

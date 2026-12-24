@@ -102,6 +102,11 @@ async def change_security(
 
     response.headers["Cache-Control"] = "no-store"
     token = request.state.session_hash
+    if action == "rotate":
+        from lib.owner_security import rotate
+        from lib.submission_limits import limit_submission
+        await limit_submission(db, request, "rotate", limit=5)
+        return await rotate(db, token, str(body.get("code", "")).strip())
     if action == "begin":
         return await begin(db, token)
     if action == "confirm":
