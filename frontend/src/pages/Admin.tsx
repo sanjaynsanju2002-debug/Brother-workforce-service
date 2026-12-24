@@ -6,7 +6,6 @@ import { allowedTab } from "@/lib/adminNavigation";
 import { DashboardTheme, DashboardThemeToggle } from "@/components/dashboard/DashboardTheme";
 import AdminNotificationCenter from "@/components/dashboard/AdminNotificationCenter";
 import { DailyWork, MonthlyReview } from "@/components/workflows/BusinessWorkflows";
-import { Quotations } from "@/components/workflows/Quotations";
 import type { InvoiceDraftSeed } from "@/components/site/Invoices";
 import ArnaChat from "@/components/dashboard/ArnaChat";
 import { jobSaveError } from "@/lib/jobValidation";
@@ -56,6 +55,7 @@ import type { AdminStats, AdminCompanyRequest, EnquiryAging, Job, JobApplication
 const EMPTY_FILTERS = { skill_category: "", location: "", availability: "", status: "", q: "" };
 const EMPTY_JOB: JobCreate = { title: "", location: "Mysore, Karnataka", skill_category: "Skilled", openings: 1 };
 
+const Quotations = lazy(() => import("@/components/workflows/Quotations").then(m=>({default:m.Quotations})));
 const CashPlanning = lazy(() => import("@/components/workflows/CashPlanning"));
 const EmployeeServicesAdmin = lazy(() => import("@/components/workflows/EmployeeServices"));
 const EmailSettings = lazy(() => import("@/components/site/EmailSettings"));

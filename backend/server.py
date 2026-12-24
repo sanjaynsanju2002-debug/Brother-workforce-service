@@ -36,6 +36,8 @@ async def lifespan(app: FastAPI):
     app.state.database_ready = True
     from lib.integrity import monitor
     monitor_task = asyncio.create_task(monitor(db))
+    from lib.morning_report import scheduler as morning_scheduler
+    morning_task = asyncio.create_task(morning_scheduler(db))
     from lib.attendance_report_email import attendance_report_scheduler
     report_scheduler_enabled = os.environ.get("ATTENDANCE_REPORT_SCHEDULER_ENABLED", "true").lower() not in {"0", "false", "no"}
     app.state.attendance_report_task = asyncio.create_task(attendance_report_scheduler()) if report_scheduler_enabled else None
@@ -43,6 +45,9 @@ async def lifespan(app: FastAPI):
     app.state.backup_task = asyncio.create_task(backup_scheduler()) if backup_configured() else None
     yield
     monitor_task.cancel()
+    morning_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await morning_task
     with suppress(asyncio.CancelledError):
         await monitor_task
     if app.state.backup_task:

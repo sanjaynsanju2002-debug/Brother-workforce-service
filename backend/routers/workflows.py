@@ -288,3 +288,8 @@ async def financial_close(request:Request, month:str=Query(pattern=MONTH_PATTERN
     await db.settings.update_one({"id":key},{"$set":{"id":key,"closed":lock},
         "$push":{"history":{"at":today(),"actor":request.state.admin["name"],"closed":lock,"fingerprint":fingerprint}}},upsert=True)
     return {"closed":lock}
+
+
+@router.get("/morning-reports")
+async def morning_reports():
+    return await db.management_reports.find({}, {"_id": 0}).sort("date", -1).to_list(31)
