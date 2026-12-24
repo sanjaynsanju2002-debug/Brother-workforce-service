@@ -88,7 +88,7 @@ def guide(slug, domain):
 <main><section><small>MYSURU · EMPLOYER GUIDE</small><h1>{title}</h1><p>{intro}</p>
 <a class="cta" href="/#manpower-request">Request workers</a> <a lang="kn" href="/#manpower-request">ಕೆಲಸಗಾರರನ್ನು ವಿನಂತಿಸಿ</a></section>
 <details lang="kn"><summary>ಕನ್ನಡದಲ್ಲಿ ಓದಿ · {kn_title}</summary>
-<p>{kn_note}</p>{kn_content}
+<h2>{kn_title}</h2><p>{kn_note}</p>{kn_content}
 <h3>ವಿಚಾರಣೆಯ ಉದಾಹರಣೆ</h3><p>{kn_example}</p>
 <a href="https://wa.me/919606333542?text={quote('ನಮಸ್ಕಾರ, ' + kn_title + ' ಬೇಕು. ವಿವರಗಳನ್ನು ಚರ್ಚಿಸೋಣ.')}">ವಾಟ್ಸಾಪ್‌ನಲ್ಲಿ ಚರ್ಚಿಸಿ</a><p>ಕೆಲಸದ ಸ್ಥಳ, ಪಾಳಿಯ ಸಮಯ, ಬೇಕಾದ ಜನರ ಸಂಖ್ಯೆ ಮತ್ತು ಕೆಲಸ ಪ್ರಾರಂಭಿಸುವ ದಿನಾಂಕವನ್ನು ತಿಳಿಸಿ. ಚರ್ಚೆಯ ನಂತರ ಲಭ್ಯತೆ ಮತ್ತು ದರವನ್ನು ಖಚಿತಪಡಿಸುತ್ತೇವೆ.</p>
 <a href="/#manpower-request">ಸಿಬ್ಬಂದಿಗಾಗಿ ವಿನಂತಿ ಕಳುಹಿಸಿ</a></details>

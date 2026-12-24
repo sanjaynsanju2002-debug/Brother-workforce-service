@@ -45,3 +45,48 @@ async def aclient():
 
 
 # --- app-specific fixtures below this line ---
+
+
+@pytest.fixture(autouse=True)
+def fake_collection_retention(monkeypatch):
+    """Adapt the in-memory API test stores to the transaction interface."""
+    from lib import recycle
+    from motor.motor_asyncio import AsyncIOMotorDatabase
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    original = recycle.remove
+
+    async def remove(store, name, selector):
+        if isinstance(store, AsyncIOMotorDatabase):
+            return await original(store, name, selector)
+        collection = getattr(store, name)
+
+        async def pop(query, session):
+            row = await collection.find_one(query)
+            result = await collection.delete_one(query)
+            return row if result.deleted_count else None
+
+        class Session:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                pass
+
+            async def with_transaction(self, operation):
+                return await operation(self)
+
+        archive = AsyncMock()
+        adapter = SimpleNamespace(client=SimpleNamespace(start_session=AsyncMock(return_value=Session())),
+                                  recycle=archive)
+        setattr(adapter, name, SimpleNamespace(find_one_and_delete=pop))
+        result = await original(adapter, name, selector)
+        if result.deleted_count:
+            archive.insert_one.assert_awaited_once()
+            assert archive.insert_one.await_args.args[0]["kind"] == name
+        else:
+            archive.insert_one.assert_not_awaited()
+        return result
+
+    monkeypatch.setattr(recycle, "remove", remove)

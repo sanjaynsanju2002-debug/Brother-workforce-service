@@ -315,7 +315,8 @@ async def delete_expense(expense_id: UUID, revision: int = Query(ge=1)):
     if doc: await editable(doc.get("month") or doc["expense_date"][:7])
     if doc and doc.get("payments"):
         raise HTTPException(409, "Keep expenses with payment history. Void incorrect payments instead.")
-    result = await db.expenses.delete_one({"_id": str(expense_id), "revision": revision})
+    from lib.recycle import remove
+    result = await remove(db, "expenses", {"_id": str(expense_id), "revision": revision})
     if not result.deleted_count:
         raise HTTPException(409, "This expense changed or was removed. Refresh the list before deleting it.")
     return Ok(ok=True)

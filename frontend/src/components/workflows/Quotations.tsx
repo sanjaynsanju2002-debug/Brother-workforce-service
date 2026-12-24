@@ -365,7 +365,7 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
     <div className={panel}>
       <h2 className="text-lg font-semibold">Saved quotations</h2>
       {remove.isError && <Problem text={operationError(remove.error)} />}
-      {remove.isSuccess && <p role="status" className="text-sm text-green-800">Quotation deleted.</p>}
+      {remove.isSuccess && <p role="status" className="text-sm text-green-800">Quotation moved to the recycle bin.</p>}
       {quotes.data?.some(quote => quote.status === "Approved") && <div className="max-w-xs"><Field label="Service month for invoice draft">
         <DateInput required type="month" aria-label="Quotation invoice service month" value={month} disabled={busy} onValueChange={v => { if (v) setMonth(v); }} />
       </Field></div>}
@@ -392,7 +392,7 @@ export function Quotations({ onInvoiceDraft, onPendingChange }: {
           <Button type="button" variant="outline" className="border-red-200 text-red-700 hover:bg-red-50" disabled={busy}
             aria-label={`Delete quotation ${quote.number}`} onClick={() => {
               const unsaved = dirty && quote.id === id ? "\nUnsaved edits to this quotation will also be discarded." : "";
-              if (window.confirm(`Permanently delete quotation ${quote.number} for ${quote.company_name}?${unsaved}`)) remove.mutate(quote);
+              if (window.confirm(`Move to the 30-day recycle bin · quotation ${quote.number} for ${quote.company_name}?${unsaved}`)) remove.mutate(quote);
             }}>
             <Trash2 className="size-4" />{remove.isPending && remove.variables?.id === quote.id ? "Deleting…" : "Delete quotation"}
           </Button>

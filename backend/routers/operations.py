@@ -555,7 +555,8 @@ async def download_document(document_id: UUID):
 
 @router.delete("/documents/{document_id}", status_code=204)
 async def delete_document(document_id: UUID, revision: int = Query(ge=1)):
-    result = await db.documents.delete_one({"id": str(document_id), "revision": revision})
+    from lib.recycle import remove
+    result = await remove(db, "documents", {"id": str(document_id), "revision": revision})
     if not result.deleted_count:
         raise HTTPException(409, CONFLICT)
     return Response(status_code=204)

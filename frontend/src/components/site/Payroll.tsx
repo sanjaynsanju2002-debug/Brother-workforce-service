@@ -44,7 +44,7 @@ export default function Payroll({ initialCompanyId = "", initialMonth, guided = 
       void qc.invalidateQueries({ queryKey: ["admin-profit-loss"] });
       void qc.invalidateQueries({ queryKey: ["balance-sheet"] });
       void qc.invalidateQueries({ queryKey: ["ops"] });
-      toast.success(`Payroll for ${record.company_name} · ${monthLabel(record.month)} deleted`);
+      toast.success(`Payroll for ${record.company_name} · ${monthLabel(record.month)} moved to the recycle bin`);
     },
     onError: (error) => { void qc.invalidateQueries({ queryKey: ["payroll-history"] }); toast.error(payrollError(error)); },
   });
@@ -61,7 +61,7 @@ export default function Payroll({ initialCompanyId = "", initialMonth, guided = 
   const confirmDelete = (record: PayrollSummary) => {
     if (working) return;
     const unsaved = dirty && companyId === record.company_id && month === record.month ? " Unsaved changes to this payroll will also be discarded." : "";
-    if (window.confirm(`Permanently delete saved payroll for ${record.company_name} — ${monthLabel(record.month)}? This cannot be undone.${unsaved}`)) remove.mutate(record);
+    if (window.confirm(`Move to the 30-day recycle bin · saved payroll for ${record.company_name} — ${monthLabel(record.month)}?${unsaved}`)) remove.mutate(record);
   };
   const discard = () => !dirty || window.confirm("Discard the unsaved payroll changes?");
   const reload = async () => {

@@ -188,7 +188,7 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
       qc.invalidateQueries({ queryKey: ["admin-profit-loss"] });
       void qc.invalidateQueries({ queryKey: ["balance-sheet"] });
       qc.invalidateQueries({ queryKey: ["ops", "profitability"] });
-      toast.success(`${invoice.invoice_number} deleted`);
+      toast.success(`${invoice.invoice_number} moved to the recycle bin`);
     },
     onError: (error) => { qc.invalidateQueries({ queryKey: ["invoices"] }); toast.error(errorMessage(error)); },
   });
@@ -200,7 +200,7 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
   const busy = removeCompany.isPending || save.isPending || addCompany.isPending || remove.isPending;
   const confirmDelete = (invoice: Invoice) => {
     const unsaved = saved?.id === invoice.id && dirty ? " Unsaved changes to this invoice will also be discarded." : "";
-    if (window.confirm(`Permanently delete invoice ${invoice.invoice_number} for ${invoice.client_name}? This cannot be undone.${unsaved}`)) remove.mutate(invoice);
+    if (window.confirm(`Move to the 30-day recycle bin · invoice ${invoice.invoice_number} for ${invoice.client_name}?${unsaved}`)) remove.mutate(invoice);
   };
   const discardChanges = () => !dirty || window.confirm("Discard the unsaved changes to this invoice?");
   function startForCompany(company?: Company, mode: InvoiceBillingMode = form.billing_mode) {

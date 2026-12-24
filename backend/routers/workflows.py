@@ -236,7 +236,8 @@ async def save_quotation(quote_id: UUID, payload: QuoteInput):
 @router.delete("/quotations/{quote_id}", status_code=204)
 async def delete_quotation(quote_id: UUID, revision: int = Query(ge=1)):
     record_id = str(quote_id)
-    result = await db.quotations.delete_one({"id": record_id, "revision": revision})
+    from lib.recycle import remove
+    result = await remove(db, "quotations", {"id": record_id, "revision": revision})
     if not result.deleted_count:
         if not await db.quotations.find_one({"id": record_id}, {"_id": 1}):
             raise HTTPException(404, "Quotation not found")

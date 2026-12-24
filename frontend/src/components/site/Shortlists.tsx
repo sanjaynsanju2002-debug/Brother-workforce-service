@@ -54,7 +54,7 @@ export default function Shortlists({ pin }: { pin: string }) {
     onSuccess: () => {
       setOpenId(null);
       refresh();
-      toast.success("Shortlist deleted");
+      toast.success("Shortlist moved to the recycle bin");
     },
   });
 
@@ -153,7 +153,8 @@ export default function Shortlists({ pin }: { pin: string }) {
                     <Button
                       size="icon-sm"
                       variant="destructive"
-                      onClick={() => removeList.mutate(sl.id)}
+                      aria-label={`Move ${sl.name} to recycle bin`}
+                      onClick={() => { if (window.confirm("Move this shortlist to the 30-day recycle bin?")) removeList.mutate(sl.id); }}
                       data-testid={`shortlist-delete-${sl.id}`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />

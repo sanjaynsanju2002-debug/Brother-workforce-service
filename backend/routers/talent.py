@@ -97,7 +97,8 @@ async def shortlist_workers(sl_id: str) -> list[Worker]:
 
 @router.delete("/shortlists/{sl_id}", response_model=Ok)
 async def delete_shortlist(sl_id: str) -> Ok:
-    res = await db.shortlists.delete_one({"id": sl_id})
+    from lib.recycle import remove
+    res = await remove(db, "shortlists", {"id": sl_id})
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Shortlist not found")
     return Ok(ok=True)
