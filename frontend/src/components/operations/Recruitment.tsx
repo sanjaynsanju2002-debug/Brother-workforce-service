@@ -1,3 +1,4 @@
+import {matchesProfile,sharedPhone,upcoming} from "./recruitmentTools";
 import { useDraftGuard, type LeaveGuard } from "./useDraftGuard";
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -37,11 +38,23 @@ export default function Recruitment({ prepare, guard }: { guard?: LeaveGuard; pr
   const items = (query.data ?? []).filter((r) => (!stage || r.stage === stage) && `${r.worker_name} ${r.company_name} ${r.job_title} ${r.shortlist_name} ${r.notes}`.toLowerCase().includes(search.toLowerCase()));
   const visible = due ? items.filter(r => r.follow_up_date && !["Joined", "Rejected", "Withdrawn"].includes(r.stage) &&
     (due === "today" ? r.follow_up_date === today : r.follow_up_date < today)).sort((a, b) => a.follow_up_date.localeCompare(b.follow_up_date)) : items;
-  const candidates = (workers.data ?? []).filter((w) => w.id === form.worker_id || w.status !== "Archived" && `${w.full_name} ${w.mobile ?? ""} ${w.education ?? ""}`.toLowerCase().includes(workerSearch.toLowerCase()));
+  const candidates = (workers.data ?? []).filter(w=>w.id===form.worker_id || matchesProfile(w,workerSearch));
+  const selected = workers.data?.find(w=>w.id===form.worker_id);
+  const shared = sharedPhone(workers.data??[],selected);
+  const agenda = upcoming(query.data??[],today);
   return <section className="space-y-5" data-testid="recruitment-panel"><Heading title="Recruitment Progress" text="Track interviews, selections and joining for people already in Talent Bank. Link each record to a company, job or shortlist, and set the next follow-up."><Button type="button" variant="outline" size="sm" onClick={() => query.refetch()}>Refresh records</Button></Heading>
+    {query.isSuccess && <details className={box} open={agenda.length>0}>
+      <summary className="cursor-pointer font-semibold">Next seven days · {agenda.length} scheduled events</summary>
+      <p className="my-2 text-xs text-slate-600">All active cases, including today. Choose an event to filter the progress list.</p>
+      {agenda.map(e=><button key={e.row.id+e.label} type="button" className="flex w-full flex-wrap items-center justify-between gap-2 border-t py-3 text-left text-sm" onClick={()=>{
+        setSearch(e.row.worker_name);setDue("");setStage(e.row.stage);
+        document.getElementById("recruitment-stages")?.scrollIntoView();
+      }}><span><strong>{e.row.worker_name}</strong> · {e.row.company_name||e.row.job_title||e.row.shortlist_name}</span><span>{e.label} · {formatIndianDate(e.date)}</span></button>)}
+    </details>}
     <form ref={formRef} className={`${box} space-y-4`} onSubmit={(e) => { e.preventDefault(); save.mutate(); }}><h2 className="font-semibold">{form.revision ? "Update recruitment" : "Track a candidate"}</h2><Problem text={problem} /><fieldset disabled={save.isPending} className="grid min-w-0 gap-4 sm:grid-cols-2">
-      <Field label="Find a candidate"><Input aria-label="Find recruitment candidate" placeholder="Name, phone or qualification" value={workerSearch} onChange={(e) => setWorkerSearch(e.target.value)} disabled={!!form.revision} /></Field>
+      <Field label="Find a candidate"><Input aria-label="Find recruitment candidate" placeholder="Name, phone, skill or qualification" value={workerSearch} onChange={(e) => setWorkerSearch(e.target.value)} disabled={!!form.revision} /></Field>
       <Field label="Talent Bank candidate *"><select required aria-label="Recruitment candidate" className={selectClass} disabled={!!form.revision} value={form.worker_id} onChange={(e) => setForm({ ...form, worker_id: e.target.value })}><option value="">Select candidate</option>{form.revision && !candidates.some((w) => w.id === form.worker_id) && <option value={form.worker_id}>Saved candidate profile</option>}{candidates.map((w) => <option key={w.id} value={w.id}>{w.full_name} · {w.education || "Qualification not set"} · {w.mobile}</option>)}</select></Field>
+      {!!shared && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 sm:col-span-2">This phone also appears on {shared} other profile(s). Confirm the person before saving. Family members may share a number.</p>}
       <Field label="Company"><select aria-label="Recruitment company" className={selectClass} disabled={!!form.revision} value={form.company_id} onChange={(e) => setForm({ ...form, company_id: e.target.value })}><option value="">Select company (optional)</option>{form.revision && form.company_id && !companies.data?.some((c) => c.id === form.company_id) && <option value={form.company_id}>Saved company</option>}{companies.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
       <Field label="Job"><select aria-label="Recruitment job" className={selectClass} disabled={!!form.revision} value={form.job_id} onChange={(e) => setForm({ ...form, job_id: e.target.value })}><option value="">Select job (optional)</option>{form.revision && form.job_id && !jobs.data?.some((j) => j.id === form.job_id) && <option value={form.job_id}>Saved job</option>}{jobs.data?.map((j) => <option key={j.id} value={j.id}>{j.title}</option>)}</select></Field>
       <Field label="Shortlist"><select aria-label="Recruitment shortlist" className={selectClass} disabled={!!form.revision} value={form.shortlist_id} onChange={(e) => setForm({ ...form, shortlist_id: e.target.value })}><option value="">Select shortlist (optional)</option>{form.revision && form.shortlist_id && !lists.data?.some((l) => l.id === form.shortlist_id) && <option value={form.shortlist_id}>Saved shortlist</option>}{lists.data?.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>
@@ -52,7 +65,7 @@ export default function Recruitment({ prepare, guard }: { guard?: LeaveGuard; pr
       <div className="sm:col-span-2"><Field label="Notes"><Textarea aria-label="Recruitment notes" maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field></div>
       <div className="flex gap-2 sm:col-span-2"><Button type="submit">Save progress</Button>{form.revision && <Button type="button" variant="outline" onClick={() => { if (!canLeave()) return; replaceForm(blank()); setProblem(""); }}>Cancel edit</Button>}</div></fieldset><p className="text-xs text-slate-500">Marking Joined records the outcome. Add the person's deployment in Company Workforce, selecting their existing Talent Bank profile.</p></form>
     <QueryStatus pending={query.isPending || companies.isPending || workers.isPending || jobs.isPending || lists.isPending} error={query.error || companies.error || workers.error || jobs.error || lists.error} retry={() => { void query.refetch(); void companies.refetch(); void workers.refetch(); void jobs.refetch(); void lists.refetch(); }} />
-    <div role="group" aria-label="Recruitment by stage" className="flex flex-wrap gap-2">
+    <div id="recruitment-stages" role="group" aria-label="Recruitment by stage" className="flex flex-wrap gap-2">
       {stages.map(name => <button key={name} type="button" aria-pressed={stage === name}
         className="min-h-11 rounded-lg border px-3 text-sm aria-pressed:bg-slate-900 aria-pressed:text-white"
         onClick={() => { setStage(stage === name ? "" : name); setDue(""); setSearch(""); }}>
