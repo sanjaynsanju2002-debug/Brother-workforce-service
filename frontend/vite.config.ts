@@ -2,7 +2,7 @@ import path from "node:path";
 import { defineConfig, type UserConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { visualEdits } from "@emergentbase/visual-edits/vite";
+
 
 // Supervisor exports DISABLE_HOT_RELOAD=true when the platform sets ENABLE_RELOAD=false.
 const hotReloadDisabled = process.env.DISABLE_HOT_RELOAD === "true";
@@ -19,7 +19,8 @@ const emergentOverlayDisabled = process.env.DISABLE_EMERGENT_OVERLAY === "true";
 async function loadEmergentOverlay() {
   if (emergentOverlayDisabled) return null;
   try {
-    const mod = await import("@emergentbase/overlay/vite");
+    const plugin = "@emergentbase/overlay/vite";
+    const mod = await import(plugin);
     return mod.emergentOverlay();
   } catch (e) {
     console.warn("[emergent-overlay] plugin failed to load; using Vite's overlay instead:", e instanceof Error ? e.message : e);
@@ -35,12 +36,22 @@ if (!hotReloadDisabled) {
 
 // https://vite.dev/config/
 export default defineConfig(async ({ command }) => {
+  const visualPlugins = [];
+  if (command === "serve" && !visualEditsDisabled) {
+    const plugin = "@emergentbase/visual-edits/vite";
+    try {
+      const { visualEdits } = await import(plugin);
+      visualPlugins.push(visualEdits());
+    } catch {
+      console.warn("Visual editor unavailable. Continuing with the standard Vite server.");
+    }
+  }
   const emergentOverlay = command === "serve" ? await loadEmergentOverlay() : null;
   return {
     plugins: [
       react(),
       tailwindcss(),
-      ...(command === "serve" && !visualEditsDisabled ? [visualEdits()] : []),
+      ...visualPlugins,
       ...(emergentOverlay ? [emergentOverlay] : []),
     ],
     resolve: {

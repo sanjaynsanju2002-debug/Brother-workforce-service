@@ -10,6 +10,32 @@ import { formatIndianDateTime } from "@/lib/calendarDate";
 
 type Staff = { id: string; name: string; username: string; role: "operator" | "viewer" | "recruiter" | "attendance" | "finance" | "client"; company_ids?: string[]; disabled: boolean };
 type Gaps = { missing_resumes: number; missing_logos?: number; missing_documents?: number };
+type Coverage = Gaps & { created_at: string; workers: number; resumes: number };
+
+export function BackupCheck() {
+  const check = useMutation({ mutationFn: () => apiGet<Coverage>("/admin/backups/coverage") });
+  const report = check.data;
+  const warning = report && attachmentWarning(report);
+  return (
+    <div className="mt-4 rounded-lg border p-4 text-sm">
+      <Button type="button" variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>
+        {check.isPending ? "Checking…" : "Check latest automatic backup"}
+      </Button>
+      <div aria-live="polite" className="mt-2">
+        {check.isError && <p role="alert" className="text-red-700">{message(check.error)}</p>}
+        {report && <>
+          <p>Verified encrypted copy from {formatIndianDateTime(report.created_at)}</p>
+          <p>{report.workers} workers · {report.resumes} résumé files</p>
+          <p className={warning ? "font-medium text-amber-900" : "text-emerald-800"}>
+            {warning || "No missing attachments detected in this copy."}
+          </p>
+        </>}
+      </div>
+      <p className="mt-2 text-slate-600">This checks the saved archive only. Keep a separate database backup for employee access, report deliveries, invoice counters and analytics.</p>
+    </div>
+  );
+}
+
 function attachmentWarning({ missing_resumes, missing_logos = 0, missing_documents = 0 }: Gaps) {
   const missing = [
     missing_resumes && `Résumés (${missing_resumes})`,
@@ -92,6 +118,7 @@ export default function AdminControls() {
     </section>
     <section className="rounded-xl border bg-white p-5 sm:p-6"><h3 className="text-lg font-semibold text-[#0F2444]">Enquiry response target</h3><p className="mt-2 text-sm text-slate-600">Publish a response timeframe only when your team has agreed it and can meet it. It appears on the employer's enquiry receipt.</p><p className="mt-2 text-sm">Current target: {service.data?.enquiry_response_target || "Not published"}</p><form className="mt-4 flex flex-wrap gap-3" onSubmit={(e) => { e.preventDefault(); saveTarget.mutate(); }}><div className="min-w-0 flex-1"><Label htmlFor="enquiry-response-target">New target (leave blank to clear)</Label><Input id="enquiry-response-target" maxLength={160} value={responseTarget} onChange={(e) => setResponseTarget(e.target.value)} placeholder="Enter your agreed response timeframe" /></div><Button className="self-end" disabled={saveTarget.isPending}>Save target</Button></form></section>
     <section className="rounded-xl border bg-white p-5 sm:p-6"><h3 className="text-lg font-semibold text-[#0F2444]">Business backup &amp; restore</h3><p className="mt-2 text-sm text-slate-600">Download a backup weekly and before bulk changes. It includes business records, billing details and available attachments. Keep it private on a second device or secure storage. Login credentials, email settings, analytics and hosting configuration are excluded.</p><p className="mt-2 text-sm text-slate-600">Pause team edits during backup or restore. Restore adds missing records and keeps existing records, including saved invoices and payroll. It cannot roll existing records back to an earlier version. Keep a database backup separately for full recovery.</p>
+      <BackupCheck />
       <Button type="button" className="mt-4" disabled={busy} onClick={() => void downloadBackup()}>{busy ? "Working…" : "Download business backup"}</Button>
       <div className="mt-6 grid gap-3 sm:grid-cols-[1fr_auto]"><div><Label htmlFor="backup-file">Choose a BWS backup ZIP (max 64 MB)</Label><Input ref={input} id="backup-file" type="file" accept=".zip,application/zip" disabled={busy} onChange={(e) => { setFile(e.target.files?.[0] || null); setPreview(null); setResult(""); }} /></div><Button className="self-end" variant="outline" disabled={busy || !file} onClick={() => void inspect()}>Preview restore</Button></div>
       {preview && <div className="mt-4 rounded-lg border p-4"><p className="font-semibold">Backup created {formatIndianDateTime(preview.created_at)} IST</p><div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">Records</th><th className="p-2">To add</th><th className="p-2">Already saved</th></tr></thead><tbody>{Object.entries(preview.counts).map(([key, value]) => <tr key={key} className="border-t"><td className="p-2">{key.replaceAll("_", " ")}</td><td className="p-2">{value.new}</td><td className="p-2">{value.existing}</td></tr>)}</tbody></table></div>{attachmentWarning(preview) && <p role="alert" className="mt-3 text-sm text-amber-800">{attachmentWarning(preview)}</p>}<Button type="button" className="mt-4" disabled={busy} onClick={() => void restore()}>Restore missing records</Button></div>}

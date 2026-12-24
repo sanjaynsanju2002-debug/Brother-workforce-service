@@ -414,3 +414,42 @@ async def download_automatic_backup(day: str):
     except Exception as e:
         raise HTTPException(503,"Backup could not be decrypted and verified") from e
     return Response(raw,media_type="application/zip",headers={"Content-Disposition":f'attachment; filename="BWS-business-backup-{day}.zip"',"Cache-Control":"private, no-store"})
+
+
+def latest_coverage():
+    """Authenticate the latest stored archive without exposing its contents."""
+    from lib.automatic_backups import IST, list_backups, recover_backup
+
+    listing = list_backups()
+    if not listing["configured"]:
+        raise HTTPException(409, "Automatic backup storage is not configured.")
+    if not listing["backups"]:
+        raise HTTPException(404, "No automatic backups found.")
+    day = listing["backups"][0]["date"]
+    manifest, data = read_archive(recover_backup(day))
+    created = manifest["created_at"]
+    if not created.tzinfo:
+        created = created.replace(tzinfo=timezone.utc)
+    if created.astimezone(IST).date().isoformat() != day:
+        raise ValueError("Backup date mismatch")
+    if manifest["counts"] != {name: len(rows) for name, rows in data.items()}:
+        raise ValueError("Backup counts mismatch")
+    gaps = attachment_gaps(data)
+    for kind, reported in (
+        ("missing_resumes", len(manifest.get("missing_resume_ids", []))),
+        ("missing_logos", manifest.get("missing_logo_count", 0)),
+        ("missing_documents", manifest.get("missing_document_count", 0)),
+    ):
+        gaps[kind] = max(gaps[kind], reported)
+    return {"created_at": created, "workers": len(data["workers"]),
+            "resumes": len(data["resume_files"]), **gaps}
+
+
+@router.get("/coverage")
+async def backup_coverage():
+    try:
+        return await run_in_threadpool(latest_coverage)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Could not verify the latest encrypted backup.") from exc
