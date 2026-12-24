@@ -662,3 +662,13 @@ async def test_calendar_salary_preview_save_reopen_exports_and_payslip_agree_for
             text = " ".join(page.extract_text() for page in PdfReader(BytesIO(document.content)).pages)
             for expected in ("15,000.00", "113.00", "488.00", "14,887.00"):
                 assert expected.replace(",", "") in text.replace(",", "")
+
+
+def test_amount_boundaries():
+    from lib.payroll import line_amounts
+    for days in ("0", "0.5", "1", "28", "31"):
+        for ot in ("0", "0.25", "8"):
+            args = list(map(Decimal, (days,"525.50","0.75","12",ot,"105.50")))
+            gross,esi,pf,net = line_amounts(*args)
+            assert gross == args[0]*args[1]+args[4]*args[5] or abs(gross-(args[0]*args[1]+args[4]*args[5])) <= Decimal(".005")
+            assert gross == esi + pf + net and net >= 0

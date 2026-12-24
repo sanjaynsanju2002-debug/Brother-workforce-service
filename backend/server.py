@@ -34,12 +34,17 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logging.warning("Logo repair incomplete (%s)", type(exc).__name__)
     app.state.database_ready = True
+    from lib.integrity import monitor
+    monitor_task = asyncio.create_task(monitor(db))
     from lib.attendance_report_email import attendance_report_scheduler
     report_scheduler_enabled = os.environ.get("ATTENDANCE_REPORT_SCHEDULER_ENABLED", "true").lower() not in {"0", "false", "no"}
     app.state.attendance_report_task = asyncio.create_task(attendance_report_scheduler()) if report_scheduler_enabled else None
     from lib.automatic_backups import configured as backup_configured, scheduler as backup_scheduler
     app.state.backup_task = asyncio.create_task(backup_scheduler()) if backup_configured() else None
     yield
+    monitor_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await monitor_task
     if app.state.backup_task:
         app.state.backup_task.cancel()
         with suppress(asyncio.CancelledError):
