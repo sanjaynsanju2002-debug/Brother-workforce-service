@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from bson import json_util
 from motor.motor_asyncio import AsyncIOMotorClient
-from routers.backups import COLLECTIONS, backup_records, identity, read_archive, validate_record
+from routers.backups import COLLECTIONS, attachment_gaps, backup_records, identity, read_archive, validate_record
 from lib.automatic_backups import recover_backup
 from lib.db import db, mongo_url
 
@@ -22,15 +22,12 @@ from lib.db import db, mongo_url
 def check_manifest(manifest, data):
     if manifest.get("counts") != {name: len(data[name]) for name in COLLECTIONS}:
         raise ValueError("Archive counts do not match")
-    if manifest.get("missing_resume_ids"):
+    gaps = attachment_gaps(data)
+    if manifest.get("missing_resume_ids") or gaps["missing_resumes"]:
         raise ValueError("Missing resumes")
-    logos = {r["client_id"] for r in data["client_logos"] if r.get("data") and r.get("content_type")}
-    if any(c.get("logo_filename") and c["id"] not in logos for c in data["clients"]):
+    if manifest.get("missing_logo_count") or gaps["missing_logos"]:
         raise ValueError("Client logo missing")
-    ids = {r["worker_id"] for r in data["resume_files"] if r.get("data")}
-    if any(w.get("resume_filename") and w["id"] not in ids for w in data["workers"]):
-        raise ValueError("Resume data missing")
-    if any(d.get("filename") and not d.get("file_data") for d in data["documents"]):
+    if manifest.get("missing_document_count") or gaps["missing_documents"]:
         raise ValueError("Document data missing")
 
 

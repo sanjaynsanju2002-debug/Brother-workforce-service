@@ -48,3 +48,9 @@ The recovery comparison reports only collection names. Changes after a snapshot 
 - An isolated test restored a synthetic archive into an empty test store, compared the restored records and file bytes, and repeated the restore with zero new records. The test used synthetic data throughout.
 
 All eight remaining phases have changes in the branch. A phase with tested code still needs the checks in the last column above. No live deployment is authorised until the production source, attachment coverage and isolated recovery checks pass.
+
+## Attachment checks before release
+
+The owner download and restore preview report missing résumés, client logos and document files. Preview recounts files from archive contents, including older backups. Automatic backup keeps partial copies and logs a warning with counts. A successful storage readback only confirms the uploaded archive bytes. Review the dated copy before using it for recovery.
+
+A logo displayed on the home page can come from a bundled fallback after the upload endpoint returns 404. Check the original logo endpoint and archived bytes separately. Preserve any available legacy upload directories. Keep the isolated restore disconnected from production storage writes, including deletes.

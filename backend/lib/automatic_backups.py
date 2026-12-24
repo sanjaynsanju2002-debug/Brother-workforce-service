@@ -101,11 +101,19 @@ async def run_backup():
     async with _run_lock:
         if await run_in_threadpool(object_exists,name): return {"date":day,"already_exists":True}
         with TemporaryFile() as source:
-            await write_backup(source, validate=True)
+            manifest = await write_backup(source, validate=True)
             source.seek(0)
             await run_in_threadpool(save_object, name, source, backup_key())
-        log.info("Verified automatic business backup for %s", day)
-    return {"date":day,"already_exists":False}
+        gaps = {
+            "missing_resumes": len(manifest["missing_resume_ids"]),
+            "missing_logos": manifest["missing_logo_count"],
+            "missing_documents": manifest["missing_document_count"],
+        }
+        if any(gaps.values()):
+            log.warning("Automatic business backup for %s stored with missing attachments %s", day, gaps)
+        else:
+            log.info("Automatic business backup readback passed for %s", day)
+    return {"date":day,"already_exists":False, **gaps}
 
 def list_backups():
     if not configured(): return {"configured":False,"backups":[]}

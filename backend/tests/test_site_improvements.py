@@ -537,3 +537,32 @@ async def test_legacy_logo_backup_and_recovery_check(business, tmp_path, monkeyp
     link = tmp_path / "a__link.png"
     link.symlink_to(path)
     assert backups.legacy_logo({"id": "a", "logo_filename": "link.png"}) is None
+
+
+@pytest.mark.asyncio
+async def test_partial_backup_warnings_survive_incomplete_manifest(business, monkeypatch, tmp_path, caplog):
+    from lib import automatic_backups as auto
+    from fastapi import UploadFile
+
+    monkeypatch.setattr(clients, "LOGO_DIR", tmp_path)
+    business.clients.records = [{"id": "a", "name": "Example", "logo_filename": "absent.png"}]
+    response = await backups.download_backup()
+    assert response.headers["X-BWS-Missing-Logos"] == "1"
+    await response.background()
+    monkeypatch.setattr(auto, "configured", lambda: True)
+    monkeypatch.setattr(auto, "object_exists", lambda name: False)
+    monkeypatch.setattr(auto, "backup_key", lambda: None)
+    saved = []
+    monkeypatch.setattr(auto, "save_object", lambda name, source, key: saved.append(source.read()))
+    result = await auto.run_backup()
+    assert result["missing_logos"] == 1
+    assert "stored with missing attachments" in caplog.text
+    preview = await backups.inspect_backup(UploadFile(file=io.BytesIO(saved[0])))
+    assert preview["missing_logos"] == 1
+    _, data = backups.read_archive(saved[0])
+    data["workers"] = [{"id": "w", "resume_filename": "cv.pdf"}]
+    data["resume_files"] = [{"worker_id": "w", "data": b""}]
+    data["documents"] = [{"filename": "file.pdf"}, {"filename": "ok.pdf", "file_data": b"ok"}]
+    assert backups.attachment_gaps(data) == {
+        "missing_logos": 1, "missing_resumes": 1, "missing_documents": 1,
+    }

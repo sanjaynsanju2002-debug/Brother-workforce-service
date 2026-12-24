@@ -9,7 +9,16 @@ import { ApiError, apiGet, apiPatch, apiPost, apiPut } from "@/lib/api";
 import { formatIndianDateTime } from "@/lib/calendarDate";
 
 type Staff = { id: string; name: string; username: string; role: "operator" | "viewer" | "recruiter" | "attendance" | "finance" | "client"; company_ids?: string[]; disabled: boolean };
-type Preview = { sha256: string; created_at: string; missing_resumes: number; counts: Record<string, { new: number; existing: number }> };
+type Gaps = { missing_resumes: number; missing_logos?: number; missing_documents?: number };
+function attachmentWarning({ missing_resumes, missing_logos = 0, missing_documents = 0 }: Gaps) {
+  const missing = [
+    missing_resumes && `Résumés (${missing_resumes})`,
+    missing_logos && `Client logos (${missing_logos})`,
+    missing_documents && `Documents (${missing_documents})`,
+  ].filter(Boolean);
+  return missing.length ? `Incomplete backup. Missing files include ${missing.join(", ")}. Check the originals before relying on this copy.` : "";
+}
+type Preview = Gaps & { sha256: string; created_at: string; counts: Record<string, { new: number; existing: number }> };
 const emptyStaff = { name: "", username: "", pin: "", role: "recruiter" as Staff["role"], company_ids: [] as string[] };
 const message = (e: unknown) => e instanceof ApiError && typeof (e.body as { detail?: string })?.detail === "string" ? (e.body as { detail: string }).detail : "Could not complete this request. Please try again.";
 
@@ -44,8 +53,12 @@ export default function AdminControls() {
       if (!response.ok) throw new ApiError(response.status, await response.json());
       const url = URL.createObjectURL(await response.blob()); const a = document.createElement("a");
       a.href = url; a.download = response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1] || "BWS-business-backup.zip"; a.click(); window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      const missing = Number(response.headers.get("X-BWS-Missing-Resumes") || 0);
-      setResult(missing ? `Backup downloaded. ${missing} resumes could not be included. Check those attachments before relying on this backup.` : "Backup downloaded. Keep a copy outside this device and preview it below to check its contents.");
+      const warning = attachmentWarning({
+        missing_resumes: Number(response.headers.get("X-BWS-Missing-Resumes")),
+        missing_logos: Number(response.headers.get("X-BWS-Missing-Logos")),
+        missing_documents: Number(response.headers.get("X-BWS-Missing-Documents")),
+      });
+      setResult("Backup downloaded. " + (warning || "Keep a copy outside this device and preview it below to check its contents."));
     } catch (e) { toast.error(message(e)); } finally { setBusy(false); }
   }
   async function inspect() {
@@ -81,7 +94,7 @@ export default function AdminControls() {
     <section className="rounded-xl border bg-white p-5 sm:p-6"><h3 className="text-lg font-semibold text-[#0F2444]">Business backup &amp; restore</h3><p className="mt-2 text-sm text-slate-600">Download a backup weekly and before bulk changes. It includes business records, billing details and available attachments. Keep it private on a second device or secure storage. Login credentials, email settings, analytics and hosting configuration are excluded.</p><p className="mt-2 text-sm text-slate-600">Pause team edits during backup or restore. Restore adds missing records and keeps existing records, including saved invoices and payroll. It cannot roll existing records back to an earlier version. Keep a database backup separately for full recovery.</p>
       <Button type="button" className="mt-4" disabled={busy} onClick={() => void downloadBackup()}>{busy ? "Working…" : "Download business backup"}</Button>
       <div className="mt-6 grid gap-3 sm:grid-cols-[1fr_auto]"><div><Label htmlFor="backup-file">Choose a BWS backup ZIP (max 64 MB)</Label><Input ref={input} id="backup-file" type="file" accept=".zip,application/zip" disabled={busy} onChange={(e) => { setFile(e.target.files?.[0] || null); setPreview(null); setResult(""); }} /></div><Button className="self-end" variant="outline" disabled={busy || !file} onClick={() => void inspect()}>Preview restore</Button></div>
-      {preview && <div className="mt-4 rounded-lg border p-4"><p className="font-semibold">Backup created {formatIndianDateTime(preview.created_at)} IST</p><div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">Records</th><th className="p-2">To add</th><th className="p-2">Already saved</th></tr></thead><tbody>{Object.entries(preview.counts).map(([key, value]) => <tr key={key} className="border-t"><td className="p-2">{key.replaceAll("_", " ")}</td><td className="p-2">{value.new}</td><td className="p-2">{value.existing}</td></tr>)}</tbody></table></div>{preview.missing_resumes > 0 && <p className="mt-3 text-sm text-amber-800">{preview.missing_resumes} resumes are missing from this backup.</p>}<Button type="button" className="mt-4" disabled={busy} onClick={() => void restore()}>Restore missing records</Button></div>}
+      {preview && <div className="mt-4 rounded-lg border p-4"><p className="font-semibold">Backup created {formatIndianDateTime(preview.created_at)} IST</p><div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">Records</th><th className="p-2">To add</th><th className="p-2">Already saved</th></tr></thead><tbody>{Object.entries(preview.counts).map(([key, value]) => <tr key={key} className="border-t"><td className="p-2">{key.replaceAll("_", " ")}</td><td className="p-2">{value.new}</td><td className="p-2">{value.existing}</td></tr>)}</tbody></table></div>{attachmentWarning(preview) && <p role="alert" className="mt-3 text-sm text-amber-800">{attachmentWarning(preview)}</p>}<Button type="button" className="mt-4" disabled={busy} onClick={() => void restore()}>Restore missing records</Button></div>}
       {result && <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-700" role="status">{result}</p>}
     </section>
   </div>;

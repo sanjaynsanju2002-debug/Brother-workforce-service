@@ -223,8 +223,21 @@ async def backup_records(name, missing):
                 yield resume
 
 
+def attachment_gaps(data):
+    """Recount from the records, including archives predating attachment warnings."""
+    logos = {r["client_id"] for r in data["client_logos"] if r.get("data") and r.get("content_type")}
+    resumes = {r["worker_id"] for r in data["resume_files"] if r.get("data")}
+    return {
+        "missing_logos": sum(1 for c in data["clients"] if c.get("logo_filename") and c["id"] not in logos),
+        "missing_resumes": sum(1 for w in data["workers"] if w.get("resume_filename") and w["id"] not in resumes),
+        "missing_documents": sum(1 for d in data["documents"] if d.get("filename") and not d.get("file_data")),
+    }
+
+
 async def write_backup(output, *, validate=False):
     counts = {}
+    missing_documents = 0
+    missing_resumes = set()
     missing_logos = set()
     missing = []
     total_bytes = 0
@@ -248,6 +261,12 @@ async def write_backup(output, *, validate=False):
                         missing_logos.add(row["id"])
                     if name == "client_logos" and row.get("data") and row.get("content_type"):
                         missing_logos.discard(row["client_id"])
+                    if name == "workers" and row.get("resume_filename"):
+                        missing_resumes.add(row["id"])
+                    if name == "resume_files" and row.get("data"):
+                        missing_resumes.discard(row["worker_id"])
+                    if name == "documents" and row.get("filename") and not row.get("file_data"):
+                        missing_documents += 1
                     total_rows += 1
                     if total_rows > MAX_ROWS:
                         raise HTTPException(413, "This backup has too many records. Ask your website maintainer for a database export.")
@@ -269,7 +288,8 @@ async def write_backup(output, *, validate=False):
                 write(member, b"]")
             counts[name] = count
         manifest = {"format": "bws-business-backup", "version": 2, "created_at": datetime.now(timezone.utc),
-                    "counts": counts, "missing_resume_ids": missing, "missing_logo_count": len(missing_logos),
+                    "counts": counts, "missing_resume_ids": sorted(missing_resumes.union(missing)),
+                    "missing_document_count": missing_documents, "missing_logo_count": len(missing_logos),
                     "excludes": ["login credentials", "employee self-service access and payslip releases", "employee attendance PINs", "sessions", "email credentials", "analytics", "hosting configuration"],
                     "restore": "Adds missing records only; never replaces existing records. Keep a separate database backup for disaster recovery."}
         with archive.open("manifest.json", "w") as member:
@@ -296,6 +316,7 @@ async def download_backup():
     return StreamingResponse(file_chunks(output), media_type="application/zip", background=BackgroundTask(output.close), headers={
         "Content-Disposition": f'attachment; filename="BWS-business-backup-{date}.zip"', "Cache-Control": "no-store",
         "Content-Length": str(size), "X-BWS-Missing-Logos": str(manifest["missing_logo_count"]),
+        "X-BWS-Missing-Documents": str(manifest["missing_document_count"]),
         "X-BWS-Missing-Resumes": str(len(manifest["missing_resume_ids"])),
     })
 
@@ -321,7 +342,7 @@ async def inspect_backup(file: UploadFile = File(...)):
         existing = sum([bool(await existing_record(name, row)) for row in rows])
         counts[name] = {"new": len(rows) - existing, "existing": existing}
     return {"sha256": hashlib.sha256(raw).hexdigest(), "created_at": manifest.get("created_at"),
-            "counts": counts, "missing_resumes": len(manifest.get("missing_resume_ids", []))}
+            "counts": counts, **attachment_gaps(data)}
 
 
 @router.post("/restore")
