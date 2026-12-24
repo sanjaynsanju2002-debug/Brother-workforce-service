@@ -258,6 +258,7 @@ export default function AttendanceApp() {
 function AttendanceSession({ onEmployee }: { onEmployee: () => void }) {
   const queryClient = useQueryClient();
   const [pin, setPin] = useState("");
+  const [factor,setFactor] = useState("");
   const [loggedOut, setLoggedOut] = useState(false);
   useEffect(() => {
     const expired = () => setLoggedOut(true);
@@ -266,15 +267,16 @@ function AttendanceSession({ onEmployee }: { onEmployee: () => void }) {
   }, []);
   const session = useQuery({ queryKey: ["attendance-account"], queryFn: () => apiGet<Account>("/admin/me"), retry: false });
   const login = useMutation({
-    mutationFn: () => apiPost<AttendanceLogin>("/admin/attendance-login", { pin }),
+    mutationFn: () => apiPost<AttendanceLogin>("/admin/attendance-login", { pin, ...(factor ? {code:factor.trim()} : {}) }),
     onSuccess: async (data) => {
       setAttendanceToken(data.token);
       setPin("");
+      setFactor("");
       setLoggedOut(false);
       await session.refetch();
       toast.success("Attendance app unlocked");
     },
-    onError: (error) => toast.error(error instanceof ApiError && error.status === 429 ? "Too many attempts. Try again in 15 minutes." : "Invalid PIN"),
+    onError: (error) => toast.error(error instanceof ApiError && error.status === 429 ? "Too many attempts. Try again in 15 minutes." : "Check your PIN and authenticator code if enabled"),
   });
 
   if (session.isPending && !loggedOut) {
@@ -292,6 +294,7 @@ function AttendanceSession({ onEmployee }: { onEmployee: () => void }) {
           <p className="mx-auto mt-2 max-w-xs text-center text-sm leading-6 text-slate-500">Private workforce attendance connected to your live Company Workforce and Payroll records.</p>
           <form className="mt-7 space-y-4" onSubmit={(event) => { event.preventDefault(); login.mutate(); }}>
             <div><Label htmlFor="attendance-pin" className="mb-2 block">Owner security PIN</Label><Input id="attendance-pin" type="password" inputMode="numeric" autoComplete="current-password" value={pin} onChange={(event) => setPin(event.target.value)} placeholder="Enter your dashboard PIN" autoFocus /></div>
+            <Input type="password" autoComplete="one-time-code" aria-label="Authenticator or recovery code if enabled" placeholder="Authenticator or recovery code if enabled" value={factor} onChange={e=>setFactor(e.target.value)}/>
             <Button type="submit" disabled={!pin || login.isPending} className="h-11 w-full bg-[#EA580C] text-white hover:bg-[#C2410C]">{login.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}Open attendance</Button>
           </form>
           <div className="mt-3 grid gap-2 sm:grid-cols-2"><InstallAppButton className="w-full" /><Button type="button" variant="ghost" onClick={onEmployee} className="w-full"><Users className="h-4 w-4" />Employee sign in</Button></div>
