@@ -24,6 +24,9 @@ def check_manifest(manifest, data):
         raise ValueError("Archive counts do not match")
     if manifest.get("missing_resume_ids"):
         raise ValueError("Missing resumes")
+    logos = {r["client_id"] for r in data["client_logos"] if r.get("data") and r.get("content_type")}
+    if any(c.get("logo_filename") and c["id"] not in logos for c in data["clients"]):
+        raise ValueError("Client logo missing")
     ids = {r["worker_id"] for r in data["resume_files"] if r.get("data")}
     if any(w.get("resume_filename") and w["id"] not in ids for w in data["workers"]):
         raise ValueError("Resume data missing")

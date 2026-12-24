@@ -161,10 +161,27 @@ def external_resume(worker):
     return {"worker_id": worker["id"], "filename": worker["resume_filename"], "content_type": content_type, "data": Binary(data)}
 
 
+def legacy_logo(client):
+    from routers.clients import LOGO_DIR, MAX_LOGO_BYTES, MEDIA_TYPES
+
+    filename = client["logo_filename"]
+    key = f"{client['id']}__{filename}"
+    path = LOGO_DIR / key
+    media = MEDIA_TYPES.get(Path(filename).suffix.lower())
+    if not media or path.name != key or path.is_symlink() or not path.is_file():
+        return None
+    with path.open("rb") as source:
+        data = source.read(MAX_LOGO_BYTES + 1)
+    if not data or len(data) > MAX_LOGO_BYTES:
+        return None
+    return {"client_id": client["id"], "content_type": media, "data": Binary(data)}
+
+
 async def backup_records(name, missing):
     query = {"id": {"$in": ["invoice_profile", "public_service_info"]}} if name == "settings" else {}
     use_mongo_id = name in {"attendance_shift_configs", "attendance_shift_overrides"}
     resumes = set()
+    logos = set()
     cursor = db[name].find(query, None if use_mongo_id else {"_id": 0}, batch_size=8)
     async for row in cursor:
         if use_mongo_id:
@@ -179,7 +196,20 @@ async def backup_records(name, missing):
                 row.pop(key, None)
         if name == "resume_files":
             resumes.add(row["worker_id"])
+        if name == "client_logos":
+            logos.add(row["client_id"])
         yield row
+    if name == "client_logos":
+        projection = {"_id": 0, "id": 1, "logo_filename": 1}
+        async for client in db.clients.find({"logo_filename": {"$exists": True}}, projection, batch_size=64):
+            if not client.get("logo_filename") or client["id"] in logos:
+                continue
+            try:
+                logo = await run_in_threadpool(legacy_logo, client)
+            except (OSError, ValueError):
+                continue
+            if logo:
+                yield logo
     if name == "resume_files":
         projection = {"_id": 0, "id": 1, "resume_filename": 1, "resume_object_key": 1}
         async for worker in db.workers.find({"resume_filename": {"$exists": True}}, projection, batch_size=64):
@@ -195,6 +225,7 @@ async def backup_records(name, missing):
 
 async def write_backup(output, *, validate=False):
     counts = {}
+    missing_logos = set()
     missing = []
     total_bytes = 0
     total_rows = 0
@@ -213,6 +244,10 @@ async def write_backup(output, *, validate=False):
             with archive.open(name + ".json", "w") as member:
                 write(member, b"[")
                 async for row in backup_records(name, missing):
+                    if name == "clients" and row.get("logo_filename"):
+                        missing_logos.add(row["id"])
+                    if name == "client_logos" and row.get("data") and row.get("content_type"):
+                        missing_logos.discard(row["client_id"])
                     total_rows += 1
                     if total_rows > MAX_ROWS:
                         raise HTTPException(413, "This backup has too many records. Ask your website maintainer for a database export.")
@@ -234,7 +269,7 @@ async def write_backup(output, *, validate=False):
                 write(member, b"]")
             counts[name] = count
         manifest = {"format": "bws-business-backup", "version": 2, "created_at": datetime.now(timezone.utc),
-                    "counts": counts, "missing_resume_ids": missing,
+                    "counts": counts, "missing_resume_ids": missing, "missing_logo_count": len(missing_logos),
                     "excludes": ["login credentials", "employee self-service access and payslip releases", "employee attendance PINs", "sessions", "email credentials", "analytics", "hosting configuration"],
                     "restore": "Adds missing records only; never replaces existing records. Keep a separate database backup for disaster recovery."}
         with archive.open("manifest.json", "w") as member:
@@ -260,7 +295,8 @@ async def download_backup():
     date = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H%M")
     return StreamingResponse(file_chunks(output), media_type="application/zip", background=BackgroundTask(output.close), headers={
         "Content-Disposition": f'attachment; filename="BWS-business-backup-{date}.zip"', "Cache-Control": "no-store",
-        "Content-Length": str(size), "X-BWS-Missing-Resumes": str(len(manifest["missing_resume_ids"])),
+        "Content-Length": str(size), "X-BWS-Missing-Logos": str(manifest["missing_logo_count"]),
+        "X-BWS-Missing-Resumes": str(len(manifest["missing_resume_ids"])),
     })
 
 

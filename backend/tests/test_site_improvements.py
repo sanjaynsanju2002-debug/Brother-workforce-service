@@ -509,3 +509,31 @@ async def test_month_does_not_offset_other_invoices_or_people(business):
     assert data["salary_unallocated"] == "12.00"
     assert business.payroll.records == before
     assert salary_position([{"totals": {"payable": "90"}, "salary_payments": [{"amount": "15"}]}])["salary_due"] == "75.00"
+
+
+@pytest.mark.asyncio
+async def test_legacy_logo_backup_and_recovery_check(business, tmp_path, monkeypatch):
+    from scripts.verify_recovery import check_manifest
+
+    monkeypatch.setattr(clients, "LOGO_DIR", tmp_path)
+    business.clients.records = [{"id": "a", "name": "Example", "logo_filename": "logo.png"}]
+
+    async def archive():
+        output = io.BytesIO()
+        await backups.write_backup(output, validate=True)
+        return backups.read_archive(output.getvalue())
+
+    manifest, data = await archive()
+    assert manifest["missing_logo_count"] == 1
+    with pytest.raises(ValueError, match="Client logo missing"):
+        check_manifest(manifest, data)
+    path = tmp_path / "a__logo.png"
+    path.write_bytes(b"legacy")
+    manifest, data = await archive()
+    check_manifest(manifest, data)
+    assert data["client_logos"] == [{"client_id": "a", "content_type": "image/png", "data": b"legacy"}]
+    business.client_logos.records = [{"client_id": "a", "content_type": "image/png", "data": b"current"}]
+    assert (await archive())[1]["client_logos"] == business.client_logos.records
+    link = tmp_path / "a__link.png"
+    link.symlink_to(path)
+    assert backups.legacy_logo({"id": "a", "logo_filename": "link.png"}) is None
