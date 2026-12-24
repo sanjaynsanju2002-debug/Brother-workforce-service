@@ -25,6 +25,7 @@ class StaffCreate(BaseModel):
 
 
 class StaffUpdate(BaseModel):
+    invoice_access: bool | None = None
     company_ids: list[str] | None = Field(default=None, max_length=200)
     disabled: bool | None = None
     role: Literal["operator", "viewer", "recruiter", "attendance", "finance", "client"] | None = None
@@ -38,7 +39,7 @@ async def validate_companies(company_ids):
 
 
 def public_user(row):
-    return {**{key: row[key] for key in ("id", "name", "username", "role", "disabled", "created_at")}, "company_ids": row.get("company_ids", [])}
+    return {"invoice_access": bool(row.get("invoice_access",False)), **{key: row[key] for key in ("id", "name", "username", "role", "disabled", "created_at")}, "company_ids": row.get("company_ids", [])}
 
 
 @router.get("")
@@ -79,6 +80,8 @@ async def update_staff(user_id: str, payload: StaffUpdate):
         raise HTTPException(422, "Assign at least one company to attendance staff or client verifiers")
     if payload.company_ids is not None:
         await validate_companies(payload.company_ids)
+    if (payload.role or before["role"]) != "client" or (payload.company_ids is not None and set(payload.company_ids)!=set(before.get("company_ids", []))):
+        changes["invoice_access"] = False
     if payload.pin:
         salt = secrets.token_hex(16)
         changes.update(pin_salt=salt, pin_hash=_hash_pin(payload.pin, salt))

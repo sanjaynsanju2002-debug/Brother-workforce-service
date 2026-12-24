@@ -173,7 +173,21 @@ async def client_companies(request:Request):
 async def client_month(company_id:str,month:str,request:Request):
     allowed_company(request,company_id)
     await ops.company(company_id)
-    return await monthly_snapshot(company_id,month)
+    report = await monthly_snapshot(company_id,month)
+    account = await ea.db.admin_users.find_one({
+        "id":request.state.admin.get("user_id"),"role":"client","disabled":False,
+        "company_ids":company_id,"invoice_access":True,
+    }, {"_id":1}) if request.state.admin.get("user_id") else None
+    if account:
+        from lib.ledger import amount, money, received
+        fields = {k:1 for k in ("invoice_number","totals","due_date","payments","opening_paid_amount","payment_status")}
+        lines = []
+        async for invoice in ea.db.invoices.find({"company_id":company_id,"service_month":month},fields):
+            total = amount(invoice["totals"]["total"])
+            lines.append({"number":invoice["invoice_number"],"due":invoice.get("due_date"),
+                          "total":money(total),"balance":money(max(0,total-received(invoice)))})
+        report["invoice_summary"] = lines
+    return report
 
 class Verification(Model):
     company_id:str
