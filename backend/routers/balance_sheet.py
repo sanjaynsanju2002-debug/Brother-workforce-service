@@ -9,11 +9,13 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from lib.accounting_chart import ACCOUNTS, CAPITAL_CONTRIBUTIONS
 from lib.auth import require_owner
 from lib.db import db
 from lib.ledger import LedgerAmount, amount, money, opening_receipt, today
 from lib.months import MONTH_PATTERN, service_month
 from lib.bank_reconciliation import reconciled_bank_balances
+from lib.expense_accounting import PAYMENT_REVIEW, TRADE_PAYABLES
 from lib.expense_payments import expense_month_query, supplier_dues
 from lib.profitability import period_close, profit_report
 from lib.settled_activity import dated_invoice_receipts, management_activity
@@ -21,6 +23,9 @@ from lib.statutory import statutory_type
 from routers.operations import write_record
 
 router = APIRouter(prefix="/admin/balance-sheet", dependencies=[Depends(require_owner)])
+EXPENSE_SETTLEMENT_ACCOUNTS = {PAYMENT_REVIEW, TRADE_PAYABLES}
+EXPENSE_ACCOUNTS = {code for code, _, group in ACCOUNTS if group == "Expenses"}
+EXPENSE_CAPITAL_ACCOUNTS = {CAPITAL_CONTRIBUTIONS} | EXPENSE_SETTLEMENT_ACCOUNTS | EXPENSE_ACCOUNTS
 
 
 class ClosingBalances(BaseModel):
@@ -99,13 +104,42 @@ def invoice_balances(rows, cutoff):
     return {"amount": money(receivable), "invoice_count": count}
 
 
+def expense_capital_credit(voucher):
+    # These vouchers settle an existing expense with owner capital. An expense
+    # reclassification may accompany settlement, but must leave total costs unchanged.
+    capital_credit = settlement_debit = expense_net = Decimal(0)
+    for line in voucher["lines"]:
+        code = line["account_code"]
+        if code not in EXPENSE_CAPITAL_ACCOUNTS:
+            return Decimal(0)
+        net = amount(line["debit"]) - amount(line["credit"])
+        if code == CAPITAL_CONTRIBUTIONS:
+            capital_credit -= net
+        elif code in EXPENSE_SETTLEMENT_ACCOUNTS:
+            settlement_debit += net
+        else:
+            expense_net += net
+    return capital_credit if settlement_debit == capital_credit and expense_net == 0 else Decimal(0)
+
+
 async def sources(month, *, allow_current=False, through_today=False):
     day = closing_date(month, allow_current=allow_current)
     if through_today:
         day = min(day, today())
     capital = await db.capital_contributions.find({"status": "Active", "deposit_date": {"$lte": day}}, {"_id": 0}).to_list(None)
-    capital_total = sum((amount(row["amount"]) for row in capital), Decimal("0"))
+    registered_capital = sum((amount(row["amount"]) for row in capital), Decimal(0))
     source_data = {"capital": capital}
+    expense_capital = Decimal(0)
+    capital_vouchers = []
+    async for voucher in db.accounting_vouchers.find(
+        {"entry_date": {"$lte": day}}, {"_id": 0, "id": 1, "entry_date": 1, "lines": 1},
+    ):
+        credit = expense_capital_credit(voucher)
+        if credit:
+            expense_capital += credit
+            capital_vouchers.append(voucher)
+    if capital_vouchers:
+        source_data["expense_capital_vouchers"] = capital_vouchers
     invoice_rows = await db.invoices.find({}, {"_id": 0}).to_list(None)
     source_data["invoices"] = [row for row in invoice_rows if service_month(row) is None or service_month(row) <= month
                                or row.get("invoice_date") and row["invoice_date"] <= day]
@@ -155,7 +189,8 @@ async def sources(month, *, allow_current=False, through_today=False):
         "payroll_cost": money(total("payroll_cost")),
         "payroll_shortfall": report["payroll_shortfall"],
     }
-    return {"as_of": day, "recorded_capital": money(capital_total), "accumulated_profit": money(profit), "activity": activity,
+    return {"as_of": day, "recorded_capital": money(registered_capital + expense_capital),
+            "expense_capital": money(expense_capital), "accumulated_profit": money(profit), "activity": activity,
             "source_fingerprint": fingerprint, "bank_balances": banks, "supplier_dues": dues, "invoice_balances": receivables, "warnings": warnings, "unassigned_invoice_count": report["unassigned_invoice_count"]}
 
 

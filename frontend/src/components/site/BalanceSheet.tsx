@@ -16,7 +16,7 @@ type Balances = Record<Key, string | null>;
 type Pending = { dirty: boolean; busy: boolean };
 type Snapshot = { revision: number; balances: Balances; notes: string; reviewed: boolean; reviewed_by: string | null };
 type BusinessActivity = { revenue: string; service_charge_income: string; operating_expenses: string; payroll_cost: string; payroll_shortfall: string };
-type Report = { preview?: boolean; invoice_balances?: { amount: string; invoice_count: number }; management?: ManagementActivity; activity?: BusinessActivity; add_tracked_expense_dues?: boolean; bank_balances?: { available: boolean; account_count: number; reconciled_count: number; bank_assets: string; overdrafts: string }; supplier_dues?: { amount: string; legacy_count: number }; month: string; as_of: string; source_fingerprint: string; saved: Snapshot | null; recorded_capital: string; accumulated_profit: string; status: string; sources_changed: boolean; warnings: string[]; unassigned_invoice_count: number };
+type Report = { preview?: boolean; invoice_balances?: { amount: string; invoice_count: number }; management?: ManagementActivity; activity?: BusinessActivity; add_tracked_expense_dues?: boolean; bank_balances?: { available: boolean; account_count: number; reconciled_count: number; bank_assets: string; overdrafts: string }; supplier_dues?: { amount: string; legacy_count: number }; month: string; as_of: string; source_fingerprint: string; saved: Snapshot | null; recorded_capital: string; expense_capital?: string; accumulated_profit: string; status: string; sources_changed: boolean; warnings: string[]; unassigned_invoice_count: number };
 const groups: { id: "assets" | "liabilities" | "equity"; title: string; fields: [Key, string, string][] }[] = [
   { id: "assets", title: "Assets", fields: [["bank", "Bank balances", "Verified closing balances from bank statements. Exclude overdrafts; include them under loans."], ["cash", "Cash in hand", "Cash physically held at month-end."], ["receivables", "Customer receivables", "Unpaid customer balances, including applicable tax."], ["fixed_assets", "Fixed assets — net book value", "Assets after accumulated depreciation."], ["other_assets", "Other assets", "Deposits, prepaid expenses, input tax balances and other recoverable amounts."]] },
   { id: "liabilities", title: "Liabilities", fields: [["loans", "Loans and bank overdrafts", "Outstanding borrowing, including repayable funds received from individuals."], ["payables", "Salary and supplier payables", "Unpaid payroll and supplier costs at month-end."], ["tax_payable", "Taxes and statutory dues", "Outstanding GST, TDS, PF, ESI and other statutory dues."], ["other_liabilities", "Other liabilities / customer advances", "Amounts owed or received before earning the related income."]] },
@@ -120,6 +120,7 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
   const useInvoiceReceivables = !isEntered("receivables") && invoiceReceivables !== null;
   const get = (key: Key) => isEntered(key) ? paise(balances[key]) : key === "receivables" ? paise(invoiceReceivables ?? "0") : 0n;
   const recordedCapital = paise(report.recorded_capital);
+  const expenseCapital = paise(report.expense_capital ?? "0");
   const accumulatedProfit = paise(report.accumulated_profit);
   const assets = get("bank") + get("cash") + get("receivables") + get("fixed_assets") + get("other_assets");
   const trackedExpenseDues = paise(report.supplier_dues?.amount ?? "0");
@@ -168,7 +169,11 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
           { label: "Total liabilities", amount: display(liabilities), total: true },
         ] },
         { id: "equity", label: "Owner’s equity", amount: display(equity), children: [
-          { label: "Recorded capital contributions", amount: display(recordedCapital) },
+          expenseCapital === 0n ? { label: "Recorded capital contributions", amount: display(recordedCapital) }
+            : { id: "capital-contributions", label: "Recorded capital contributions", amount: display(recordedCapital), children: [
+              { label: "Capital register", amount: display(recordedCapital - expenseCapital) },
+              { label: "Owner-funded expenses from journal vouchers", amount: display(expenseCapital) },
+            ] },
           { label: "Accumulated profit / loss", amount: display(accumulatedProfit) },
           lines.opening_capital, lines.opening_retained_earnings, lines.drawings,
           { label: "Total owner’s equity", amount: display(equity), total: true },

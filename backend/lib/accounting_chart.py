@@ -1,3 +1,5 @@
+CAPITAL_CONTRIBUTIONS = 3010
+
 ACCOUNTS = (
     (1010, 'Business bank', 'Current assets'),
     (1020, 'Cash in hand', 'Current assets'),
@@ -26,7 +28,7 @@ ACCOUNTS = (
     (2120, 'Refundable deposits received', 'Current liabilities'),
     (2510, 'Long-term borrowings', 'Non-current liabilities'),
     (2520, 'Other long-term liabilities', 'Non-current liabilities'),
-    (3010, 'Capital contributions', 'Equity'),
+    (CAPITAL_CONTRIBUTIONS, 'Capital contributions', 'Equity'),
     (3020, 'Prior earnings or losses at opening', 'Equity'),
     (3030, 'Owner or partner drawings', 'Equity'),
     (4010, 'Manpower supply and staffing income', 'Revenue'),

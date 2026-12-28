@@ -201,6 +201,7 @@ function Journal({ accounts, setPending }: { accounts: Account[]; setPending: (s
       setPage(1);
       setPending({dirty: false, busy: false});
       void queryClient.invalidateQueries({queryKey: ["accounting"]});
+      void queryClient.invalidateQueries({queryKey: ["balance-sheet"]});
     } catch (error) {
       setProblem(operationError(error));
       setPending({dirty: true, busy: false});
