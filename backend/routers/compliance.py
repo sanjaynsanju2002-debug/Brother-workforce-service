@@ -15,7 +15,7 @@ Month = Query(pattern=MONTH_PATTERN)
 
 
 class Entry(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, validate_default=True)
     kind: Literal[
         "PF", "ESI", "GSTR-1", "GSTR-3B", "Payroll", "Credit note", "Input credit"
     ]

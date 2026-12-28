@@ -208,3 +208,27 @@ async def test_private_proofs(services_store,monkeypatch):
         assert (await owner.put(url+"?revision=1&status=Verified")).status_code==200
         assert (await employee.get(path,headers=ah)).json()[0]["status"]=="Verified"
         assert (await owner.put(url+"?revision=1&status=Resubmit")).status_code==409
+
+
+async def test_monthly_owner_workbook(services_store,monkeypatch):
+    from routers import pay_workbook,compliance
+    for module in (pay_workbook,compliance):
+        monkeypatch.setattr(module,"db",services_store)
+    for name in ("employee_proofs","settlement_terms","compliance_entries"):
+        setattr(services_store,name,Collection())
+    async with session() as owner:
+        base="/api/admin/compliance/"
+        m=today()[:7]
+        assert (await owner.get(base+"workbook?month="+m)).status_code==401
+        await login(owner)
+        co=await company(owner)
+        alice=await person(owner,co["id"])
+        await payrun(owner,co["id"],[alice])
+        data=dict(assignment_id=alice["id"],principal="500",installment="100",benefits="30",deductions="10",start=m)
+        assert (await owner.put(base+"terms",json=data)).status_code==200
+        assert (await owner.put(base+"terms",json=data)).status_code==409
+        result=await owner.get(base+"workbook?month="+m)
+        assert result.status_code==200,result.text
+        assert next(r for r in result.json()["people"] if r["id"]==alice["id"])["settlement"]=="520.00"
+        assert (await owner.put(base+"entry?month="+m,json=dict(kind="ESI",due=today()))).status_code==200
+        assert (await owner.get(base+"month?month="+m)).json()["entries"][0]["kind"]=="ESI"
