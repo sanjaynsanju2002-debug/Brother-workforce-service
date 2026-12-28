@@ -214,7 +214,7 @@ async def test_monthly_owner_workbook(services_store,monkeypatch):
     from routers import pay_workbook,compliance
     for module in (pay_workbook,compliance):
         monkeypatch.setattr(module,"db",services_store)
-    for name in ("employee_proofs","settlement_terms","compliance_entries"):
+    for name in ("employee_proofs","settlement_terms","compliance_entries","esi_reviews"):
         setattr(services_store,name,Collection())
     async with session() as owner:
         base="/api/admin/compliance/"
@@ -232,3 +232,8 @@ async def test_monthly_owner_workbook(services_store,monkeypatch):
         assert next(r for r in result.json()["people"] if r["id"]==alice["id"])["settlement"]=="520.00"
         assert (await owner.put(base+"entry?month="+m,json=dict(kind="ESI",due=today()))).status_code==200
         assert (await owner.get(base+"month?month="+m)).json()["entries"][0]["kind"]=="ESI"
+        credit=dict(kind="Input credit",reference="QA",source="QA supplier",completed=today(),amount="15",invoice_tax="18",portal_tax="12")
+        assert (await owner.put(base+"entry?month="+m,json=credit)).status_code==422
+        credit["amount"]="12"
+        assert (await owner.put(base+"entry?month="+m,json=credit)).status_code==200
+        assert (await owner.get(base+"month?month="+m)).json()["totals"]["Reviewed ITC"]=="12.00"
