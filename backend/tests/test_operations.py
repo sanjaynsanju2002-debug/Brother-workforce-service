@@ -23,6 +23,7 @@ os.environ.setdefault("DB_NAME", "bws_operations_test")
 
 from lib import attendance_report_email, auth, daily_attendance
 from lib.ledger import today
+from lib.resume_validation import DOCX_MEDIA_TYPE
 from routers import admin, assignments, backups, banking, balance_sheet, capital, clients, employee_attendance, expenses, finance, invoices, operations, payments, payroll, public, team
 from server import app
 from tests.test_invoices import payload as invoice_payload
@@ -665,6 +666,59 @@ async def test_private_documents_validation_revisions_and_backup_compatibility(s
                     manifest = json_util.loads(content); manifest["version"] = 1; content = json_util.dumps(manifest).encode()
                 target.writestr(name, content)
         assert (await c.post("/api/admin/backups/inspect", files={"file": ("old.zip", old.getvalue())})).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_owner_internal_word_document_round_trip_and_private_access(store):
+    def word_bytes(extra_part=None):
+        output = io.BytesIO()
+        with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+            archive.writestr("[Content_Types].xml", "<Types/>")
+            archive.writestr("word/document.xml", "<document/>")
+            if extra_part:
+                archive.writestr(extra_part, "test")
+        return output.getvalue()
+
+    async with session() as owner, session() as staff, session() as stranger:
+        await login(owner)
+        account = await owner.post("/api/admin/team", json={
+            "name": "QA Recruiter", "username": "qa.word", "pin": "12345678", "role": "recruiter",
+        })
+        assert account.status_code == 200
+        assert (await staff.post("/api/admin/login", json={"username": "qa.word", "pin": "12345678"})).status_code == 200
+        listing = "/api/admin/operations/documents"
+        path = f"{listing}/{uuid4()}"
+        data = {"title": "Internal finance report", "owner_only": True}
+        assert (await staff.put(path, json=data)).status_code == 403
+        saved = await owner.put(path, json=data)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["owner_only"] and saved.json()["revision"] == 1
+
+        for bad in (b"not a Word file", word_bytes("word/vbaProject.bin"), word_bytes("word/embeddings/object.bin")):
+            assert (await owner.post(path + "/file?revision=1", files={"file": ("report.docx", bad)})).status_code == 422
+        assert (await owner.post(path + "/file?revision=1", files={"file": ("report.docx", bytes(5 * 1024 * 1024 + 1))})).status_code == 413
+        contents = word_bytes()
+        files = {"file": ("internal-report.docx", contents, "application/octet-stream")}
+        assert (await staff.post(path + "/file?revision=1", files=files)).status_code == 404
+        attached = await owner.post(path + "/file?revision=1", files=files)
+        assert attached.status_code == 200, attached.text
+        assert attached.json()["status"] == "Received" and attached.json()["revision"] == 2
+        assert "file_data" not in attached.json()
+        assert (await owner.post(path + "/file?revision=1", files=files)).status_code == 409
+        assert (await staff.get(listing)).json() == []
+        assert (await staff.get(path + "/file")).status_code == 404
+        assert (await stranger.get(path + "/file")).status_code == 401
+        assert (await owner.put(path, json={**data, "owner_only": False, "worker_id": "some-worker", "revision": 2})).status_code == 422
+
+        download = await owner.get(path + "/file")
+        assert download.content == contents
+        assert download.headers["content-type"] == DOCX_MEDIA_TYPE
+        assert download.headers["content-disposition"] == 'attachment; filename="internal-report.docx"'
+        assert download.headers["cache-control"] == "private, no-store"
+        backup = await owner.get("/api/admin/backups/download")
+        assert backup.status_code == 200
+        archive = {"file": ("backup.zip", backup.content, "application/zip")}
+        assert (await owner.post("/api/admin/backups/inspect", files=archive)).status_code == 200
 
 
 @pytest.mark.asyncio
