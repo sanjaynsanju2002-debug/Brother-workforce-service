@@ -188,3 +188,23 @@ def test_release_tracks_wage_changes_and_individual_settlement():
     assert not self_service.paid_line(register, "a")
     register["lines"][0]["payable"] = "200"
     assert not self_service.current_release(register, release)
+
+
+async def test_private_proofs(services_store,monkeypatch):
+    services_store.employee_proofs = Collection()
+    monkeypatch.setenv("BWS_BACKUP_KEY","11"*32)
+    async with session() as owner, session() as employee:
+        await login(owner)
+        co=await company(owner)
+        alice=await person(owner,co["id"],"Alice QA",employee_id="E-A")
+        ah=await employee_headers(owner,alice)
+        path=EMPLOYEE+"/proofs"
+        value="1234567890"
+        r=await employee.post(path,json={"kind":"ESI","value":value},headers=ah)
+        assert r.status_code==200 and value not in r.text
+        url=ADMIN+"/proofs/"+r.json()["id"]
+        assert (await employee.post(url+"/view",headers=ah)).status_code in (401,403)
+        assert (await owner.post(url+"/view")).json()["value"]==value
+        assert (await owner.put(url+"?revision=1&status=Verified")).status_code==200
+        assert (await employee.get(path,headers=ah)).json()[0]["status"]=="Verified"
+        assert (await owner.put(url+"?revision=1&status=Resubmit")).status_code==409
