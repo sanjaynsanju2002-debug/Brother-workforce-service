@@ -12,6 +12,78 @@ def zero_balances(**changes):
 
 
 @pytest.mark.asyncio
+async def test_owner_funded_expenses_add_only_equity_to_monthly_balances(store, monkeypatch):
+    monkeypatch.setattr("routers.balance_sheet.today", lambda: "2026-12-28")
+    store.capital_contributions.records = [
+        {"id": "deposit", "status": "Active", "deposit_date": "2026-11-01", "amount": "11111.00"},
+    ]
+    store.expenses.records = [
+        {"id": key, "month": month, "expense_date": day, "amount_paise": paise, "cost_type": "Operating"}
+        for key, month, day, paise in [
+            ("hosting", "2026-11", "2026-12-03", 65000), ("office", "2026-12", "2026-12-11", 850000),
+            ("nov-ads", "2026-11", "2026-11-30", 50000), ("dec-ads", "2026-12", "2026-12-28", 50000),
+        ]
+    ]
+
+    def voucher(key, day, debits, credits):
+        return {"id": key, "entry_date": day, "lines": [
+            {"account_code": code, "debit": value, "credit": None} for code, value in debits
+        ] + [
+            {"account_code": code, "debit": None, "credit": value} for code, value in credits
+        ]}
+
+    bank_deposit = voucher("bank-deposit", "2026-11-01", [(1010, "11111.00")], [(3010, "11111.00")])
+    store.accounting_vouchers.records = [bank_deposit]
+    async with session() as client:
+        await login(client)
+
+        async def report(query):
+            response = await client.get(f"/api/admin/balance-sheet?{query}")
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        november = "month=2026-11"
+        before = await report(november)
+        assert before["recorded_capital"] == "11111.00"
+        saved = await client.put("/api/admin/balance-sheet", json={
+            "month": "2026-11", "source_fingerprint": before["source_fingerprint"],
+            "balances": zero_balances(bank="9961.00"), "reviewed": True,
+        })
+        assert saved.status_code == 200, saved.text
+
+        def ads(key, day):
+            return voucher(key, day, [(6030, "500.00"), (1065, "500.00")],
+                           [(6100, "500.00"), (3010, "500.00")])
+
+        store.accounting_vouchers.records += [
+            ads("nov-ads", "2026-11-30"), ads("dec-ads", "2026-12-28"),
+            voucher("hosting", "2026-12-03", [(2010, "650.00")], [(3010, "650.00")]),
+            voucher("office", "2026-12-13", [(2010, "8500.00")], [(3010, "8500.00")]),
+            voucher("unrelated", "2026-12-20", [(6050, "999.00")], [(3010, "999.00")]),
+            voucher("later", "2027-01-05", [(2010, "100.00")], [(3010, "100.00")]),
+        ]
+        current = await report("month=2026-12&preview=true&through_today=true")
+        assert current["expense_capital"] == "10150.00"
+        assert current["recorded_capital"] == "21261.00"
+        assert current["accumulated_profit"] == "-10150.00"
+        assert current["activity"]["operating_expenses"] == "10150.00"
+        assert current["bank_balances"]["bank_assets"] == "0.00"
+        assert current["totals"]["equity"] == "11111.00"
+        reviewed = await report(november)
+        assert reviewed["expense_capital"] == "500.00" and reviewed["recorded_capital"] == "11611.00"
+        assert reviewed["accumulated_profit"] == "-1150.00"
+        assert reviewed["saved"]["balances"]["bank"] == "9961.00"
+        assert reviewed["sources_changed"] and reviewed["status"] == "Review needed"
+
+        store.accounting_vouchers.records.append(
+            voucher("reversal", "2026-12-28", [(3010, "650.00")], [(2010, "650.00")]),
+        )
+        corrected = await report("month=2026-12&preview=true&through_today=true")
+        assert corrected["expense_capital"] == "9500.00"
+        assert corrected["accumulated_profit"] == current["accumulated_profit"]
+
+
+@pytest.mark.asyncio
 async def test_balance_sheet_capital_profit_reconciliation_edits_and_backup(store):
     async with session() as client:
         await login(client)

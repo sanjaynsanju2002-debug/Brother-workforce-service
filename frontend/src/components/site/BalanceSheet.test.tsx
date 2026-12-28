@@ -25,7 +25,7 @@ it("explains missing balances, reconciles exact paise and explicitly saves the r
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "PUT") { write = JSON.parse(String(init.body)); saved = { ...write, revision: 1, reviewed_by: "Owner" }; return new Response(JSON.stringify(saved)); }
     const month = new URL(url, "https://example.invalid").searchParams.get("month")!;
-    return new Response(JSON.stringify({ month, as_of: month + "-28", source_fingerprint: "a".repeat(64), saved, recorded_capital: "1000.00", accumulated_profit: "80.01", status: saved ? "Reconciled" : "Draft", warnings: [], unassigned_invoice_count: 0, sources_changed: false }));
+    return new Response(JSON.stringify({ month, as_of: month + "-28", source_fingerprint: "a".repeat(64), saved, recorded_capital: "1000.00", expense_capital: "650.00", accumulated_profit: "80.01", status: saved ? "Reconciled" : "Draft", warnings: [], unassigned_invoice_count: 0, sources_changed: false }));
   }));
   document.body.innerHTML = "<div id='root'></div>"; const root = createRoot(document.getElementById("root")!);
   try {
@@ -38,7 +38,10 @@ it("explains missing balances, reconciles exact paise and explicitly saves the r
     act(() => document.querySelector<HTMLButtonElement>('[aria-label="enter taxes and statutory dues"]')!.click());
     expect(taxInput.closest("details")?.open).toBe(true);
     expect(document.activeElement).toBe(taxInput);
-    expect(amountFor("Recorded capital contributions")).toBe("₹1,000.00");
+    const capital = [...document.querySelectorAll("button")].find(button => button.textContent === "Recorded capital contributions");
+    expect(capital?.closest("tr")?.querySelector("td")?.textContent).toBe("₹1,000.00");
+    expect(amountFor("Capital register")).toBe("₹350.00");
+    expect(amountFor("Owner-funded expenses from journal vouchers")).toBe("₹650.00");
     expect(amountFor("Accumulated profit / loss")).toBe("₹80.01");
     const review = () => document.querySelector<HTMLInputElement>('[aria-label="Mark balance sheet reviewed"]')!;
     expect(review().disabled).toBe(true);
