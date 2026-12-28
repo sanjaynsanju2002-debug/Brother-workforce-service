@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from lib.months import MONTH_PATTERN
+from lib.resume_validation import DOCX_MEDIA_TYPE
 
 Identifier = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_-]+$")]
 Hours = Annotated[Decimal, Field(ge=0, le=24, decimal_places=2, allow_inf_nan=False)]
@@ -134,6 +135,7 @@ class RecruitmentRecord(RecruitmentInput):
 class DocumentInput(OperationalModel):
     company_id: Identifier | None = None
     worker_id: Identifier | None = None
+    owner_only: bool = False
     title: str = Field(min_length=1, max_length=150)
     category: Literal["Company agreement", "Worker onboarding", "Payment receipt", "Other"] = "Other"
     status: Literal["Missing", "Received", "Verified", "Not required"] = "Missing"
@@ -143,7 +145,11 @@ class DocumentInput(OperationalModel):
     revision: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
-    def owner_required(self):
+    def validate_document_link(self):
+        if self.owner_only:
+            if self.company_id or self.worker_id:
+                raise ValueError("Internal documents cannot be linked to a company or worker")
+            return self
         if bool(self.company_id) == bool(self.worker_id):
             raise ValueError("Link this document to either a company or a worker")
         return self
@@ -153,7 +159,7 @@ class DocumentRecord(DocumentInput):
     id: Identifier
     entity_name: str
     filename: str | None = Field(default=None, max_length=150, pattern=r"^[A-Za-z0-9._-]+$")
-    content_type: Literal["application/pdf", "image/jpeg", "image/png"] | None = None
+    content_type: Literal["application/pdf", "image/jpeg", "image/png", DOCX_MEDIA_TYPE] | None = None
     created_at: datetime
     updated_at: datetime
 

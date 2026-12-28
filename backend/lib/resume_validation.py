@@ -3,9 +3,31 @@ from io import BytesIO
 from zipfile import ZipFile, BadZipFile
 from fastapi import HTTPException
 
+DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def valid_docx(contents: bytes) -> bool:
+    try:
+        with ZipFile(BytesIO(contents)) as archive:
+            entries = archive.infolist()
+            names = {entry.filename for entry in entries}
+            return (
+                {"[Content_Types].xml", "word/document.xml"}.issubset(names)
+                and len(entries) <= 500
+                and sum(entry.file_size for entry in entries) <= 20 * 1024 * 1024
+                and not any(
+                    "vbaproject" in name.lower()
+                    or name.lower().startswith("word/embeddings/")
+                    or ".." in name.split("/")
+                    for name in names
+                )
+            )
+    except (BadZipFile, ValueError):
+        return False
+
 
 def resume_media(ext: str, contents: bytes) -> str:
-    types = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+    types = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".docx": DOCX_MEDIA_TYPE}
     valid = False
     if ext == ".pdf":
         valid = contents.startswith(b"%PDF-")
@@ -14,15 +36,7 @@ def resume_media(ext: str, contents: bytes) -> str:
     elif ext in {".jpg", ".jpeg"}:
         valid = contents.startswith(b"\xff\xd8\xff")
     elif ext == ".docx":
-        try:
-            with ZipFile(BytesIO(contents)) as archive:
-                entries = archive.infolist()
-                names = {entry.filename for entry in entries}
-                valid = {"[Content_Types].xml", "word/document.xml"}.issubset(names)
-                valid = valid and len(entries) <= 500 and sum(e.file_size for e in entries) <= 20 * 1024 * 1024
-                valid = valid and not any("vbaproject" in n.lower() or n.startswith("word/embeddings/") or ".." in n.split("/") for n in names)
-        except (BadZipFile, ValueError):
-            valid = False
+        valid = valid_docx(contents)
     if not valid:
         raise HTTPException(422, "Choose a valid PDF, DOCX, PNG or JPEG resume. Legacy DOC and macro-enabled files are not accepted; export them to PDF.")
     return types[ext]
