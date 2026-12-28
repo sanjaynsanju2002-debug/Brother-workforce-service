@@ -59,7 +59,7 @@ async def test_requests_require_opt_in_are_isolated_and_do_not_mark_attendance(s
         assert not services_store.attendance.records and not services_store.payroll.records
 
 @pytest.mark.asyncio
-async def test_payslips_need_release_show_only_own_line_and_invalidate_on_payment(services_store):
+async def test_payslips_need_release_show_only_own_line_and_require_full_payment(services_store):
     async with session() as owner, session() as employee:
         await login(owner); co = await company(owner)
         alice = await person(owner, co["id"], "Alice QA", employee_id="E-A")
@@ -70,18 +70,27 @@ async def test_payslips_need_release_show_only_own_line_and_invalidate_on_paymen
         assert (await employee.get(path, headers=ah)).status_code == 404
         assert (await employee.get(EMPLOYEE, headers=ah)).json()["payslips"] == []
         publication, released = await publish(owner, co["id"], pay["month"])
+        payments = f"/api/admin/operations/payroll/{pay['id']}/payments"
+        for revision, value in [(1, "100"), (2, "900")]:
+            assert (await employee.get(path, headers=ah)).status_code == 404
+            assert (await employee.get(EMPLOYEE, headers=ah)).json()["payslips"] == []
+            entry = payment(revision, value, assignment_id=alice["id"], kind="Salary")
+            result = await owner.post(payments, json=entry)
+            assert result.status_code == 200, result.text
         slips = (await employee.get(EMPLOYEE, headers=ah)).json()["payslips"]
         assert len(slips) == 1 and slips[0]["net_pay"] == "1000.00"
         pdf = await employee.get(path, headers=ah); assert pdf.status_code == 200, pdf.text
         text = " ".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages)
         assert "Alice QA" in text and "Bob QA" not in text
+        assert "Payment status" in text and "Paid" in text and "Professional tax" in text
         assert pdf.headers["cache-control"] == "private, no-store"
-        paid = await owner.post(f"/api/admin/operations/payroll/{pay['id']}/payments", json=payment(1, "100", assignment_id=alice["id"], kind="Salary")); assert paid.status_code == 200, paid.text
+        void = await owner.post(f"{payments}/{entry['request_id']}/void", json={"revision": 3, "reason": "Duplicate bank entry"})
+        assert void.status_code == 200, void.text
         assert (await employee.get(path, headers=ah)).status_code == 404
         assert (await employee.get(EMPLOYEE, headers=ah)).json()["payslips"] == []
         assert (await owner.put(f"{ADMIN}/payslip-publication/{pay['id']}", json={**publication, "revision": released["revision"]})).status_code == 409
         await publish(owner, co["id"], pay["month"])
-        assert (await employee.get(path, headers=ah)).status_code == 200
+        assert (await employee.get(path, headers=ah)).status_code == 404
         access = (await owner.get(ADMIN + "/access", params={"company_id": co["id"]})).json()[0]
         r = await owner.put(f"{ADMIN}/access/{alice['id']}", json={"enabled": False, "revision": access["revision"]}); assert r.status_code == 200, r.text
         assert (await employee.get(path, headers=ah)).status_code == 403
@@ -166,3 +175,16 @@ async def test_cash_scenario_rebase_and_expense_paise(services_store, monkeypatc
         plan = (await owner.get(CASH)).json(); assert len(plan["overdue"]) == 1 and plan["forecast"]["closing_cash"] == "1000.00"
         next_day = (date.fromisoformat(today()) + timedelta(days=1)).isoformat(); monkeypatch.setattr(cash_planning, "today", lambda: next_day)
         stale = (await owner.get(CASH)).json(); assert stale["needs_rebase"] and stale["forecast"] is None
+
+
+def test_release_tracks_wage_changes_and_individual_settlement():
+    register = {"lines": [{"assignment_id": "a", "payable": "100"}, {"assignment_id": "b", "payable": "100"}]}
+    release = {"published": True, "approval_fingerprint": self_service.approval_fingerprint(register)}
+    register.update(revision=2, salary_payments=[{"assignment_id": "a", "amount": "100", "payment_date": today()}])
+    assert self_service.current_release(register, release)
+    assert self_service.paid_line(register, "a")
+    assert not self_service.paid_line(register, "b")
+    register["salary_payments"][0]["payment_date"] = "2999-01-01"
+    assert not self_service.paid_line(register, "a")
+    register["lines"][0]["payable"] = "200"
+    assert not self_service.current_release(register, release)
