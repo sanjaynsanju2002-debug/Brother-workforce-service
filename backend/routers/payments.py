@@ -2,6 +2,7 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from io import BytesIO
+from pathlib import Path
 from typing import Literal
 from uuid import UUID
 from xml.sax.saxutils import escape
@@ -12,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from lib.auth import require_admin
 from lib.db import db
-from lib.ledger import PaymentInput, amount, money, payment_record, payment_state, received, salary_paid
+from lib.ledger import PaymentInput, amount, money, payment_record, payment_state, received, salary_paid, today
 from lib.months import MONTH_PATTERN
 from lib.invoices import Invoice
 from lib.payroll import Payroll
@@ -156,14 +157,17 @@ async def void_salary_payment(payroll_id: str, payment_id: str, payload: VoidInp
 def pdf_document(title, lines, supplier_name="Brothers Workforce Solutions"):
     from reportlab.lib import colors
     from reportlab.lib.styles import getSampleStyleSheet
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image
     from reportlab.lib.pagesizes import A4
     buf = BytesIO()
     styles = getSampleStyleSheet()
     styles["Title"].textColor = colors.HexColor("#0F2444")
     blocks = [Paragraph(escape(supplier_name), styles["Title"]), Paragraph(escape(title), styles["Heading2"]), Spacer(1, 16)]
+    if title == "Employee payslip":
+        blocks.insert(0, Image(str(Path(__file__).resolve().parents[1] / "assets" / "bws.png"), 46, 46))
+        styles["Normal"].leading = 11
     for label, value in lines:
-        blocks.extend([Paragraph(f'<b>{escape(str(label))}</b>: {escape(str(value))}', styles["Normal"]), Spacer(1, 8)])
+        blocks.extend([Paragraph(f'<b>{escape(str(label))}</b>: {escape(str(value))}', styles["Normal"]), Spacer(1, 4 if title == "Employee payslip" else 8)])
     SimpleDocTemplate(buf, pagesize=A4, title=title, author="Brothers Workforce Solutions").build(blocks)
     return buf.getvalue()
 
@@ -192,8 +196,10 @@ async def payslip_response(doc: dict, assignment_id: str):
     line = next((r for r in doc["lines"] if r["assignment_id"] == assignment_id), None)
     if not line:
         raise HTTPException(404, "Employee not found in this payroll")
-    paid = salary_paid(doc, assignment_id)
-    entries = [t for t in doc.get("salary_payments", []) if t["assignment_id"] == assignment_id and not t.get("voided_at")]
+    cutoff = today()
+    paid = salary_paid(doc, assignment_id, as_of=cutoff)
+    status = "Paid" if paid > 0 and paid == amount(line["payable"]) else "Partial" if paid else "Unpaid"
+    entries = [t for t in doc.get("salary_payments", []) if t["assignment_id"] == assignment_id and not t.get("voided_at") and t["payment_date"] <= cutoff]
     lines = [("Company", doc["company_name"]), ("Payroll month", doc["month"]), ("Employee", line["full_name"]),
              ("Employee ID", line.get("employee_id") or "Not supplied"), ("Role", line.get("role") or "Not supplied")]
     if line.get("calculation_method") == "Monthly" and line.get("monthly_pay_basis") == "WorkedDays":
@@ -218,7 +224,7 @@ async def payslip_response(doc: dict, assignment_id: str):
              ("Overtime amount (INR)", line.get("overtime_amount", "0")), ("Gross salary (INR)", line["gross_wages"]),
              ("Employee ESI (INR)", line["esi_deduction"]),
              ("Employee PF (INR)", line["pf_deduction"]), ("Employer PF (INR)", line.get("pf_employer_contribution", "0")),
-             ("Net salary (INR)", line["payable"]),
+             ("Professional tax (PT)", "Not applied"), ("Net salary (INR)", line["payable"]), ("Payment status", status),
              ("Employer ESI - separate employer cost (INR)", line.get("esi_employer_contribution", "0")),
              ("Advances paid (INR)", money(sum((amount(t["amount"]) for t in entries if t["kind"] == "Advance"), Decimal("0")))),
              ("Total paid including advances (INR)", money(paid)), ("Balance (INR)", money(amount(line["payable"]) - paid)),
