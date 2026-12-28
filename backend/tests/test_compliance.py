@@ -32,3 +32,44 @@ def test_worksheet():
     assert data["workers"][0]["review"] == "Check registration"
     assert data["totals"]["ESI contribution less recorded payment"] == "90.00"
     assert data["invoices"][0]["unclassified"] == "0.00"
+
+
+def test_installment_and_settlement():
+    from routers.pay_workbook import balances, estimate
+
+    reg = dict(
+        company_id="A",
+        month="2025-01",
+        lines=[
+            dict(
+                assignment_id="x",
+                calculation_method="Monthly",
+                salary_advance="300",
+                payable="700",
+            )
+        ],
+        salary_payments=[
+            dict(
+                assignment_id="x",
+                amount="100",
+                kind="Advance",
+                payment_date="2025-01-01",
+            )
+        ],
+    )
+    wages, recovered = balances([reg, {**reg, "cost_responsibility": "Client"}])
+    key = ("A", "x")
+    terms = dict(
+        start="2025-01",
+        principal="500",
+        installment="300",
+        benefits="50",
+        deductions="10",
+    )
+    result = estimate(terms, wages[key], recovered[key], "2025-02")
+    assert result["suggested"] == "200.00"
+    assert result["settlement"] == "440.00"
+    assert (
+        estimate({**terms, "installment": "0"}, 0, [], "2025-01")["suggested"]
+        == "500.00"
+    )

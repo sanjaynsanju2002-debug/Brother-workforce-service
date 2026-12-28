@@ -257,3 +257,9 @@ async def download_payroll(run_id: str, format: str):
     filename = f"BWS-Payroll-{company}-{payroll.month}.{format}"
     media = "application/pdf" if format == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     return Response(content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "private, no-store"})
+
+
+@router.get("/suggestions/advances")
+async def advance_suggestions(company_id: str, month: str = Query(pattern=MONTH_PATTERN)):
+    from routers.pay_workbook import plans
+    return {r["id"]: r["suggested"] for r in await plans(month, company_id) if amount(r["suggested"]) > 0}

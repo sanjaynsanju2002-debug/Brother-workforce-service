@@ -125,6 +125,7 @@ from routers.cash_planning import router as cash_planning_router
 from routers.self_service import router as self_service_router, admin_router as self_service_admin_router
 from routers import employee_documents
 from routers import compliance
+from routers import pay_workbook
 from routers.employee_attendance import router as employee_attendance_router, admin_router as employee_attendance_admin_router
 from routers.payments import router as payments_router
 from routers.workforce_phase2 import owner as phase2_owner_router, client as phase2_client_router
