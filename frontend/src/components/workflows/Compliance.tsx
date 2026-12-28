@@ -13,6 +13,8 @@ type Entry = {
   completed: string;
   amount: string;
   taxable: string;
+  portal_tax?: string;
+  invoice_tax?: string;
   revision: number;
   cancelled: boolean;
   id: string;
@@ -22,6 +24,7 @@ type Report = {
   workers: Row[];
   totals: Row;
   entries: Entry[];
+  cases: Record<string, { revision: number; decision: string; basis: string }>;
 };
 const root = "/admin/compliance/";
 export function Alerts() {
@@ -119,6 +122,7 @@ export default function Compliance() {
   const [kind, select] = useState("ESI");
   const [id, edit] = useState("");
   const [msg, set] = useState("");
+  const [worker, choose] = useState("");
   const [busy, wait] = useState(false);
   const client = useQueryClient();
   const q = useQuery({
@@ -128,6 +132,7 @@ export default function Compliance() {
   });
   const d = q.data,
     adjust = kinds.indexOf(kind) > 4;
+  const review = d?.cases?.[worker];
   const row = d?.entries?.find((e) => (adjust ? e.id === id : e.kind === kind));
   return (
     <section className="rounded-xl bg-white p-4 border space-y-4">
@@ -143,6 +148,7 @@ export default function Compliance() {
           value={month}
           onChange={(e) => {
             setMonth(e.target.value);
+            choose("");
             edit("");
             set("");
           }}
@@ -166,6 +172,79 @@ export default function Compliance() {
               </div>
             ))}
           </div>
+          <details className="p-3 border rounded-lg">
+            <summary>Monthly ESI eligibility decisions</summary>
+            <p>
+              Confirm membership, applicable wages, exemptions and contribution
+              periods. The screening figure is only a prompt. Decisions here do
+              not change payroll.
+            </p>
+            <select
+              aria-label="Employee for ESI"
+              className="w-full border p-2"
+              disabled={busy}
+              value={worker}
+              onChange={(e) => choose(e.target.value)}
+            >
+              <option value="">Select a payroll employee</option>
+              {d.workers.map((w) => (
+                <option key={w.assignment} value={w.assignment}>
+                  {w.company} · {w.employee} · {w.code} · {w.eligibility}
+                </option>
+              ))}
+            </select>
+            {worker && (
+              <form
+                className="grid gap-2"
+                key={worker + review?.revision}
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget);
+                  wait(true);
+                  try {
+                    await apiPut(root + "eligibility?month=" + month, {
+                      assignment: worker,
+                      decision: f.get("decision"),
+                      basis: f.get("basis"),
+                      revision: review?.revision ?? null,
+                    });
+                    await q.refetch();
+                    choose("");
+                    set("ESI review saved.");
+                  } catch {
+                    set("Refresh and check the employee before retrying.");
+                  } finally {
+                    wait(false);
+                  }
+                }}
+              >
+                <select
+                  className="border p-2"
+                  name="decision"
+                  aria-label="Eligibility"
+                  defaultValue={review?.decision}
+                >
+                  {["Pending review", "Covered", "Excluded"].map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+                <label>
+                  Basis for this decision, without identity numbers
+                  <input
+                    className="block w-full p-2 border"
+                    name="basis"
+                    minLength={4}
+                    maxLength={180}
+                    required
+                    defaultValue={review?.basis}
+                  />
+                </label>
+                <Button disabled={busy} type="submit">
+                  Save eligibility review
+                </Button>
+              </form>
+            )}
+          </details>
           <Sheet title={"ESI and PF review " + month} rows={d.workers} />
           <Sheet
             title={"GSTR-1 invoice preparation " + month}
@@ -181,6 +260,12 @@ export default function Compliance() {
               date: e.completed,
               amount: e.amount,
               taxable: e.taxable,
+              invoiceTax: e.invoice_tax ?? "",
+              portalTax: e.portal_tax ?? "",
+              difference:
+                e.invoice_tax != null && e.portal_tax != null
+                  ? (Number(e.invoice_tax) - Number(e.portal_tax)).toFixed(2)
+                  : "",
               status: e.cancelled
                 ? "Cancelled"
                 : e.completed
@@ -245,6 +330,8 @@ export default function Compliance() {
                   source: f.get("source") || "",
                   due: f.get("due") || null,
                   completed: f.get("completed") || null,
+                  portal_tax: f.get("portal_tax"),
+                  invoice_tax: f.get("invoice_tax"),
                   taxable: f.get("taxable") || "0",
                   amount: f.get("amount") || "0",
                   cancelled: f.has("cancelled"),
@@ -282,7 +369,21 @@ export default function Compliance() {
                 adjust ? "Document date" : "Completion date",
                 "date",
               ],
-              ["amount", adjust ? "Tax amount" : "Paid amount", "number"],
+              [
+                "amount",
+                kind === "Input credit"
+                  ? "Eligible ITC after review"
+                  : adjust
+                    ? "Tax amount"
+                    : "Paid amount",
+                "number",
+              ],
+              ...(kind === "Input credit"
+                ? [
+                    ["invoice_tax", "Purchase invoice tax", "number"],
+                    ["portal_tax", "GSTR-2B tax", "number"],
+                  ]
+                : []),
               ...(kind === "Credit note"
                 ? [["taxable", "Taxable reduction", "number"]]
                 : []),

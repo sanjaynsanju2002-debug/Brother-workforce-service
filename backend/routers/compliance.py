@@ -15,7 +15,9 @@ Month = Query(pattern=MONTH_PATTERN)
 
 
 class Entry(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, validate_default=True)
+    model_config = ConfigDict(
+        extra="forbid", str_strip_whitespace=True, validate_default=True
+    )
     kind: Literal[
         "PF", "ESI", "GSTR-1", "GSTR-3B", "Payroll", "Credit note", "Input credit"
     ]
@@ -25,6 +27,8 @@ class Entry(BaseModel):
     completed: date | None = None
     amount: LedgerAmount = 0
     taxable: LedgerAmount = 0
+    portal_tax: LedgerAmount | None = None
+    invoice_tax: LedgerAmount | None = None
     revision: int | None = Field(default=None, ge=1)
     cancelled: bool = False
 
@@ -32,6 +36,13 @@ class Entry(BaseModel):
 @router.put("/entry")
 async def save(entry: Entry, request: Request, month: str = Month):
     adjustment = entry.kind in ("Credit note", "Input credit")
+    if entry.kind == "Input credit" and not entry.cancelled:
+        if (
+            entry.portal_tax is None
+            or entry.invoice_tax is None
+            or entry.amount > min(entry.portal_tax, entry.invoice_tax)
+        ):
+            raise HTTPException(422, "Only claim credit supported by both records")
     if adjustment:
         if (
             not entry.reference
@@ -131,6 +142,11 @@ def prepare(invoices, payrolls, entries, verified):
                 dict(
                     company=p["company_name"],
                     employee=line["full_name"],
+                    code=line.get("employee_id") or "",
+                    assignment=emp,
+                    eligibility="Pending review",
+                    employeeESI=money(line.get("esi_deduction")),
+                    employerESI=money(line.get("esi_employer_contribution")),
                     responsibility=p.get("cost_responsibility", "Agency"),
                     registration=status,
                     screen=(
@@ -161,6 +177,10 @@ def prepare(invoices, payrolls, entries, verified):
     agency = [w for w in workers if w["responsibility"] != "Client"]
     totals = {
         "Taxable after notes": money(total(rows, "taxable") - total(notes, "taxable")),
+        "CGST before notes": money(total(rows, "cgst")),
+        "SGST before notes": money(total(rows, "sgst")),
+        "Unclassified before notes": money(total(rows, "unclassified")),
+        "Credit note tax": money(total(notes, "amount")),
         "Output GST": money(output),
         "Reviewed ITC": money(credit),
         "GST less ITC": money(output - credit),
@@ -200,7 +220,45 @@ async def report(response: Response, month: str = Month):
         (r["company_id"], r["assignment_id"]): r["status"]
         async for r in db.employee_proofs.find({"kind": "ESI"}, {"sealed": 0})
     }
-    return {**prepare(invoices, payrolls, entries, verified), "entries": entries}
+    result = prepare(invoices, payrolls, entries, verified)
+    cases = {
+        c["assignment"]: c
+        async for c in db.esi_reviews.find({"month": month}, {"_id": 0})
+    }
+    for row in result["workers"]:
+        case = cases.get(row["assignment"])
+        if case:
+            row["eligibility"] = case["decision"]
+            if case["decision"] == "Covered" and not amount(row["esi"]):
+                row["review"] = "Check missing contribution or exemption"
+            elif case["decision"] == "Excluded" and amount(row["esi"]):
+                row["review"] = "Review contribution against exclusion"
+    return {**result, "entries": entries, "cases": cases}
+
+
+class Review(BaseModel):
+    assignment: str = Field(min_length=1, max_length=90)
+    decision: Literal["Covered", "Excluded", "Pending review"]
+    basis: str = Field(min_length=4, max_length=180)
+    revision: int | None = Field(None, ge=1)
+
+
+@router.put("/eligibility")
+async def eligibility(payload: Review, request: Request, month: str = Month):
+    if not await db.payroll.find_one(
+        {"month": month, "lines.assignment_id": payload.assignment}, {"id": 1}
+    ):
+        raise HTTPException(404)
+    return await operations.write_record(
+        "esi_reviews",
+        operations.key("esi", month, payload.assignment),
+        {
+            **payload.model_dump(exclude={"revision"}),
+            "month": month,
+            "by": request.state.admin["name"],
+        },
+        payload.revision,
+    )
 
 
 @router.get("/alerts")
