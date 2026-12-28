@@ -352,6 +352,7 @@ export default function Invoices({ initialDraft, onInitialDraftUsed, onPendingCh
                     <div><Label htmlFor="invoice-sgst" className="mb-2 block">SGST (%)</Label><Input className="text-center tabular-nums" id="invoice-sgst" type="number" inputMode="decimal" min="0" max="100" step="0.01" value={form.sgst_percentage ?? ""} onChange={(e) => editTax("sgst_percentage", e.target.value)} data-testid="invoice-sgst" aria-describedby="invoice-tax-help" /></div>
                   </div>
                   <p id="invoice-tax-help" className="mt-2 text-xs text-slate-500">{servicesOnly ? "Each tax applies only to service charges. Wages are excluded from GST and the invoice total." : placement ? "Each tax applies to the placement fees." : "Enter 9 for 9%. Each tax applies to the subtotal after adding service charges."}</p>
+                  <Button type="button" variant="outline" disabled={busy} onClick={() => edit({cgst_percentage:"9",sgst_percentage:"9",gst_amount:"0"})}>Apply local GST · 9% CGST + 9% SGST</Button>
                   {legacyGst && <p className="mt-2 text-xs text-amber-700">This saved invoice has a recorded GST amount of {money(form.gst_amount)}. Enter CGST and SGST percentages to recalculate it.</p>}
                 </div>
               </div>

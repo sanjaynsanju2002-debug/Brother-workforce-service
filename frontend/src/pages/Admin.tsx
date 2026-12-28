@@ -1,3 +1,4 @@
+import Compliance, { Alerts } from "@/components/workflows/Compliance";
 import type { Cycle } from "@/components/dashboard/MonthSummary";
 import { TaskLinks } from "@/components/dashboard/TaskLinks";
 import WorkforceMetrics from "@/components/site/WorkforceMetrics";
@@ -519,8 +520,8 @@ function Dashboard({
             <TaskLinks role={account.data?.role} active={activeTab} navigate={navigateSection} openCycle={(tab, next) => navigateSection(tab, undefined, next)} />
             <AdminSection activeTab={activeTab} value="cash-planning" className="mt-0">{account.data?.role === "owner" && <CashPlanning onPendingChange={s => { workflowPending.current = s; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="employee-services" className="mt-0">{account.data?.role === "owner" && <EmployeeServicesAdmin onNavigate={navigateSection} onPendingChange={s => { workflowPending.current = s; }} />}</AdminSection>
-            <AdminSection activeTab={activeTab} value="daily-work" className="mt-0">{account.data?.role === "owner" && <><DailyWork onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} /><BusinessOverview onNavigate={navigateSection} /></>}</AdminSection>
-            <AdminSection activeTab={activeTab} value="monthly-review" className="mt-0">{account.data?.role === "owner" && <MonthlyReview onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
+            <AdminSection activeTab={activeTab} value="daily-work" className="mt-0">{account.data?.role === "owner" && <><Alerts/><DailyWork onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} /><BusinessOverview onNavigate={navigateSection} /></>}</AdminSection>
+            <AdminSection activeTab={activeTab} value="monthly-review" className="mt-0">{account.data?.role === "owner" && <><Compliance/><MonthlyReview onNavigate={navigateSection} onPendingChange={state => { workflowPending.current = state; }} /></>}</AdminSection>
             <AdminSection activeTab={activeTab} value="quotations" className="mt-0">{account.data?.role === "owner" && <Quotations onInvoiceDraft={seed => { workflowPending.current = { dirty: false, busy: false }; setInvoiceSeed(seed); setActiveTab("invoices"); }} onPendingChange={state => { workflowPending.current = state; }} />}</AdminSection>
             <AdminSection activeTab={activeTab} value="overview" className="mt-0">
             {account.data?.role === "owner" && <><JourneyCounts /><WorkforceMetrics /></>}
