@@ -14,7 +14,7 @@ export const adminGroups: readonly AdminGroup[] = [
   { label: "Recruitment", tabs: [["workers", "Worker Applications"], ["talents", "Talent Bank"], ["requests", "Company Enquiries"], ["requirements", "Staffing Requirements"], ["jobs", "Job Postings"], ["shortlists", "Shortlists"], ["recruitment", "Recruitment Progress"]] },
   { label: "Workforce", tabs: [["employee-services", "Employee services"], ["workforce", "Company Workforce"], ["attendance", "Attendance Tracker"], ["attendance-access", "Attendance Access"], ["workforce-operations", "Workforce Operations"], ["client-attendance", "Client attendance verification"], ["documents", "Documents & Reminders"], ["clients", "Clients"]] },
   { label: "Finance", sections: financeSections },
-  { label: "Administration", tabs: [["email", "Email Settings"], ["activity", "Staff Activity"], ["security", "Security"]] },
+  { label: "Administration", tabs: [["business-documents", "Documents"], ["email", "Email Settings"], ["activity", "Staff Activity"], ["security", "Security"]] },
 ];
 export function groupTabs(group: AdminGroup): readonly AdminTab[] {
   return "sections" in group ? group.sections.flatMap(section => section.tabs) : group.tabs;
@@ -23,7 +23,7 @@ export function groupTabs(group: AdminGroup): readonly AdminTab[] {
 export function allowedTab(role: string | undefined, tab: string) {
   if (tab === "client-attendance") return role === "client";
   if (role === "client") return false;
-  if (tab === "workforce-operations") return role === "owner";
+  if (tab === "workforce-operations" || tab === "business-documents") return role === "owner";
   if (role === "owner") return true;
   if (!role) return false;
   if (["attendance-access", "accounting", "balance-sheet", "banking", "arna", "daily-work", "monthly-review", "quotations", "cash-planning", "employee-services"].includes(tab)) return false;

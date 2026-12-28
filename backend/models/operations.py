@@ -1,7 +1,7 @@
 """Private operational records. References point to the existing company/worker master."""
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from lib.months import MONTH_PATTERN
 from lib.resume_validation import DOCX_MEDIA_TYPE
@@ -132,12 +132,15 @@ class RecruitmentRecord(RecruitmentInput):
     updated_at: datetime
 
 
+BusinessDocumentCategory = Literal["GST", "Letterhead", "PF Registration", "Establishment"]
+
+
 class DocumentInput(OperationalModel):
     company_id: Identifier | None = None
     worker_id: Identifier | None = None
     owner_only: bool = False
     title: str = Field(min_length=1, max_length=150)
-    category: Literal["Company agreement", "Worker onboarding", "Payment receipt", "Other"] = "Other"
+    category: Literal["Company agreement", "Worker onboarding", "Payment receipt", "Other"] | BusinessDocumentCategory = "Other"
     status: Literal["Missing", "Received", "Verified", "Not required"] = "Missing"
     expiry_date: date | None = None
     follow_up_date: date | None = None
@@ -150,6 +153,8 @@ class DocumentInput(OperationalModel):
             if self.company_id or self.worker_id:
                 raise ValueError("Internal documents cannot be linked to a company or worker")
             return self
+        if self.category in get_args(BusinessDocumentCategory):
+            raise ValueError("Business documents must be saved under Internal (owner only)")
         if bool(self.company_id) == bool(self.worker_id):
             raise ValueError("Link this document to either a company or a worker")
         return self

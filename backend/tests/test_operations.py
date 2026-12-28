@@ -688,11 +688,12 @@ async def test_owner_internal_word_document_round_trip_and_private_access(store)
         assert (await staff.post("/api/admin/login", json={"username": "qa.word", "pin": "12345678"})).status_code == 200
         listing = "/api/admin/operations/documents"
         path = f"{listing}/{uuid4()}"
-        data = {"title": "Internal finance report", "owner_only": True}
+        data = {"title": "Internal GST report", "owner_only": True, "category": "GST"}
+        assert (await owner.put(path, json={**data, "owner_only": False, "worker_id": "some-worker"})).status_code == 422
         assert (await staff.put(path, json=data)).status_code == 403
         saved = await owner.put(path, json=data)
         assert saved.status_code == 200, saved.text
-        assert saved.json()["owner_only"] and saved.json()["revision"] == 1
+        assert saved.json()["owner_only"] and saved.json()["revision"] == 1 and saved.json()["category"] == "GST"
 
         for bad in (b"not a Word file", word_bytes("word/vbaProject.bin"), word_bytes("word/embeddings/object.bin")):
             assert (await owner.post(path + "/file?revision=1", files={"file": ("report.docx", bad)})).status_code == 422
@@ -708,7 +709,7 @@ async def test_owner_internal_word_document_round_trip_and_private_access(store)
         assert (await staff.get(listing)).json() == []
         assert (await staff.get(path + "/file")).status_code == 404
         assert (await stranger.get(path + "/file")).status_code == 401
-        assert (await owner.put(path, json={**data, "owner_only": False, "worker_id": "some-worker", "revision": 2})).status_code == 422
+        assert (await owner.put(path, json={**data, "owner_only": False, "category": "Other", "worker_id": "some-worker", "revision": 2})).status_code == 422
 
         download = await owner.get(path + "/file")
         assert download.content == contents

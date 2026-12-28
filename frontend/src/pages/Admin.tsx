@@ -1229,6 +1229,7 @@ function Dashboard({
           <AdminSection activeTab={activeTab} value="recruitment" className="mt-0"><Recruitment guard={recruitmentGuard} prepare={["owner", "operator"].includes(account.data?.role ?? "") ? draft => { if (navigateSection("workforce")) setDeployment(draft); } : undefined} /></AdminSection>
           <AdminSection activeTab={activeTab} value="salary-payments" className="mt-0"><SalaryPayments initial={cycle} /></AdminSection>
           <AdminSection activeTab={activeTab} value="documents" className="mt-0"><Documents isOwner={account.data?.role === "owner"} /></AdminSection>
+          <AdminSection activeTab={activeTab} value="business-documents" className="mt-0">{account.data?.role === "owner" && <Documents isOwner internalOnly />}</AdminSection>
           <AdminSection activeTab={activeTab} value="company-profitability" className="mt-0"><CompanyProfitability initialMonth={cycle?.month} /></AdminSection>
           <AdminSection activeTab={activeTab} value="activity" className="mt-0">{account.data?.role === "owner" && <ActivityHistory />}</AdminSection>
           <AdminSection activeTab={activeTab} value="workforce" className="mt-6">
