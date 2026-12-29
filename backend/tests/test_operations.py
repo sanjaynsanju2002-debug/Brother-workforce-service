@@ -3,6 +3,7 @@ import asyncio
 import copy
 import csv
 import io
+import json
 import os
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -720,6 +721,58 @@ async def test_owner_internal_word_document_round_trip_and_private_access(store)
         assert backup.status_code == 200
         archive = {"file": ("backup.zip", backup.content, "application/zip")}
         assert (await owner.post("/api/admin/backups/inspect", files=archive)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_business_document_saves_details_and_attachment_together(store):
+    async with session() as owner, session() as staff, session() as stranger:
+        await login(owner)
+        account = await owner.post("/api/admin/team", json={
+            "name": "QA Recruiter", "username": "qa.attachment", "pin": "12345678", "role": "recruiter",
+        })
+        assert account.status_code == 200
+        assert (await staff.post("/api/admin/login", json={"username": "qa.attachment", "pin": "12345678"})).status_code == 200
+        listing = "/api/admin/operations/documents"
+        path = f"{listing}/{uuid4()}"
+        details = {"title": "Business certificate", "owner_only": True, "category": "Establishment", "notes": "First copy"}
+        form = {"details": json.dumps(details)}
+        first = b"%PDF-1.4\nQA first attachment"
+        first_file = {"file": ("certificate.pdf", first, "application/pdf")}
+
+        assert (await stranger.put(path + "/with-file", data=form, files=first_file)).status_code == 401
+        assert (await staff.put(path + "/with-file", data=form, files=first_file)).status_code == 403
+        invalid = {"file": ("wrong.pdf", b"invalid file")}
+        assert (await owner.put(path + "/with-file", data=form, files=invalid)).status_code == 422
+        assert (await owner.get(listing)).json() == []
+
+        created = await owner.put(path + "/with-file", data=form, files=first_file)
+        assert created.status_code == 200, created.text
+        assert created.json()["revision"] == 1
+        assert created.json()["status"] == "Received"
+        assert created.json()["filename"] == "certificate.pdf"
+        assert "file_data" not in created.json()
+        assert (await owner.get(path + "/file")).content == first
+        assert (await staff.get(listing)).json() == []
+        assert (await staff.get(path + "/file")).status_code == 404
+        assert (await owner.put(path + "/with-file", data=form, files=first_file)).status_code == 409
+
+        new_details = {**details, "revision": 1, "notes": "Updated copy", "status": "Verified"}
+        update = {"details": json.dumps(new_details)}
+        assert (await owner.put(path + "/with-file", data=update, files=invalid)).status_code == 422
+        records = (await owner.get(listing)).json()
+        assert records[0]["notes"] == "First copy" and records[0]["revision"] == 1
+        assert (await owner.get(path + "/file")).content == first
+
+        second = b"%PDF-1.4\nQA second attachment"
+        second_file = {"file": ("updated.pdf", second, "application/pdf")}
+        replaced = await owner.put(path + "/with-file", data=update, files=second_file)
+        assert replaced.status_code == 200, replaced.text
+        assert replaced.json()["notes"] == "Updated copy"
+        assert replaced.json()["filename"] == "updated.pdf"
+        assert replaced.json()["status"] == "Verified"
+        assert replaced.json()["revision"] == 2
+        assert (await owner.put(path, json={**new_details, "revision": 2, "notes": "Metadata only"})).status_code == 200
+        assert (await owner.get(path + "/file")).content == second
 
 
 @pytest.mark.asyncio
