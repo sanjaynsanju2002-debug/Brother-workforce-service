@@ -5,7 +5,7 @@ type AdminGroup = { label: string } & ({ tabs: readonly AdminTab[] } | { section
 const financeSections: readonly AdminSubsection[] = [
   { id: "billing", label: "Billing", tabs: [["quotations", "Quotations & terms"], ["invoices", "Invoices"]] },
   { id: "payroll", label: "Payroll & salaries", tabs: [["payroll", "Payroll"], ["salary-payments", "Salary Payments"]] },
-  { id: "expenses-and-cash", label: "Expenses & cash", tabs: [["expenses", "Expenses"], ["banking", "Bank Reconciliation"], ["cash-planning", "Cash planning"]] },
+  { id: "expenses-and-cash", label: "Expenses & cash", tabs: [["expenses", "Expenses"], ["banking", "Bank Transactions"], ["cash-planning", "Cash planning"]] },
   { id: "reports", label: "Reports & accounting", tabs: [["profit-loss", "Profit & Loss"], ["balance-sheet", "Balance Sheet"], ["company-profitability", "Company Profitability"], ["accounting", "Accounting"], ["monthly-review", "Monthly review"]] },
 ];
 

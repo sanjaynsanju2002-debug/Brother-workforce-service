@@ -170,3 +170,57 @@ async def test_voided_bank_cost_is_removed_from_profit_and_balance_sheet(store):
         await post(c, '/entries/' + entry['id'] + '/void', {'revision': 1, 'status': 'Voided', 'reason': 'Incorrect posting'})
         assert (await c.get('/api/admin/profit-loss?month=2026-10')).json()['profit_loss'] == '0.00'
         assert (await c.get('/api/admin/balance-sheet?month=2026-10')).json()['accumulated_profit'] == '0.00'
+
+
+@pytest.mark.asyncio
+async def test_categorized_rows_post_once_and_update_reports_and_reconciliation(store, monkeypatch):
+    monkeypatch.setattr("routers.accounting.db", store)
+    async with session() as c:
+        await login(c)
+        bank = await account(c)
+        csv = ('Date,Description,Amount\n03/10/2026,Worker advance,-6000\n'
+               '04/10/2026,Training income,8000\n05/10/2026,Tools,-900.50\n'
+               '06/10/2026,Advance recovery,2000\n07/10/2026,Tax remittance,-25\n')
+        await post(c, '/statement/import', {'account_id': bank['id'], 'month': '2026-10', 'csv_text': csv})
+        trial_url = '/api/admin/accounting/reports?as_of=2026-10-31'
+        profit_url = '/api/admin/profit-loss?month=2026-10&include_management=true'
+        assert (await c.get(trial_url)).json()['bank_posting_count'] == 0
+        assert (await c.get(profit_url)).json()['profit_loss'] == '0.00'
+        bank_rows = {row['description']: row for row in (await report(c, bank))['statement_rows']}
+        entries = {}
+        for description, code in [('Worker advance', 1050), ('Training income', 4030), ('Tools', 6140),
+                                  ('Advance recovery', 1050), ('Tax remittance', 2060)]:
+            body = {'statement_id': bank_rows[description]['id'], 'category': 'Chart of accounts', 'account_code': code}
+            assert (await c.post(BASE + '/entries', json={**body, 'account_code': 1010})).status_code == 422
+            entries[description] = await post(c, '/entries', body)
+            assert await post(c, '/entries', body) == entries[description]
+
+        ledger = (await c.get(trial_url)).json()
+        by_code = {row['code']: row for row in ledger['trial']}
+        assert ledger['bank_posting_count'] == 5 and ledger['trial_totals']['difference'] == '0.00'
+        assert by_code[1050]['debit'] == '4000.00'
+        assert by_code[4030]['credit'] == '8000.00'
+        assert by_code[6140]['debit'] == '900.50'
+        assert ledger['balance_totals']['difference'] == '0.00'
+        pnl = (await c.get(profit_url)).json()
+        assert pnl['profit_loss'] == '7099.50' and pnl['management']['result'] == '7099.50'
+        assert pnl['management']['gst_paid'] == '25.00'
+        assert {item['code'] for item in pnl['bank_categories']} == {4030, 6140}
+        closing = (await c.get('/api/admin/balance-sheet?month=2026-10')).json()
+        assert closing['accumulated_profit'] == '7099.50'
+        assert next(row for row in closing['bank_account_movements'] if row['code'] == 1050)['movement'] == '4000.00'
+        checked = await report(c, bank)
+        assert all(row['match_valid'] for row in checked['statement_rows'])
+        assert checked['totals']['uncleared_closing_paise'] == '0'
+        assert checked['totals']['book_closing_paise'] == '307450'
+        backup = await c.get('/api/admin/backups/download')
+        inspected = await c.post('/api/admin/backups/inspect', files={'file': ('backup.zip', backup.content)})
+        assert inspected.status_code == 200, inspected.text
+        item = entries['Tools']
+        correction = await post(c, '/entries/' + item['id'] + '/void',
+                                {'revision': item['revision'], 'status': 'Voided', 'reason': 'Incorrect code'})
+        assert (await c.get(profit_url)).json()['profit_loss'] == '8000.00'
+        recoded = await post(c, '/entries', {'statement_id': item['statement_id'], 'category': 'Chart of accounts',
+                                           'account_code': 5080, 'revision': correction['revision']})
+        assert recoded['corrections'][0]['account_code'] == 6140
+        assert (await c.get(profit_url)).json()['profit_loss'] == '7099.50'

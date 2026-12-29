@@ -52,6 +52,7 @@ class ProfitLoss(BaseModel):
     payroll_shortfall: str = "0.00"
     service_charges_after_shortfall: str = "0.00"
     management: dict | None = None
+    bank_categories: list[dict] = Field(default_factory=list)
 
 
 @router.get("/profit-loss", response_model=ProfitLoss)
@@ -90,4 +91,5 @@ async def monthly_profit_loss(
         salary_cash_expenses=f"{total('salary_cash_expenses'):.2f}",
         missing_payroll_companies=report["missing_payroll_companies"],
         salary_payments_recorded=report["salary_payments_recorded"],
-        payroll_shortfall=report["payroll_shortfall"], service_charges_after_shortfall=report["service_charges_after_shortfall"], management=management)
+        payroll_shortfall=report["payroll_shortfall"], service_charges_after_shortfall=report["service_charges_after_shortfall"],
+        management=management, bank_categories=report["bank_categories"])

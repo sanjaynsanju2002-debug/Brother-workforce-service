@@ -35,6 +35,10 @@ async def book_sources(db, as_of):
             rows.append(source_row('capital:' + c['id'], c['deposit_date'], int(amount(c['amount']) * 100),
                                    f"Capital · {c.get('source_name', '')} · {c.get('bank_name', '')}", 'Bank'))
     async for b in db.bank_entries.find({'status': 'Active', 'transaction_date': {'$lte': as_of}}, {'_id': 0}):
-        rows.append(source_row('bank:' + b['id'], b['transaction_date'], b['amount_paise'], b['description'], 'Bank',
-                               b.get('reference', ''), b['account_id'], b['statement_id']))
+        row = source_row('bank:' + b['id'], b['transaction_date'], b['amount_paise'], b['description'], 'Bank',
+                         b.get('reference', ''), b['account_id'], b['statement_id'])
+        if b.get('account_code') is not None:
+            row['posted_account_code'] = b['account_code']
+            row['signature'] = digest(row)
+        rows.append(row)
     return sorted(rows, key=lambda r: (r['transaction_date'], r['source_ref']))

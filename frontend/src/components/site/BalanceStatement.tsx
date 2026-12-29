@@ -111,6 +111,7 @@ export type JournalStatement = {
   as_of: string;
   voucher_count: number;
   expense_posting_count?: number;
+  bank_posting_count?: number;
   balance: { group: string; items: { name: string; amount: string | null }[]; subtotal: string | null }[];
   balance_totals: { assets: string | null; liabilities_equity: string | null; difference: string | null };
 };
@@ -137,7 +138,7 @@ export function JournalBalanceStatement({ report, refresh, busy }: { report: Jou
     ...(equity ? [group(equity)] : []),
   ];
   return <BalanceStatement asOf={report.as_of}
-    status={report.expense_posting_count ? "Draft from posted journal entries and saved expenses" : report.voucher_count ? "Draft from posted journal entries" : "No vouchers posted through this date"}
+    status={report.bank_posting_count ? "Draft from posted entries, including bank transactions" : report.expense_posting_count ? "Draft from posted journal entries and saved expenses" : report.voucher_count ? "Draft from posted journal entries" : "No vouchers posted through this date"}
     sections={sections} refresh={refresh} busy={busy}
     totals={[
       { label: "Total liabilities and equity", amount: rupeeAmount(report.balance_totals.liabilities_equity), total: true },

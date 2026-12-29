@@ -63,6 +63,7 @@ export interface ManagementActivity {
   salaries_paid: string;
   manual_expenses: string;
   bank_charges: string;
+  categorized_expenses?: string;
   total_income: string;
   total_expenses: string;
   result: string;
@@ -74,6 +75,7 @@ export interface ManagementActivity {
 
 export interface ProfitLoss {
   management?: ManagementActivity | null;
+  bank_categories?: { code: number; name: string; kind: "Income" | "Expense"; amount: string }[];
   salary_payments_recorded: string;
   payroll_shortfall: string;
   service_charges_after_shortfall: string;

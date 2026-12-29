@@ -9,7 +9,8 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from lib.accounting_chart import ACCOUNTS, CAPITAL_CONTRIBUTIONS
+from lib.accounting_chart import ACCOUNTS, CAPITAL_CONTRIBUTIONS, COST_GROUPS
+from lib.bank_accounting import balance_movements
 from lib.auth import require_owner
 from lib.db import db
 from lib.ledger import LedgerAmount, amount, money, opening_receipt, today
@@ -24,7 +25,7 @@ from routers.operations import write_record
 
 router = APIRouter(prefix="/admin/balance-sheet", dependencies=[Depends(require_owner)])
 EXPENSE_SETTLEMENT_ACCOUNTS = {PAYMENT_REVIEW, TRADE_PAYABLES}
-EXPENSE_ACCOUNTS = {code for code, _, group in ACCOUNTS if group == "Expenses"}
+EXPENSE_ACCOUNTS = {code for code, _, group in ACCOUNTS if group in COST_GROUPS}
 EXPENSE_CAPITAL_ACCOUNTS = {CAPITAL_CONTRIBUTIONS} | EXPENSE_SETTLEMENT_ACCOUNTS | EXPENSE_ACCOUNTS
 
 
@@ -191,7 +192,9 @@ async def sources(month, *, allow_current=False, through_today=False):
     }
     return {"as_of": day, "recorded_capital": money(registered_capital + expense_capital),
             "expense_capital": money(expense_capital), "accumulated_profit": money(profit), "activity": activity,
-            "source_fingerprint": fingerprint, "bank_balances": banks, "supplier_dues": dues, "invoice_balances": receivables, "warnings": warnings, "unassigned_invoice_count": report["unassigned_invoice_count"]}
+            "source_fingerprint": fingerprint, "bank_balances": banks,
+            "bank_account_movements": balance_movements(source_data["bank_entries"], day),
+            "supplier_dues": dues, "invoice_balances": receivables, "warnings": warnings, "unassigned_invoice_count": report["unassigned_invoice_count"]}
 
 
 @router.get("")

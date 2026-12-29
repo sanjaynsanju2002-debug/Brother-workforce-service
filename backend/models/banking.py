@@ -4,11 +4,13 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from lib.accounting_chart import BANK_POSTING_CODES
+from lib.bank_accounting import ACCOUNT_POSTING
 from lib.ledger import today
 from lib.months import MONTH_PATTERN
 
 SignedMoney = Annotated[Decimal, Field(ge=-100_000_000_000_000, le=100_000_000_000_000, decimal_places=2, allow_inf_nan=False)]
-Category = Literal['Bank charge', 'Interest income', 'Transfer in', 'Transfer out', 'Loan received', 'Loan repaid', 'Owner drawings', 'Tax / statutory payment', 'GST payment', 'ESIC payment']
+Category = Literal['Bank charge', 'Interest income', 'Transfer in', 'Transfer out', 'Loan received', 'Loan repaid', 'Owner drawings', 'Tax / statutory payment', 'GST payment', 'ESIC payment', 'Chart of accounts']
 CREDITS = {'Interest income', 'Transfer in', 'Loan received'}
 
 class BankInput(BaseModel):
@@ -55,11 +57,18 @@ class BankEntry(StatementRow):
     account_name: str
     statement_id: str = Field(pattern=r'^[a-f0-9]{64}$')
     category: Category
+    account_code: int | None = Field(default=None, strict=True)
     notes: str = Field(default='', max_length=500)
     created_by: str
     corrections: list[dict] = Field(default_factory=list)
     @model_validator(mode='after')
     def sign(self):
+        if self.category == ACCOUNT_POSTING:
+            if self.account_code not in BANK_POSTING_CODES:
+                raise ValueError('Choose a valid offset account')
+            return self
+        if self.account_code is not None:
+            raise ValueError('An account code requires a chart-of-accounts posting')
         if (self.amount_paise > 0) != (self.category in CREDITS):
             raise ValueError('Category does not match the bank transaction direction')
         return self

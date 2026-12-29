@@ -6,7 +6,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pymongo.errors import DuplicateKeyError
 
-from lib.accounting_chart import ACCOUNTS
+from lib.accounting_chart import ACCOUNTS, COST_GROUPS, INCOME_GROUPS, BANK_POSTING_CODES
+from lib.bank_accounting import bank_vouchers
 from lib.auth import require_owner
 from lib.db import db
 from lib.expense_accounting import business_expense_activity
@@ -16,7 +17,7 @@ from models.accounting import ACCOUNT_CODES, JournalVoucher, PostedVoucher
 router = APIRouter(prefix="/admin/accounting", dependencies=[Depends(require_owner)])
 PAGE_SIZE = 25
 REPORT_GROUPS = ("Current assets", "Non-current assets", "Current liabilities", "Non-current liabilities", "Equity")
-OPERATING_GROUPS = {"Revenue", "Expenses"}
+OPERATING_GROUPS = INCOME_GROUPS | COST_GROUPS
 VOUCHER_ORDER = [("entry_date", 1), ("created_at", 1), ("id", 1)]
 
 
@@ -32,8 +33,9 @@ def line_net(line):
 
 
 @router.get("/accounts")
-async def list_accounts():
-    return [{"code": code, "name": name, "group": group} for code, name, group in ACCOUNTS]
+async def list_accounts(for_bank: bool = False):
+    return [{"code": code, "name": name, "group": group} for code, name, group in ACCOUNTS
+            if not for_bank or code in BANK_POSTING_CODES]
 
 
 @router.post("/vouchers", response_model=PostedVoucher)
@@ -71,8 +73,8 @@ async def get_ledger(account_code: int, as_of: date, page: Annotated[int, Query(
     cutoff = check_cutoff(as_of)
     if account_code not in ACCOUNT_CODES:
         raise HTTPException(422, "Choose a listed account")
-    manual, expenses = await accounting_activity(cutoff)
-    activity = sorted((*manual, *expenses), key=lambda row: (row["entry_date"], row.get("created_at", ""), row["id"]))
+    manual, expenses, bank = await accounting_activity(cutoff)
+    activity = sorted((*manual, *expenses, *bank), key=lambda row: (row["entry_date"], row.get("created_at", ""), row["id"]))
     running = Decimal(0)
     rows = []
     seen = 0
@@ -145,7 +147,8 @@ async def accounting_activity(cutoff):
     ).to_list(None)
     references = {row.get("reference") for row in manual if row.get("reference")}
     expenses = [row async for row in business_expense_activity(db, cutoff, references)]
-    return manual, expenses
+    bank = [row async for row in bank_vouchers(db, cutoff)]
+    return manual, expenses, bank
 
 
 @router.get("/reports")
@@ -153,5 +156,6 @@ async def get_reports(as_of: date):
     cutoff = check_cutoff(as_of)
     year = as_of.year if as_of.month >= 4 else as_of.year - 1
     start = f"{year:04d}-04-01"
-    manual, expenses = await accounting_activity(cutoff)
-    return {**report_values((*manual, *expenses), cutoff, start), "expense_posting_count": len(expenses)}
+    manual, expenses, bank = await accounting_activity(cutoff)
+    return {**report_values((*manual, *expenses, *bank), cutoff, start),
+            "expense_posting_count": len(expenses), "bank_posting_count": len(bank)}

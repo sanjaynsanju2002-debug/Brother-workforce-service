@@ -30,6 +30,8 @@ function PaidInvoiceReport({ figures, busy, refresh }: { figures: ManagementActi
           reportLine("Salary payments recorded in Payroll", figures.salaries_paid),
           reportLine("Manual business expenses", figures.manual_expenses),
           reportLine("Bank charges", figures.bank_charges),
+          ...(figures.categorized_expenses && figures.categorized_expenses !== "0.00"
+            ? [reportLine("Expenses posted from bank transactions", figures.categorized_expenses)] : []),
           reportLine("Total expenses and deductions", figures.total_expenses, undefined, true),
         ] },
         { id: "invoice-comparison", label: "Recorded payments for comparison", children: [
@@ -120,6 +122,16 @@ export default function ProfitLoss({ canManageCapital = false, onPendingChange }
         </div>
       ) : data && <>
         {data.management && <PaidInvoiceReport figures={data.management} busy={report.isFetching} refresh={() => void report.refetch()} />}
+        {!!data.bank_categories?.length && <details open className="rounded-xl border bg-white p-4">
+          <summary className="cursor-pointer font-semibold">Bank transactions by account</summary>
+          <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm">
+            <thead><tr className="border-b"><th scope="col" className="p-2">Code and account</th><th scope="col" className="p-2">Type</th><th scope="col" className="p-2 text-right">Amount</th></tr></thead>
+            <tbody>{data.bank_categories.map(entry => <tr key={entry.code} className="border-b last:border-b-0">
+              <th scope="row" className="p-2 font-medium">{entry.code} · {entry.name}</th><td className="p-2">{entry.kind}</td>
+              <td className="p-2 text-right tabular-nums">{rupees(entry.amount)}</td>
+            </tr>)}</tbody>
+          </table></div>
+        </details>}
         <details className="space-y-4 rounded-xl border bg-white p-4" open={data.management ? undefined : true}>
           <summary className="cursor-pointer font-semibold">Profit &amp; Loss by service month</summary>
         {data.unassigned_invoice_count > 0 && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">

@@ -3,9 +3,11 @@ from datetime import datetime, timezone
 from uuid import UUID
 from fastapi.responses import JSONResponse
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pymongo.errors import DuplicateKeyError
 from lib.auth import require_owner
+from lib.accounting_chart import BANK_POSTING_CODES
+from lib.bank_accounting import ACCOUNT_POSTING
 from lib.db import db
 from lib.ledger import today
 from lib.months import MONTH_PATTERN
@@ -95,9 +97,8 @@ class LinkInput(BaseModel):
 
 async def claim_statement(row_id, source_ref):
     # Serialize adjustment creation and matching across collections on the bank row.
-    row = await db.bank_statement_rows.find_one({'id': row_id})
-    if row and row.get('reserved_source') == source_ref and row['status'] == 'Active': return
-    result = await db.bank_statement_rows.update_one({'id': row_id, 'status': 'Active', 'reserved_source': {'$exists': False}},
+    result = await db.bank_statement_rows.update_one({'id': row_id, 'status': 'Active',
+        'reserved_source': {'$in': [None, source_ref]}},
         {'$set': {'reserved_source': source_ref}, '$inc': {'revision': 1}})
     if not result.matched_count: raise HTTPException(409, 'This statement row is reserved for another book entry. Reload its matches and adjustments.')
 
@@ -106,6 +107,8 @@ async def link(payload: LinkInput, request: Request):
     account = await account_for(payload.account_id)
     source = next((s for s in await book_sources(db, today()) if s['source_ref'] == payload.source_ref), None)
     if not source or source['signature'] != payload.source_signature: raise HTTPException(409, 'Book entry changed. Reload before matching.')
+    if source.get('posted_account_code') is not None:
+        raise HTTPException(409, 'This posting is already linked to its original bank row')
     if source['transaction_date'] < account['opening_date'] or source['fixed_account_id'] and source['fixed_account_id'] != account['id']:
         raise HTTPException(422, 'Book entry belongs to another bank or predates opening')
     record_id = digest(payload.source_ref)
@@ -157,8 +160,18 @@ class EntryInput(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     statement_id: str = Field(pattern=r'^[a-f0-9]{64}$')
     category: Category
+    account_code: int | None = Field(default=None, strict=True)
     notes: str = Field(default='', max_length=500)
     revision: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode='after')
+    def validate_account(self):
+        if self.category == ACCOUNT_POSTING:
+            if self.account_code not in BANK_POSTING_CODES:
+                raise ValueError('Choose a valid account code for the other side of the bank transaction')
+        elif self.account_code is not None:
+            raise ValueError('An account code requires a chart-of-accounts posting')
+        return self
 
 @router.post('/entries')
 async def entry(payload: EntryInput, request: Request):
@@ -167,26 +180,38 @@ async def entry(payload: EntryInput, request: Request):
     record_id = 'adjustment-' + row['id']
     existing = await db.bank_entries.find_one({'id': record_id}, {'_id': 0})
     if existing and existing['status'] == 'Active':
-        if existing['category'] == payload.category and existing['notes'] == payload.notes: return existing
+        if (existing['category'], existing.get('account_code'), existing['notes']) == (payload.category, payload.account_code, payload.notes):
+            return existing
         raise HTTPException(409, 'Void the existing adjustment before changing its category')
     if existing and existing['revision'] != payload.revision:
         raise HTTPException(409, 'Confirm the current voided adjustment revision before recording its correction')
     if await db.bank_links.find_one({'statement_id': row['id']}): raise HTTPException(409, 'This transaction is already matched to the books')
-    if (row['amount_paise'] > 0) != (payload.category in CREDITS): raise HTTPException(422, 'Category must match the bank transaction direction')
+    if row['transaction_date'] > today():
+        raise HTTPException(422, 'Post transactions dated today or earlier')
+    if payload.category != ACCOUNT_POSTING and (row['amount_paise'] > 0) != (payload.category in CREDITS):
+        raise HTTPException(422, 'Category must match the bank transaction direction')
     account = await account_for(row['account_id'])
     await claim_statement(row['id'], 'bank:' + record_id)
+    request.state.audit_subject = 'Bank posting ' + row['id']
     return await write_record('bank_entries', record_id, {k: v for k, v in {**row, 'account_name': account['name'], 'statement_id': row['id'],
-        'category': payload.category, 'notes': payload.notes, 'created_by': request.state.admin['name'],
+        'category': payload.category, 'account_code': payload.account_code, 'notes': payload.notes, 'created_by': request.state.admin['name'],
         'corrections': [*existing.get('corrections', []), {k: v for k, v in existing.items() if k not in {'corrections'}}] if existing else []}.items() if k not in {'id', 'revision', 'created_at', 'updated_at'}}, payload.revision if existing else None)
 
 @router.post('/entries/{entry_id}/void')
-async def void_entry(entry_id: str, payload: StatusInput):
+async def void_entry(entry_id: str, payload: StatusInput, request: Request):
     entry = await db.bank_entries.find_one({'id': entry_id}, {'_id': 0})
     if not entry: raise HTTPException(404, 'Bank adjustment not found')
     if payload.status != 'Voided': raise HTTPException(422, 'Adjustments can only be voided')
+    if entry['status'] == 'Voided':
+        return entry
     if await db.bank_links.find_one({'source_ref': 'bank:' + entry_id}): raise HTTPException(409, 'Unmatch this adjustment first')
+    row = await db.bank_statement_rows.find_one({'id': entry['statement_id']})
+    request.state.audit_subject = 'Bank posting ' + entry['statement_id']
     result = await write_record('bank_entries', entry_id, {**entry, 'status': 'Voided', 'status_reason': payload.reason}, payload.revision)
-    await db.bank_statement_rows.update_one({'id': entry['statement_id'], 'reserved_source': 'bank:' + entry_id}, {'$unset': {'reserved_source': ''}, '$inc': {'revision': 1}})
+    if row:
+        await db.bank_statement_rows.update_one({
+            'id': row['id'], 'revision': row['revision'], 'reserved_source': 'bank:' + entry_id,
+        }, {'$unset': {'reserved_source': ''}, '$inc': {'revision': 1}})
     return result
 
 class PeriodInput(BaseModel):
