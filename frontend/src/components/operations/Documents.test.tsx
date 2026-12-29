@@ -51,11 +51,23 @@ it("shows owner-only business documents and saves new files under a business cat
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, "PF certificate");
       title.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    act(() => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    const addForm = host.querySelector("form")!;
+    const file = new File(["%PDF-1.4"], "registration.pdf", { type: "application/pdf" });
+    act(() => {
+      const attachment = field<HTMLInputElement>("Attach file");
+      const selection = new DataTransfer();
+      selection.items.add(file);
+      attachment.files = selection.files;
+      attachment.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    act(() => addForm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     await wait(() => expect(fetcher.mock.calls.some(([, options]) => options?.method === "PUT")).toBe(true));
     const write = fetcher.mock.calls.find(([, options]) => options?.method === "PUT")!;
-    expect(write[0]).toMatch(/^\/api\/admin\/operations\/documents\//);
-    expect(JSON.parse(String(write[1]?.body))).toMatchObject({
+    expect(write[0]).toMatch(/^\/api\/admin\/operations\/documents\/[^/]+\/with-file$/);
+    expect(fetcher.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+    const body = write[1]?.body as FormData;
+    expect((body.get("file") as File).name).toBe("registration.pdf");
+    expect(JSON.parse(String(body.get("details")))).toMatchObject({
       title: "PF certificate", category: "PF Registration", owner_only: true, company_id: null, worker_id: null,
     });
   } finally {

@@ -6,7 +6,8 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from bson.binary import Binary
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
+from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
 from starlette.concurrency import run_in_threadpool
 
@@ -524,6 +525,21 @@ def document_access(request: Request) -> dict:
 
 @router.put("/documents/{document_id}", response_model=DocumentRecord)
 async def save_document(document_id: UUID, payload: DocumentInput, request: Request):
+    return await save_document_record(document_id, payload, request)
+
+
+@router.put("/documents/{document_id}/with-file", response_model=DocumentRecord)
+async def save_document_with_file(document_id: UUID, request: Request, details: str = Form(), file: UploadFile = File()):
+    try:
+        payload = DocumentInput.model_validate_json(details)
+    except ValidationError as exc:
+        raise HTTPException(422, exc.errors(include_url=False, include_context=False, include_input=False)) from exc
+    if not payload.owner_only:
+        raise HTTPException(422, "Save this file under an internal business document")
+    return await save_document_record(document_id, payload, request, file)
+
+
+async def save_document_record(document_id: UUID, payload: DocumentInput, request: Request, file: UploadFile | None = None):
     old = await db.documents.find_one({"id": str(document_id)}, {"file_data": 0})
     if (payload.owner_only or (old and old.get("owner_only"))) and document_access(request):
         raise HTTPException(403, "Only the owner can manage internal documents")
@@ -531,7 +547,13 @@ async def save_document(document_id: UUID, payload: DocumentInput, request: Requ
         raise HTTPException(422, "Keep this document linked to its original company, worker or internal folder")
     values = payload.model_dump(mode="json", exclude={"revision", "owner_only"})
     if payload.owner_only:
-        return await write_record("documents", str(document_id), {**values, "owner_only": True, "entity_name": "Internal · Owner only"}, payload.revision)
+        if file is not None:
+            values.update(await document_attachment(file))
+            if payload.status == "Missing":
+                values["status"] = "Received"
+        return clean(await write_record("documents", str(document_id), {
+            **values, "owner_only": True, "entity_name": "Internal · Owner only",
+        }, payload.revision))
     c = await company(payload.company_id, active=not bool(old)) if payload.company_id else await db.workers.find_one({"id": payload.worker_id})
     if not c and old and old.get("worker_id") == payload.worker_id:
         c = {"full_name": old["entity_name"]}
@@ -540,14 +562,9 @@ async def save_document(document_id: UUID, payload: DocumentInput, request: Requ
     return await write_record("documents", str(document_id), {**values, "entity_name": c.get("name") or c["full_name"]}, payload.revision)
 
 
-@router.post("/documents/{document_id}/file", response_model=DocumentRecord)
-async def attach_document(document_id: UUID, request: Request, revision: int = Query(ge=1), file: UploadFile = File()):
+async def document_attachment(file: UploadFile) -> dict:
     from routers.expenses import MAX_BILL_BYTES, MEDIA_TYPES, bill_values
 
-    selector = {"id": str(document_id), **document_access(request)}
-    doc = await db.documents.find_one(selector, {"file_data": 0})
-    if not doc:
-        raise HTTPException(404, "Document not found")
     filename = Path(file.filename or "")
     ext = filename.suffix.lower()
     if ext == ".docx":
@@ -556,13 +573,21 @@ async def attach_document(document_id: UUID, request: Request, revision: int = Q
             raise HTTPException(413, "Document must be 5 MB or smaller")
         if not valid_docx(contents):
             raise HTTPException(422, "Choose a valid Word (.docx) file without macros or embedded files")
-        attachment = {"file_data": Binary(contents), "filename": re.sub(r"[^A-Za-z0-9._-]", "_", filename.name)[-150:],
-                      "content_type": DOCX_MEDIA_TYPE}
-    elif ext in MEDIA_TYPES:
+        return {"file_data": Binary(contents), "filename": re.sub(r"[^A-Za-z0-9._-]", "_", filename.name)[-150:],
+                "content_type": DOCX_MEDIA_TYPE}
+    if ext in MEDIA_TYPES:
         upload = await bill_values(file)
-        attachment = {"file_data": upload["bill_data"], "filename": upload["bill_filename"], "content_type": upload["bill_content_type"]}
-    else:
-        raise HTTPException(422, "Choose a PDF, JPG, PNG or Word (.docx) file")
+        return {"file_data": upload["bill_data"], "filename": upload["bill_filename"], "content_type": upload["bill_content_type"]}
+    raise HTTPException(422, "Choose a PDF, JPG, PNG or Word (.docx) file")
+
+
+@router.post("/documents/{document_id}/file", response_model=DocumentRecord)
+async def attach_document(document_id: UUID, request: Request, revision: int = Query(ge=1), file: UploadFile = File()):
+    selector = {"id": str(document_id), **document_access(request)}
+    doc = await db.documents.find_one(selector, {"file_data": 0})
+    if not doc:
+        raise HTTPException(404, "Document not found")
+    attachment = await document_attachment(file)
     result = await db.documents.update_one({**selector, "revision": revision}, {"$set": {
         **attachment,
         "status": "Received", "updated_at": datetime.now(timezone.utc).isoformat()}, "$inc": {"revision": 1}})
