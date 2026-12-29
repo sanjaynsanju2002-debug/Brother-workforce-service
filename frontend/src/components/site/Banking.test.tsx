@@ -47,3 +47,37 @@ it("formats large bank values without losing paise", () => {
   expect(decimalPaise("9999999999999999")).toBe("99999999999999.99");
   expect(bankMoney("-1001")).toBe("-₹10.01");
 });
+
+it("posts a searched account code from the review queue and displays it as posted", async () => {
+  const pending = { ...row, suggestions: [] };
+  const bankAccount = { code: 1050, name: "Employee salary advances recoverable", group: "Current assets" };
+  let posted: Record<string, unknown> | undefined;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      posted = JSON.parse(String(init.body));
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    if (url.includes("/accounting/accounts")) return new Response(JSON.stringify([bankAccount]));
+    if (url.endsWith("accounts")) return new Response(JSON.stringify([account]));
+    return new Response(JSON.stringify({ ...snapshot, month: "2026-10", unassigned_items: [],
+      statement_rows: [posted ? { ...pending, posted_account_code: 1050, match_valid: true } : pending] }));
+  }));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  try {
+    act(() => root.render(<QueryClientProvider client={qc}><Banking /></QueryClientProvider>));
+    await vi.waitFor(async () => { await act(async () => {}); expect(button("Review")).toBeTruthy(); });
+    act(() => button("Review").click());
+    enter(document.querySelector('[placeholder="Code or name, e.g. 1050"]')!, "1050");
+    enter(document.querySelector('[aria-label="Category account"]')!, "1050");
+    enter(document.querySelector('[placeholder="Employee ID, client or other reference"]')!, "EMP-104");
+    act(() => button("Post to account").click());
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(posted).toMatchObject({ category: "Chart of accounts", account_code: 1050, statement_id: row.id, notes: "EMP-104" });
+      expect(button("Posted & matched1")).toBeTruthy();
+    });
+    act(() => button("Posted & matched1").click());
+    expect(document.body.textContent).toContain("Posted · 1050 Employee salary advances recoverable");
+  } finally { act(() => root.unmount()); qc.clear(); host.remove(); vi.unstubAllGlobals(); }
+});
