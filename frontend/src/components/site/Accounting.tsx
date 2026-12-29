@@ -144,7 +144,7 @@ export default function Accounting({ onPendingChange }: { onPendingChange: (stat
       </> : <>
         <QueryStatus pending={report.isPending} error={report.error} retry={report.refetch} />
         {report.data && <>
-          <p className="text-sm text-slate-600">{report.data.voucher_count ? "Draft from posted vouchers. Verify the figures against your records." : "No vouchers have been posted through this date."}</p>
+          <p className="text-sm text-slate-600">{report.data.bank_posting_count ? "Includes categorized bank transactions through the selected date." : report.data.voucher_count ? "Draft from posted vouchers. Verify the figures against your records." : "No vouchers have been posted through this date."}</p>
           {view === "Trial Balance" ? <TrialBalance report={report.data} /> : <JournalBalanceStatement report={report.data} refresh={() => { void report.refetch(); }} busy={report.isFetching} />}
         </>}
       </>}

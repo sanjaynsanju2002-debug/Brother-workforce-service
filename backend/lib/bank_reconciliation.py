@@ -2,6 +2,7 @@
 import calendar
 from decimal import Decimal
 from lib.bank_ledger import book_sources, digest
+from lib.bank_accounting import ACCOUNT_POSTING
 from lib.ledger import money, today
 
 
@@ -32,12 +33,14 @@ async def reconciliation(db, account, month, opening=None, closing=None):
         link = link_map.get(source['source_ref'])
         account_id = source['fixed_account_id'] or (link or {}).get('account_id')
         if account_id == account['id'] and source['transaction_date'] >= account['opening_date']:
-            statement = stmt_map.get((link or {}).get('statement_id'))
+            posted = source.get('posted_account_code') is not None
+            statement = stmt_map.get(source['origin_statement_id'] if posted else (link or {}).get('statement_id'))
             valid = not link or (link['source_signature'] == source['signature'] and link['account_id'] == account_id and
                     (not link.get('statement_id') or statement and statement['status'] == 'Active' and statement['amount_paise'] == source['amount_paise']))
             if not valid:
                 invalid.append({'source_ref': source['source_ref'], 'reason': 'Book entry changed or its bank match is invalid', 'link': link})
-            assigned.append({**source, 'link': link, 'cleared_date': statement['transaction_date'] if valid and statement else None})
+            cleared = valid and statement and statement['status'] == 'Active' and statement['amount_paise'] == source['amount_paise']
+            assigned.append({**source, 'link': link, 'cleared_date': statement['transaction_date'] if cleared else None})
         elif not account_id and source['transaction_date'] >= account['opening_date']:
             unassigned.append({**source, 'link': None})
     for link in links:
@@ -45,6 +48,9 @@ async def reconciliation(db, account, month, opening=None, closing=None):
             invalid.append({'source_ref': link['source_ref'], 'reason': 'Source payment was voided or removed', 'link': link})
     by_statement = {l['statement_id']: l for l in links if l.get('statement_id')}
     candidates = assigned + unassigned
+    adjustments = await db.bank_entries.find({'account_id': account['id'], 'month': month}, {'_id': 0}).to_list(None)
+    posted_rows = {entry['statement_id']: entry for entry in adjustments
+                   if entry['status'] == 'Active' and entry['category'] == ACCOUNT_POSTING}
     for row in rows:
         link = by_statement.get(row['id'])
         source = source_map.get((link or {}).get('source_ref'))
@@ -54,7 +60,11 @@ async def reconciliation(db, account, month, opening=None, closing=None):
                                   source['amount_paise'] == row['amount_paise'] and source['transaction_date'] >= account['opening_date'] and
                                   (not source['fixed_account_id'] or source['fixed_account_id'] == account['id']) and
                                   (not source['origin_statement_id'] or source['origin_statement_id'] == row['id']))
-        row['suggestions'] = [s for s in candidates if not (s.get('link') or {}).get('statement_id') and s['amount_paise'] == row['amount_paise'] and
+        entry = posted_rows.get(row['id'])
+        if entry and entry['amount_paise'] == row['amount_paise']:
+            row['posted_account_code'] = entry['account_code']
+            row['match_valid'] = True
+        row['suggestions'] = [s for s in candidates if s.get('posted_account_code') is None and not (s.get('link') or {}).get('statement_id') and s['amount_paise'] == row['amount_paise'] and
                               (not s['origin_statement_id'] or s['origin_statement_id'] == row['id'])]
     base = account['opening_balance_paise']
     book_open = base + sum(s['amount_paise'] for s in assigned if s['transaction_date'] < start)
@@ -71,7 +81,7 @@ async def reconciliation(db, account, month, opening=None, closing=None):
             effective = {k: v for k, v in effective.items() if k not in {'statement_id', 'revision', 'updated_at'}}
         relevant_links.append(effective)
     fingerprint = digest({'account': account, 'sources': sources, 'links': sorted(relevant_links, key=lambda r: r['id']),
-                          'rows': sorted([{k: v for k, v in r.items() if k not in {'match', 'match_valid', 'suggestions', 'matched_description'}} for r in rows], key=lambda r: r['id'])})
+                          'rows': sorted([{k: v for k, v in r.items() if k not in {'match', 'match_valid', 'suggestions', 'matched_description', 'posted_account_code'}} for r in rows], key=lambda r: r['id'])})
     totals = dict(book_opening_paise=book_open, book_closing_paise=book_close, statement_movement_paise=movement,
                   uncleared_opening_paise=pending_open, uncleared_closing_paise=pending_close,
                   statement_opening_paise=opening, statement_closing_paise=closing,
@@ -80,7 +90,6 @@ async def reconciliation(db, account, month, opening=None, closing=None):
                   difference_paise=None if closing is None else book_close - closing - pending_close)
     eligible = end <= today() and opening is not None and closing is not None and not invalid and not unassigned and all(r['match_valid'] for r in rows) and all(totals[k] == 0 for k in ('statement_difference_paise', 'opening_difference_paise', 'difference_paise'))
     stale = bool(saved and saved['source_fingerprint'] != fingerprint)
-    adjustments = await db.bank_entries.find({'account_id': account['id'], 'month': month}, {'_id': 0}).to_list(None)
     return {'account': account, 'month': month, 'saved': saved, 'source_fingerprint': fingerprint, 'sources_changed': stale,
             'status': 'Reconciled' if saved and saved['reviewed'] and eligible and not stale else 'Review needed' if stale else 'Draft',
             'eligible': eligible, 'totals': totals, 'statement_rows': sorted(rows, key=lambda r: (r['transaction_date'], r['id'])),

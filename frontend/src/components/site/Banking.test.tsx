@@ -21,12 +21,14 @@ it("previews CSV without importing, and sends source signatures only after a con
   const writes: { url: string; body: Record<string, unknown> }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") { writes.push({ url, body: JSON.parse(String(init.body)) }); return new Response(JSON.stringify(url.endsWith("preview") ? { items: [{ ...row, already_imported: false }] } : { ok: true })); }
+    if (url.includes("/accounting/accounts")) return new Response(JSON.stringify([{ code: 1050, name: "Employee salary advances recoverable", group: "Current assets" }]));
     return new Response(JSON.stringify(url.endsWith("accounts") ? [account] : { ...snapshot, month: new URL(url, "https://test.invalid").searchParams.get("month") }));
   }));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   try {
     act(() => root.render(<QueryClientProvider client={qc}><Banking /></QueryClientProvider>));
-    await vi.waitFor(async () => { await act(async () => {}); expect(button("Confirm match")).toBeTruthy(); });
+    await vi.waitFor(async () => { await act(async () => {}); expect(button("Review")).toBeTruthy(); });
+    act(() => button("Review").click());
     expect(writes).toHaveLength(0);
     enter(document.querySelector('[aria-label="Book match for Bank debit"]')!, source.source_ref);
     act(() => button("Confirm match").click());

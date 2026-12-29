@@ -1,6 +1,7 @@
 """Management reporting from dated receipts, remittances and saved costs."""
 from collections import defaultdict
 from decimal import Decimal
+from lib.bank_accounting import ACCOUNT_POSTING, bank_profit_effect
 
 from lib.expense_payments import active_expense_payments, expense_recognition_date
 from lib.ledger import amount, money, opening_receipt
@@ -61,7 +62,7 @@ async def management_activity(db, start, end, *, include_invoices=True):
                              if in_period(p["payment_date"])), Decimal(0))
     statutory = defaultdict(Decimal)
     manual_outflows = set()
-    manual_expenses = bank_charges = other_income = salaries_paid = Decimal(0)
+    manual_expenses = bank_charges = categorized_expenses = other_income = salaries_paid = Decimal(0)
     expense_fields = {key: 1 for key in ("statutory_type", "description", "expense_date", "month", "amount_paise", "cost_type", "payments_tracked", "payments")}
     async for row in db.expenses.find({}, expense_fields):
         if row.get("cost_type") == "Payroll":
@@ -88,15 +89,22 @@ async def management_activity(db, start, end, *, include_invoices=True):
         if not in_period(day):
             continue
         value = Decimal(row["amount_paise"]) / 100
-        if row["category"] == "Bank charge":
-            bank_charges += abs(value)
-        elif row["category"] == "Interest income":
-            other_income += value
-        elif row["category"] in {"Tax / statutory payment", "GST payment", "ESIC payment"}:
+        income, cost = bank_profit_effect(row)
+        other_income += Decimal(income) / 100
+        if row["category"] == "Bank charge" or row.get("account_code") == 6070:
+            bank_charges += Decimal(cost) / 100
+        else:
+            categorized_expenses += Decimal(cost) / 100
+        if row["category"] in {"Tax / statutory payment", "GST payment", "ESIC payment"}:
             kind = (statutory_type({"description": row["category"]}) or statutory_type(row)
                     or statutory_type({"description": row.get("notes")}))
             ref = (row.get("reference") or "").strip().casefold()
             if kind and (kind, day, abs(value), ref) not in manual_outflows:
+                statutory[kind] += abs(value)
+        elif row["category"] == ACCOUNT_POSTING and value < 0 and row.get("account_code") in {2040, 2060}:
+            kind = "GST" if row["account_code"] == 2060 else "ESIC"
+            ref = (row.get("reference") or "").strip().casefold()
+            if (kind, day, abs(value), ref) not in manual_outflows:
                 statutory[kind] += abs(value)
     async for payroll in db.payroll.find({}, {"cost_responsibility": 1, "salary_payments": 1}):
         if payroll.get("cost_responsibility", "Agency") == "Agency":
@@ -105,12 +113,12 @@ async def management_activity(db, start, end, *, include_invoices=True):
     gross = sum((amount(entry["invoice_total"]) for entry in entries), Decimal(0))
     invoice_gst = sum((amount(entry["gst_billed"]) for entry in entries), Decimal(0))
     invoice_esic = sum((amount(entry["esic_billed"]) for entry in entries), Decimal(0))
-    expenses = invoice_gst + invoice_esic + manual_expenses + bank_charges + salaries_paid
+    expenses = invoice_gst + invoice_esic + manual_expenses + bank_charges + categorized_expenses + salaries_paid
     return {"start_date": start, "end_date": end, "fully_paid_invoices": money(gross), "fully_paid_count": len(entries),
             "invoice_gst": money(invoice_gst), "invoice_esic": money(invoice_esic),
             "received_in_period": money(recorded_receipts), "other_income": money(other_income),
             "gst_paid": money(statutory["GST"]), "esic_paid": money(statutory["ESIC"]), "salaries_paid": money(salaries_paid),
-            "manual_expenses": money(manual_expenses), "bank_charges": money(bank_charges), "total_income": money(gross + other_income),
+            "manual_expenses": money(manual_expenses), "bank_charges": money(bank_charges), "categorized_expenses": money(categorized_expenses), "total_income": money(gross + other_income),
             "total_expenses": money(expenses), "result": money(gross + other_income - expenses),
             "undated_paid_invoices": undated_count, "undated_paid_total": money(undated),
             "invoices": entries if include_invoices else []}

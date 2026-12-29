@@ -2,6 +2,8 @@
 from calendar import monthrange
 from collections import defaultdict
 from decimal import Decimal
+from lib.bank_accounting import ACCOUNT_POSTING, bank_profit_effect
+from lib.accounting_chart import ACCOUNTS, INCOME_GROUPS
 from lib.expense_payments import expense_month_query, expense_recognition_date
 from lib.ledger import amount, money, received, salary_paid
 from lib.months import service_month
@@ -94,17 +96,18 @@ async def profit_report(db, month, *, through_month=False, start_date=None, end_
         r = row_for(e.get("company_id"), e.get("company_name", "Company"))
         r["salary_cash_expenses" if e.get("cost_type") == "Payroll" else "operating_expenses"] += Decimal(e["amount_paise"]) / 100
         r["expense_count"] += 1
+    categorized = defaultdict(Decimal)
     async for entry in db.bank_entries.find({"month": month_filter, "status": "Active"}):
         if entry.get("status") != "Active" or not in_period(entry.get("transaction_date") or period_close(entry["month"])):
             continue
         r = row_for(None, "General overhead")
-        value = Decimal(entry["amount_paise"]) / 100
-        if entry["category"] == "Bank charge":
-            r["operating_expenses"] += abs(value)
-            r["expense_count"] += 1
-        elif entry["category"] == "Interest income":
-            r["other_income"] += value
-            r["revenue"] += value
+        income, expense = bank_profit_effect(entry)
+        r["other_income"] += Decimal(income) / 100
+        r["revenue"] += Decimal(income) / 100
+        r["operating_expenses"] += Decimal(expense) / 100
+        r["expense_count"] += int(bool(expense))
+        if entry["category"] == ACCOUNT_POSTING and (income or expense):
+            categorized[entry["account_code"]] += Decimal(income or expense) / 100
     data = []
     for r in rows.values():
         r["profit"] = r["revenue"] - r["payroll_cost"] - r["operating_expenses"]
@@ -119,6 +122,11 @@ async def profit_report(db, month, *, through_month=False, start_date=None, end_
         "unassigned_invoice_count": unassigned_count,
         "missing_payroll_companies": len({cid for cid, _ in billed_by_month - payroll_by_month}),
         "salary_payments_recorded": money(paid_salaries),
+        "bank_categories": [
+            {"code": code, "name": name, "group": group, "kind": "Income" if group in INCOME_GROUPS else "Expense",
+             "amount": money(categorized[code])}
+            for code, name, group in ACCOUNTS if code in categorized
+        ],
         "payroll_shortfall": money(shortfall),
         "service_charges_after_shortfall": money(sum((r["service_charge_income"] for r in rows.values()), Decimal(0)) - shortfall),
     }
