@@ -147,7 +147,8 @@ async def accounting_activity(cutoff):
     ).to_list(None)
     references = {row.get("reference") for row in manual if row.get("reference")}
     expenses = [row async for row in business_expense_activity(db, cutoff, references)]
-    bank = [row async for row in bank_vouchers(db, cutoff)]
+    manual_bank_refs = references | {row["id"] for row in manual}
+    bank = [row async for row in bank_vouchers(db, cutoff, manual_bank_refs)]
     return manual, expenses, bank
 
 
