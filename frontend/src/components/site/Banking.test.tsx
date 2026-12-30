@@ -27,11 +27,10 @@ it("previews CSV without importing, and sends source signatures only after a con
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   try {
     act(() => root.render(<QueryClientProvider client={qc}><Banking /></QueryClientProvider>));
-    await vi.waitFor(async () => { await act(async () => {}); expect(button("Review")).toBeTruthy(); });
-    act(() => button("Review").click());
+    await vi.waitFor(async () => { await act(async () => {}); expect(button("Match")).toBeTruthy(); });
     expect(writes).toHaveLength(0);
-    enter(document.querySelector('[aria-label="Book match for Bank debit"]')!, source.source_ref);
-    act(() => button("Confirm match").click());
+    expect(document.body.textContent).toContain("Possible match");
+    act(() => button("Match").click());
     await vi.waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toMatchObject({ url: "/api/admin/banking/links", body: { source_ref: source.source_ref, source_signature: source.signature, statement_id: row.id } });
     await vi.waitFor(async () => { await act(async () => {}); expect(button("Preview CSV")).toBeTruthy(); });
@@ -66,18 +65,26 @@ it("posts a searched account code from the review queue and displays it as poste
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   try {
     act(() => root.render(<QueryClientProvider client={qc}><Banking /></QueryClientProvider>));
-    await vi.waitFor(async () => { await act(async () => {}); expect(button("Review")).toBeTruthy(); });
-    act(() => button("Review").click());
-    enter(document.querySelector('[placeholder="Code or name, e.g. 1050"]')!, "1050");
-    enter(document.querySelector('[aria-label="Category account"]')!, "1050");
+    const input = () => document.querySelector<HTMLInputElement>('[aria-label="Category account for Bank debit"]')!;
+    await vi.waitFor(async () => { await act(async () => {}); expect(input().disabled).toBe(false); });
+    expect(button("Add").disabled).toBe(true);
+    act(() => document.querySelector<HTMLButtonElement>('[aria-label="Show accounts for Bank debit"]')!.click());
+    enter(input(), "1050");
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(document.querySelector('[role="option"]')?.textContent).toContain("1050 · Employee salary advances recoverable");
+    });
+    act(() => document.querySelector<HTMLElement>('[role="option"]')!.click());
+    expect(button("Add").disabled).toBe(false);
+    act(() => document.querySelector<HTMLButtonElement>('[aria-label="Details for Bank debit"]')!.click());
     enter(document.querySelector('[placeholder="Employee ID, client or other reference"]')!, "EMP-104");
-    act(() => button("Post to account").click());
+    act(() => button("Add").click());
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(posted).toMatchObject({ category: "Chart of accounts", account_code: 1050, statement_id: row.id, notes: "EMP-104" });
       expect(button("Posted & matched1")).toBeTruthy();
     });
     act(() => button("Posted & matched1").click());
-    expect(document.body.textContent).toContain("Posted · 1050 Employee salary advances recoverable");
+    expect(document.body.textContent).toContain("Posted · 1050 · Employee salary advances recoverable");
   } finally { act(() => root.unmount()); qc.clear(); host.remove(); vi.unstubAllGlobals(); }
 });
