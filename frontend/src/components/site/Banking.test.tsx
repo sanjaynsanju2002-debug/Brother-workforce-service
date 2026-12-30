@@ -7,7 +7,7 @@ import Banking from "./Banking";
 import { allowedTab } from "@/lib/adminNavigation";
 import { bankMoney, decimalPaise } from "@/lib/banking";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-const account = { id: "test-bank", name: "Example bank", opening_date: "2026-10-01", opening_balance_paise: "0" };
+const account = { id: "test-bank", name: "Example bank", opening_date: "2026-10-01", opening_balance_paise: "0", latest_statement_month: "2026-10" };
 const source = { source_ref: "expenses:test:payment", transaction_date: "2026-10-02", amount_paise: "-1001", description: "Example expense", reference: "R1", signature: "a".repeat(64) };
 const row = { id: "b".repeat(64), transaction_date: "2026-10-03", amount_paise: "-1001", description: "Bank debit", reference: "R1", revision: 1, suggestions: [source] };
 const snapshot = { account, status: "Draft", eligible: false, saved: null, source_fingerprint: "c".repeat(64), sources_changed: false, totals: { book_closing_paise: "0" }, statement_rows: [row], book_items: [], unassigned_items: [source], invalid_links: [], voided_rows: [], adjustments: [] };
@@ -19,15 +19,20 @@ const enter = (element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectEleme
 });
 it("previews CSV without importing, and sends source signatures only after a confirmed match", async () => {
   const writes: { url: string; body: Record<string, unknown> }[] = [];
+  const openedMonths: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") { writes.push({ url, body: JSON.parse(String(init.body)) }); return new Response(JSON.stringify(url.endsWith("preview") ? { items: [{ ...row, already_imported: false }] } : { ok: true })); }
     if (url.includes("/accounting/accounts")) return new Response(JSON.stringify([{ code: 1050, name: "Employee salary advances recoverable", group: "Current assets" }]));
-    return new Response(JSON.stringify(url.endsWith("accounts") ? [account] : { ...snapshot, month: new URL(url, "https://test.invalid").searchParams.get("month") }));
+    if (url.endsWith("accounts")) return new Response(JSON.stringify([account]));
+    const month = new URL(url, "https://test.invalid").searchParams.get("month")!;
+    openedMonths.push(month);
+    return new Response(JSON.stringify({ ...snapshot, month }));
   }));
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }); const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   try {
     act(() => root.render(<QueryClientProvider client={qc}><Banking /></QueryClientProvider>));
     await vi.waitFor(async () => { await act(async () => {}); expect(button("Match")).toBeTruthy(); });
+    expect(openedMonths).toEqual([account.latest_statement_month]);
     expect(writes).toHaveLength(0);
     expect(document.body.textContent).toContain("Possible match");
     act(() => button("Match").click());

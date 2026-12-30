@@ -1,5 +1,5 @@
 export type Paise = string;
-export type BankAccount = { id: string; name: string; opening_date: string; opening_balance_paise: Paise };
+export type BankAccount = { id: string; name: string; opening_date: string; opening_balance_paise: Paise; latest_statement_month?: string | null };
 export type BankLink = { id: string; source_ref: string; revision: number; statement_id?: string };
 export type BookItem = { source_ref: string; transaction_date: string; amount_paise: Paise; description: string; reference: string; signature: string; link?: BankLink | null; origin_statement_id?: string | null; cleared_date?: string | null };
 export type StatementRow = { id: string; transaction_date: string; amount_paise: Paise; description: string; reference: string; revision: number; already_imported?: boolean; existing_status?: string; match?: BankLink | null; match_valid?: boolean; matched_description?: string | null; suggestions?: BookItem[]; posted_account_code?: number };
