@@ -52,6 +52,48 @@ it("formats large bank values without losing paise", () => {
   expect(bankMoney("-1001")).toBe("-₹10.01");
 });
 
+it("filters dated transactions only after Apply filters and restores rows on Clear filters", async () => {
+  const rows = [
+    { ...row, description: "Early debit", suggestions: [] },
+    { ...row, id: "d".repeat(64), transaction_date: "2026-10-10", description: "Bank receipt", amount_paise: "25000", suggestions: [] },
+    { ...row, id: "e".repeat(64), transaction_date: "2026-10-11", description: "Late debit", suggestions: [] },
+  ];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.includes("/accounting/accounts")) return new Response(JSON.stringify([]));
+    if (url.endsWith("accounts")) return new Response(JSON.stringify([account]));
+    return new Response(JSON.stringify({ ...snapshot, month: "2026-10", statement_rows: rows }));
+  }));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  const from = () => host.querySelectorAll<HTMLInputElement>('form[aria-label="Bank transaction filters"] input[type="date"]')[0];
+  const to = () => host.querySelectorAll<HTMLInputElement>('form[aria-label="Bank transaction filters"] input[type="date"]')[1];
+  const table = () => host.querySelector('table[aria-label="Bank transactions"]')!;
+  try {
+    act(() => root.render(<QueryClientProvider client={qc}><Banking /></QueryClientProvider>));
+    await vi.waitFor(async () => { await act(async () => {}); expect(table()?.textContent).toContain("Early debit"); });
+    expect(table().querySelector('time[datetime="2026-10-10"]')?.textContent).toBe("10/10/2026");
+    enter(from(), "2026-10-10");
+    enter(to(), "2026-10-11");
+    expect(table().textContent).toContain("Early debit");
+    act(() => button("Apply filters").click());
+    expect(table().textContent).not.toContain("Early debit");
+    expect(table().textContent).toContain("Bank receipt");
+    expect(table().textContent).toContain("Late debit");
+    enter(host.querySelector<HTMLSelectElement>('[aria-label="Filter by transaction direction"]')!, "received");
+    expect(table().textContent).toContain("Late debit");
+    act(() => button("Apply filters").click());
+    expect(table().textContent).not.toContain("Late debit");
+    expect(host.textContent).toContain("Showing 1 of 3 transactions");
+    enter(from(), "2026-10-12");
+    act(() => button("Apply filters").click());
+    expect(host.textContent).toContain("Choose a From date on or before the To date.");
+    expect(table().textContent).toContain("Bank receipt");
+    act(() => button("Clear filters").click());
+    expect(table().textContent).toContain("Early debit");
+    expect(table().textContent).toContain("Late debit");
+  } finally { act(() => root.unmount()); qc.clear(); host.remove(); vi.unstubAllGlobals(); }
+});
+
 it("posts a searched account code from the review queue and displays it as posted", async () => {
   const pending = { ...row, suggestions: [] };
   const bankAccount = { code: 1050, name: "Employee salary advances recoverable", group: "Current assets" };

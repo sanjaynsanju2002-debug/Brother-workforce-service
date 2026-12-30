@@ -210,6 +210,7 @@ async def test_categorized_rows_post_once_and_update_reports_and_reconciliation(
             body = {'statement_id': bank_rows[description]['id'], 'category': 'Chart of accounts', 'account_code': code}
             assert (await c.post(BASE + '/entries', json={**body, 'account_code': 1010})).status_code == 422
             entries[description] = await post(c, '/entries', body)
+            assert entries[description]['transaction_date'] == bank_rows[description]['transaction_date']
             assert await post(c, '/entries', body) == entries[description]
 
         ledger = (await c.get(trial_url)).json()
@@ -223,6 +224,11 @@ async def test_categorized_rows_post_once_and_update_reports_and_reconciliation(
         assert pnl['profit_loss'] == '7099.50' and pnl['management']['result'] == '7099.50'
         assert pnl['management']['gst_paid'] == '25.00'
         assert {item['code'] for item in pnl['bank_categories']} == {4030, 6140}
+        expense_day = (await c.get('/api/admin/profit-loss?start_date=2026-10-05&end_date=2026-10-05')).json()
+        assert expense_day['expenses'] == '900.50' and expense_day['revenue'] == '0.00'
+        before_expense = (await c.get('/api/admin/accounting/reports?as_of=2026-10-04')).json()
+        assert before_expense['bank_posting_count'] == 2
+        assert next(row for row in before_expense['trial'] if row['code'] == 6140)['debit'] == '0.00'
         closing = (await c.get('/api/admin/balance-sheet?month=2026-10')).json()
         assert closing['accumulated_profit'] == '7099.50'
         assert next(row for row in closing['bank_account_movements'] if row['code'] == 1050)['movement'] == '4000.00'
