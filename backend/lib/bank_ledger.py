@@ -14,6 +14,24 @@ def source_row(ref, day, paise, description, method, reference='', account_id=No
     return {**row, 'signature': digest(row)}
 
 
+def capital_bank_source(capital):
+    return source_row(
+        'capital:' + capital['id'], capital['deposit_date'], int(amount(capital['amount']) * 100),
+        f"Capital · {capital.get('source_name', '')} · {capital.get('bank_name', '')}", 'Bank',
+    )
+
+
+def bank_entry_source(entry):
+    row = source_row(
+        'bank:' + entry['id'], entry['transaction_date'], entry['amount_paise'], entry['description'],
+        'Bank', entry.get('reference', ''), entry['account_id'], entry['statement_id'],
+    )
+    if entry.get('account_code') is not None:
+        row['posted_account_code'] = entry['account_code']
+        row['signature'] = digest(row)
+    return row
+
+
 async def book_sources(db, as_of):
     rows = []
     for collection, field, direction in [('invoices', 'payments', 1), ('payroll', 'salary_payments', -1), ('expenses', 'payments', -1)]:
@@ -32,13 +50,7 @@ async def book_sources(db, as_of):
                                        description, p.get('method', 'Bank'), p.get('reference', '')))
     async for c in db.capital_contributions.find({'status': 'Active', 'deposit_date': {'$lte': as_of}}, {'_id': 0}):
         if c.get('bank_name', '').casefold() != 'cash':
-            rows.append(source_row('capital:' + c['id'], c['deposit_date'], int(amount(c['amount']) * 100),
-                                   f"Capital · {c.get('source_name', '')} · {c.get('bank_name', '')}", 'Bank'))
+            rows.append(capital_bank_source(c))
     async for b in db.bank_entries.find({'status': 'Active', 'transaction_date': {'$lte': as_of}}, {'_id': 0}):
-        row = source_row('bank:' + b['id'], b['transaction_date'], b['amount_paise'], b['description'], 'Bank',
-                         b.get('reference', ''), b['account_id'], b['statement_id'])
-        if b.get('account_code') is not None:
-            row['posted_account_code'] = b['account_code']
-            row['signature'] = digest(row)
-        rows.append(row)
+        rows.append(bank_entry_source(b))
     return sorted(rows, key=lambda r: (r['transaction_date'], r['source_ref']))

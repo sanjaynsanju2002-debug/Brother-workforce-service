@@ -63,7 +63,7 @@ export default function Accounting({ onPendingChange }: { onPendingChange: (stat
   const [ledgerPage, setLedgerPage] = useState(1);
   const periods = reportingPeriods(year, mode, today);
   const period = periods.find(p => p.month === selectedMonth) ?? periods.at(-1);
-  const cutoff = period?.end ?? "";
+  const cutoff = period && period.end > today ? today : period?.end ?? "";
   const [pending, setPending] = useState<Pending>({dirty: false, busy: false});
   const onPending = useRef(onPendingChange);
   useEffect(() => { onPending.current = onPendingChange; }, [onPendingChange]);
@@ -119,7 +119,7 @@ export default function Accounting({ onPendingChange }: { onPendingChange: (stat
         </Field>
         <Field label="Reporting period">
           <select aria-label="Reporting period" className={selectClass} value={period?.month ?? ""} onChange={e => { setSelectedMonth(e.target.value); setLedgerPage(1); }}>
-            {periods.map(p => <option key={p.month} value={p.month}>{p.prefix} through {formatIndianDate(p.end)}</option>)}
+            {periods.map(p => <option key={p.month} value={p.month}>{p.prefix} through {formatIndianDate(p.end > today ? today : p.end)}</option>)}
           </select>
         </Field>
         {view === "General Ledger" && chart.data && <Field label="Account">

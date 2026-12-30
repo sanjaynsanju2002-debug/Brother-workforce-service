@@ -247,3 +247,67 @@ async def test_categorized_rows_post_once_and_update_reports_and_reconciliation(
                                            'account_code': 5080, 'revision': correction['revision']})
         assert recoded['corrections'][0]['account_code'] == 6140
         assert (await c.get(profit_url)).json()['profit_loss'] == '7099.50'
+
+
+@pytest.mark.asyncio
+async def test_matched_capital_esic_and_transfers_appear_once_on_statement_dates(store, monkeypatch):
+    monkeypatch.setattr("routers.accounting.db", store)
+    async with session() as client:
+        await login(client)
+        bank = await account(client)
+        capital = await client.post('/api/admin/capital', json={
+            'request_id': str(uuid4()), 'deposit_date': '2026-10-04', 'amount': '2000', 'bank_name': bank['name'],
+        })
+        assert capital.status_code == 200
+        csv = ('Date,Description,Amount\n03/10/2026,Capital deposit,2000\n'
+               '07/10/2026,ESIC,-200\n10/10/2026,Transfer sent,-500\n'
+               '11/10/2026,Transfer returned,500\n12/10/2026,Unmatched transfer,-250\n')
+        await post(client, '/statement/import', {'account_id': bank['id'], 'month': '2026-10', 'csv_text': csv})
+        rows = {row['description']: row for row in (await report(client, bank))['statement_rows']}
+        for description, category in [('ESIC', 'ESIC payment'), ('Transfer sent', 'Transfer out'),
+                                      ('Transfer returned', 'Transfer in'), ('Unmatched transfer', 'Transfer out')]:
+            await post(client, '/entries', {'statement_id': rows[description]['id'], 'category': category})
+        rows = {row['description']: row for row in (await report(client, bank))['statement_rows']}
+        for description in ('Capital deposit', 'ESIC', 'Transfer sent', 'Transfer returned'):
+            row = rows[description]
+            assert len(row['suggestions']) == 1
+            await match(client, bank, row['suggestions'][0], row)
+
+        accounting = '/api/admin/accounting'
+        ledger_url = f'{accounting}/ledger?account_code=1010&as_of=2026-10-12'
+        ledger = (await client.get(ledger_url)).json()
+        assert [
+            (row['entry_date'], row['debit'], row['credit']) for row in ledger['items']
+        ] == [
+            ('2026-10-03', '2000.00', None), ('2026-10-07', None, '200.00'),
+            ('2026-10-10', None, '500.00'), ('2026-10-11', '500.00', None),
+        ]
+        assert ledger['closing'] == '1800.00'
+        assert (await client.get(ledger_url)).json() == ledger
+        before_return = (await client.get(f'{accounting}/reports?as_of=2026-10-10')).json()
+        assert before_return['bank_posting_count'] == 3
+        assert next(row for row in before_return['trial'] if row['name'] == 'Bank transfers in transit')['debit'] == '500.00'
+        closing = (await client.get(f'{accounting}/reports?as_of=2026-10-12')).json()
+        balances = {row['name']: row['amount'] for group in closing['balance'] for row in group['items']}
+        assert closing['bank_posting_count'] == 4
+        assert closing['balance_totals']['difference'] == '0.00'
+        assert balances['Business bank'] == '1800.00'
+        assert balances['Capital contributions'] == '2000.00'
+        assert balances['Bank transfers in transit'] == '0.00'
+        assert balances['ESIC payable'] == '-200.00'
+        assert balances['Current financial year profit or loss to date'] == '0.00'
+        pnl = (await client.get('/api/admin/profit-loss?start_date=2026-10-07&end_date=2026-10-07&include_management=true')).json()
+        assert pnl['management']['esic_paid'] == '200.00'
+        assert pnl['profit_loss'] == '0.00'
+
+        # A journal voucher already carrying the source reference takes priority.
+        original = ledger['items'][0]
+        existing = await client.post(f'{accounting}/vouchers', json={
+            'id': '20261003001', 'entry_date': original['entry_date'],
+            'description': 'Existing capital voucher', 'reference': original['voucher'],
+            'lines': [{'account_code': 1010, 'debit': '2000.00'}, {'account_code': 3010, 'credit': '2000.00'}],
+        })
+        assert existing.status_code == 200, existing.text
+        ledger_with_manual = (await client.get(ledger_url)).json()
+        assert len(ledger_with_manual['items']) == 4
+        assert ledger_with_manual['closing'] == '1800.00'

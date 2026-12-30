@@ -1,6 +1,7 @@
 """Account codes used by the journal and bank transaction review."""
 
 BUSINESS_BANK = 1010
+BANK_TRANSFER_CLEARING = 1130
 CAPITAL_CONTRIBUTIONS = 3010
 
 INCOME_GROUPS = {"Revenue", "Contra revenue", "Other income"}
@@ -20,6 +21,7 @@ ACCOUNTS = (
     (1100, 'GST cash ledger balance', 'Current assets'),
     (1110, 'Advance income tax', 'Current assets'),
     (1120, 'Employee expense advances', 'Current assets'),
+    (BANK_TRANSFER_CLEARING, 'Bank transfers in transit', 'Current assets'),
     (1510, 'Computers, furniture and equipment', 'Non-current assets'),
     (1520, 'Accumulated depreciation', 'Non-current assets'),
     (1530, 'Long-term deposits paid', 'Non-current assets'),
