@@ -34,7 +34,13 @@ async def account_for(account_id):
 
 @router.get('/accounts')
 async def accounts():
-    return await db.bank_accounts.find({}, {'_id': 0}).sort('name', 1).to_list(None)
+    accounts = await db.bank_accounts.find({}, {'_id': 0}).sort('name', 1).to_list(None)
+    for account in accounts:
+        latest = await db.bank_statement_rows.find(
+            {'account_id': account['id']}, {'_id': 0, 'month': 1},
+        ).sort('month', -1).limit(1).to_list(1)
+        account['latest_statement_month'] = latest[0]['month'] if latest else None
+    return accounts
 
 @router.post('/accounts')
 async def add_account(payload: BankInput):

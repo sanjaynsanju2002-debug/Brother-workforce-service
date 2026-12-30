@@ -111,6 +111,23 @@ async def test_bank_permissions_and_exclusive_assignments(store):
         assert (await other.get(BASE + '/accounts')).status_code == 403
 
 
+@pytest.mark.asyncio
+async def test_bank_accounts_report_latest_imported_statement_month(store):
+    async with session() as c:
+        await login(c)
+        bank = await account(c)
+        empty = await account(c, 'Unimported bank')
+        for month in ('2026-11', '2026-10'):
+            await post(c, '/statement/import', {
+                'account_id': bank['id'], 'month': month,
+                'csv_text': f'Date,Description,Amount\n{month}-05,Example payment,-10\n',
+            })
+        result = await c.get(BASE + '/accounts')
+        assert result.status_code == 200, result.text
+        months = {record['id']: record['latest_statement_month'] for record in result.json()}
+        assert months == {bank['id']: '2026-11', empty['id']: None}
+
+
 def test_csv_validation_exact_money_and_duplicates():
     a = {'id': str(uuid4()), 'opening_date': '2026-10-01'}
     rows = parse_csv('Date,Description,Debit,Credit,Reference\n01/10/2026,Test,"1,234.56",,R1\n', a, '2026-10')

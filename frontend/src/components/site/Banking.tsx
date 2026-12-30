@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DateInput } from "@/components/ui/date-input";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
-import { indiaToday, monthLabel, previousMonth } from "@/lib/finance";
+import { indiaToday, monthLabel } from "@/lib/finance";
 import { bankMoney, decimalPaise, type BankAccount, type BankAdjustment, type BankReport, type BookItem, type StatementRow } from "@/lib/banking";
 import { operationError, selectClass } from "@/lib/operations";
 import { Field, Heading, Problem, QueryStatus } from "../operations/Common";
@@ -14,7 +14,7 @@ import BankTransactionReview from "./BankTransactionReview";
 type Pending = { dirty: boolean; busy: boolean };
 export default function Banking({ onPendingChange }: { onPendingChange?: (state: Pending) => void }) {
   const [accountId, setAccountId] = useState("");
-  const [month, setMonth] = useState(() => previousMonth(indiaToday()));
+  const [month, setMonth] = useState("");
   const [editorPending, setEditorPending] = useState<Pending>({ dirty: false, busy: false });
   const [accountPending, setAccountPending] = useState<Pending>({ dirty: false, busy: false });
   const pending = { dirty: editorPending.dirty || accountPending.dirty, busy: editorPending.busy || accountPending.busy };
@@ -22,18 +22,29 @@ export default function Banking({ onPendingChange }: { onPendingChange?: (state:
   useEffect(() => { outerListener.current = onPendingChange; }, [onPendingChange]);
   useEffect(() => { outerListener.current?.({ dirty: pending.dirty, busy: pending.busy }); }, [pending.dirty, pending.busy]);
   useEffect(() => () => outerListener.current?.({ dirty: false, busy: false }), []);
-  const accounts = useQuery({ queryKey: ["banking", "accounts"], queryFn: () => apiGet<BankAccount[]>("/admin/banking/accounts") });
+  const accounts = useQuery({ queryKey: ["banking", "accounts"], queryFn: () => apiGet<BankAccount[]>("/admin/banking/accounts"), refetchOnWindowFocus: false, refetchOnReconnect: false });
   const selected = accountId || accounts.data?.[0]?.id || "";
-  const firstMonth = accounts.data?.find(account => account.id === selected)?.opening_date.slice(0, 7) ?? "";
-  const selectedMonth = month < firstMonth ? firstMonth : month;
+  const bank = accounts.data?.find(account => account.id === selected);
+  const firstMonth = bank?.opening_date.slice(0, 7) ?? "";
+  const currentMonth = indiaToday().slice(0, 7);
+  const requestedMonth = month || bank?.latest_statement_month || currentMonth;
+  const selectedMonth = requestedMonth < firstMonth ? firstMonth : requestedMonth > currentMonth ? currentMonth : requestedMonth;
+  const chooseBank = (id: string) => { setAccountId(id); setMonth(""); };
   const report = useQuery({ queryKey: ["banking", selected, selectedMonth], queryFn: () => apiGet<BankReport>(`/admin/banking/reconciliation?account_id=${selected}&month=${selectedMonth}`), enabled: !!selected, refetchOnWindowFocus: false, refetchOnReconnect: false });
   const qc = useQueryClient();
   const refresh = () => { for (const key of ["banking", "admin-expenses", "admin-profit-loss", "ops", "balance-sheet", "accounting"]) void qc.invalidateQueries({ queryKey: [key] }); };
   const canLeave = () => !pending.busy && (!pending.dirty || window.confirm("Discard unsaved bank reconciliation details?"));
   return <section className="space-y-5" data-testid="banking-panel"><Heading title="Bank transactions" text="Upload a statement, review each transaction, and reconcile the bank account." />
-    <div className="grid gap-4 sm:grid-cols-2"><Field label="Bank account"><select aria-label="Bank account" className={selectClass} value={selected} disabled={pending.busy} onChange={e => { if (canLeave()) setAccountId(e.target.value); }}><option value="" disabled>Select a bank</option>{accounts.data?.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field><Field label="Statement month"><DateInput type="month" aria-label="Bank statement month" value={selectedMonth} min={firstMonth || undefined} max={indiaToday().slice(0, 7)} disabled={pending.busy} onValueChange={value => { if (!value || !canLeave()) return false; setMonth(value); }} /></Field></div>
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label="Bank account"><select aria-label="Bank account" className={selectClass} value={selected} disabled={pending.busy}
+        onChange={event => { if (canLeave()) chooseBank(event.target.value); }}>
+        <option value="" disabled>Select a bank</option>{accounts.data?.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+      </select></Field>
+      <Field label="Statement month"><DateInput type="month" aria-label="Bank statement month" value={selectedMonth} min={firstMonth || undefined}
+        max={currentMonth} disabled={pending.busy} onValueChange={value => { if (!value || !canLeave()) return false; setMonth(value); }} /></Field>
+    </div>
     <QueryStatus pending={accounts.isPending || !!selected && report.isPending} error={accounts.error || report.error} retry={() => { if (canLeave()) { void accounts.refetch(); void report.refetch(); } }} />
-    <BankAccountForm onPendingChange={setAccountPending} disabled={editorPending.dirty || editorPending.busy} refresh={refresh} choose={id => { setAccountId(id); }} />
+    <BankAccountForm onPendingChange={setAccountPending} disabled={editorPending.dirty || editorPending.busy} refresh={refresh} choose={chooseBank} />
     {!accounts.isPending && !accounts.data?.length && <p className="rounded-xl border bg-white p-5">Add the bank nickname and its verified opening balance to begin. Use the balance immediately before the first transaction you will track.</p>}
     {report.data && <BankEditor key={`${selected}:${selectedMonth}`} report={report.data} refresh={refresh} onPendingChange={setEditorPending} externalDisabled={accountPending.dirty || accountPending.busy || report.isFetching} />}
     {report.isFetching && report.data && <p role="status">Refreshing bank and book records…</p>}
