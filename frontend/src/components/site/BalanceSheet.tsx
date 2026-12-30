@@ -155,7 +155,7 @@ function Editor({ report, onPendingChange, reload }: { report: Report; onPending
     </p>}
     {report.sources_changed && <p role="alert" className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900">Invoices, payroll, expenses or capital changed after this balance sheet was saved. Review closing balances against the updated figures before reconciling again.</p>}
     {report.warnings.map(warning => <p key={warning} role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{warning}</p>)}
-    {!!report.bank_account_movements?.length && <details className="rounded-xl border bg-white p-4">
+    {!!report.bank_account_movements?.length && <details open className="rounded-xl border bg-white p-4">
       <summary className="cursor-pointer font-semibold">Bank postings by balance sheet account</summary>
       <p className="my-2 text-sm text-slate-600">These are movements through the closing date. Use the Posted journal view for ledger balances.</p>
       <div className="overflow-x-auto"><table className="w-full text-left text-sm">

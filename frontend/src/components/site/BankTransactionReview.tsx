@@ -12,8 +12,10 @@ import { selectClass } from "@/lib/operations";
 type Account = { code: number; name: string; group: string };
 type View = "For review" | "Posted & matched" | "Excluded";
 type Direction = "all" | "spent" | "received";
+type Filters = { from: string; to: string; direction: Direction; search: string };
 const views: View[] = ["For review", "Posted & matched", "Excluded"];
 const pageSize = 20;
+const emptyFilters: Filters = { from: "", to: "", direction: "all", search: "" };
 const accountLabel = (account: Account) => `${account.code} · ${account.name}`;
 
 type Actions = {
@@ -26,8 +28,9 @@ type Actions = {
 
 export default function BankTransactionReview({ report, disabled, ...actions }: Actions & { report: BankReport; disabled: boolean }) {
   const [view, setView] = useState<View>("For review");
-  const [search, setSearch] = useState("");
-  const [direction, setDirection] = useState<Direction>("all");
+  const [draftFilters, setDraftFilters] = useState<Filters>(emptyFilters);
+  const [filters, setFilters] = useState<Filters>(emptyFilters);
+  const [filterError, setFilterError] = useState("");
   const [page, setPage] = useState(0);
   const chart = useQuery({
     queryKey: ["accounting", "bank-accounts"],
@@ -37,14 +40,25 @@ export default function BankTransactionReview({ report, disabled, ...actions }: 
   const posted = report.statement_rows.filter(row => row.match_valid || row.posted_account_code != null);
   const review = report.statement_rows.filter(row => !row.match_valid && row.posted_account_code == null);
   const records = { "For review": review, "Posted & matched": posted, "Excluded": report.voided_rows };
-  const query = search.trim().toLowerCase();
+  const query = filters.search.trim().toLowerCase();
+  const filteredByUser = Boolean(filters.from || filters.to || query || filters.direction !== "all");
+  const accountNames = new Map(chart.data?.map(item => [item.code, accountLabel(item)]));
   const filtered = records[view].filter(row => {
     const spent = row.amount_paise.startsWith("-");
-    return (direction === "all" || spent === (direction === "spent")) &&
-      [row.description, row.reference, row.transaction_date, decimalPaise(row.amount_paise)].some(value => value.toLowerCase().includes(query));
+    const date = row.transaction_date;
+    const account = row.posted_account_code == null ? "" : accountNames.get(row.posted_account_code) ?? String(row.posted_account_code);
+    return (!filters.from || date >= filters.from) && (!filters.to || date <= filters.to) &&
+      (filters.direction === "all" || spent === (filters.direction === "spent")) &&
+      (!query || [row.description, row.reference, date, formatIndianDate(date), decimalPaise(row.amount_paise), account]
+        .some(value => value.toLowerCase().includes(query)));
   });
   const currentPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
   const displayed = filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
+
+  const updateFilter = <Key extends keyof Filters>(field: Key, value: Filters[Key]) => {
+    setDraftFilters(current => ({ ...current, [field]: value }));
+    setFilterError("");
+  };
 
   return <section aria-label="Bank transaction review" className="@container/bank rounded-xl border border-slate-200 bg-white text-slate-900">
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
@@ -55,23 +69,53 @@ export default function BankTransactionReview({ report, disabled, ...actions }: 
           {item}<span className={`rounded px-1.5 text-xs tabular-nums ${view === item ? "bg-white/20" : "bg-slate-100"}`}>{records[item].length}</span>
         </button>)}
       </div>
-      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-        <select aria-label="Filter by transaction direction" className={selectClass} value={direction}
-          onChange={event => { setDirection(event.target.value as Direction); setPage(0); }}>
-          <option value="all">All transactions</option><option value="spent">Spent</option><option value="received">Received</option>
-        </select>
-        <Input aria-label="Search bank transactions" placeholder="Search details, reference or amount" value={search}
-          onChange={event => { setSearch(event.target.value); setPage(0); }} className="w-full sm:w-64" />
-      </div>
     </header>
+    <form aria-label="Bank transaction filters" className="space-y-2 border-b border-slate-200 px-4 py-3 sm:px-5"
+      onSubmit={event => {
+        event.preventDefault();
+        if (draftFilters.from && draftFilters.to && draftFilters.from > draftFilters.to) {
+          setFilterError("Choose a From date on or before the To date.");
+          return;
+        }
+        setFilters({ ...draftFilters });
+        setPage(0);
+      }}>
+      <div className="grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap">
+        <label className="min-w-0 space-y-1 text-xs font-medium"><span className="block">From date</span>
+          <Input type="date" value={draftFilters.from} aria-invalid={!!filterError}
+            onChange={event => updateFilter("from", event.target.value)} className="h-9 w-full sm:w-36" />
+        </label>
+        <label className="min-w-0 space-y-1 text-xs font-medium"><span className="block">To date</span>
+          <Input type="date" value={draftFilters.to} aria-invalid={!!filterError}
+            onChange={event => updateFilter("to", event.target.value)} className="h-9 w-full sm:w-36" />
+        </label>
+        <label className="min-w-0 space-y-1 text-xs font-medium"><span className="block">Type</span>
+          <select aria-label="Filter by transaction direction" className={`${selectClass} h-9 w-full sm:w-auto`}
+            value={draftFilters.direction} onChange={event => updateFilter("direction", event.target.value as Direction)}>
+            <option value="all">All transactions</option><option value="spent">Spent</option><option value="received">Received</option>
+          </select>
+        </label>
+        <label className="min-w-0 space-y-1 text-xs font-medium"><span className="block">Search</span>
+          <Input aria-label="Search bank transactions" placeholder="Details, reference, amount or code" value={draftFilters.search}
+            onChange={event => updateFilter("search", event.target.value)} className="h-9 w-full sm:w-60" />
+        </label>
+        <div className="col-span-2 flex gap-2">
+          <Button type="submit" size="sm" variant="outline">Apply filters</Button>
+          <Button type="button" size="sm" variant="ghost" disabled={!filteredByUser && draftFilters === emptyFilters}
+            onClick={() => { setDraftFilters(emptyFilters); setFilters(emptyFilters); setFilterError(""); setPage(0); }}>Clear filters</Button>
+        </div>
+      </div>
+      {filterError && <p role="alert" className="text-sm text-red-700">{filterError}</p>}
+      {filteredByUser && <p role="status" className="text-xs text-slate-600">Showing {filtered.length} of {records[view].length} transactions</p>}
+    </form>
     {chart.isError && <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm">
       Chart of accounts could not be loaded. <Button size="sm" variant="outline" onClick={() => void chart.refetch()}>Reload accounts</Button>
     </div>}
     <table aria-label="Bank transactions" className="block w-full text-sm @min-[50rem]/bank:table @min-[50rem]/bank:table-fixed">
       <thead className="sr-only bg-[#eaf0f6] text-left text-xs font-semibold text-[#324760] @min-[50rem]/bank:not-sr-only">
         <tr className="border-b border-slate-200">
-          <th scope="col" className="w-[6.5rem] px-3 py-2.5">Date</th>
-          <th scope="col" className="px-3 py-2.5">Bank detail</th>
+          <th scope="col" className="w-[8rem] px-3 py-2.5">Transaction date</th>
+          <th scope="col" className="px-3 py-2.5">Bank details</th>
           <th scope="col" className="w-[29%] px-3 py-2.5">Categorize or match</th>
           <th scope="col" className="w-[7rem] px-3 py-2.5 text-right">Spent</th>
           <th scope="col" className="w-[7rem] px-3 py-2.5 text-right">Received</th>
@@ -83,7 +127,7 @@ export default function BankTransactionReview({ report, disabled, ...actions }: 
           accounts={chart.data ?? []} entry={entries.get(row.id)} {...actions} />)}
       </tbody>
     </table>
-    {!displayed.length && <p className="p-5 text-sm text-slate-600">{query || direction !== "all" ? "No transactions match these filters." : view === "For review" ? "No transactions to review for this month." : "No transactions in this view."}</p>}
+    {!displayed.length && <p className="p-5 text-sm text-slate-600">{filteredByUser ? "No transactions match these filters." : view === "For review" ? "No transactions to review for this month." : "No transactions in this view."}</p>}
     {filtered.length > pageSize && <div className="flex flex-wrap items-center justify-end gap-3 p-4 text-sm">
       <span className="text-slate-600">{currentPage * pageSize + 1}–{Math.min((currentPage + 1) * pageSize, filtered.length)} of {filtered.length}</span>
       <Button size="sm" variant="outline" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</Button>
@@ -114,7 +158,9 @@ function TransactionRow({ row, view, entry, accounts, disabled, onMatch, onUnmat
 
   return <>
     <tr className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 border-b border-slate-200 px-3 py-2.5 hover:bg-slate-50 @min-[50rem]/bank:table-row @min-[50rem]/bank:px-0 @min-[50rem]/bank:py-0 [&>td]:py-1 @min-[50rem]/bank:[&>td]:px-3 @min-[50rem]/bank:[&>td]:py-2.5">
-      <td className="col-start-1 row-start-2 whitespace-nowrap text-xs text-slate-500 @min-[50rem]/bank:text-sm">{formatIndianDate(row.transaction_date)}</td>
+      <td className="col-start-1 row-start-2 whitespace-nowrap text-xs text-slate-500 @min-[50rem]/bank:text-sm">
+        <time dateTime={row.transaction_date}>{formatIndianDate(row.transaction_date)}</time>
+      </td>
       <td className="col-start-1 row-start-1 min-w-0 break-words font-medium">
         {row.description}{row.reference && <span className="block break-all text-xs font-normal text-slate-500">{row.reference}</span>}
       </td>
