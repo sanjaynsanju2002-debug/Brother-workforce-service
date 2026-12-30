@@ -2,10 +2,19 @@
 from collections import defaultdict
 from decimal import Decimal
 
-from lib.accounting_chart import ACCOUNTS, ACCOUNT_GROUP, BUSINESS_BANK, COST_GROUPS, INCOME_GROUPS
+from lib.accounting_chart import (
+    ACCOUNTS, ACCOUNT_GROUP, BANK_TRANSFER_CLEARING, BUSINESS_BANK, CAPITAL_CONTRIBUTIONS, COST_GROUPS, INCOME_GROUPS,
+)
+from lib.bank_ledger import bank_entry_source, capital_bank_source
+from lib.expense_accounting import STATUTORY_PAYABLES
 from lib.ledger import money
 
 ACCOUNT_POSTING = "Chart of accounts"
+MATCHED_ENTRY_OFFSETS = {
+    "ESIC payment": STATUTORY_PAYABLES["ESIC"],
+    "Transfer in": BANK_TRANSFER_CLEARING,
+    "Transfer out": BANK_TRANSFER_CLEARING,
+}
 
 
 def bank_profit_effect(entry):
@@ -34,18 +43,66 @@ def posting_lines(entry):
     ]
 
 
-async def bank_vouchers(db, cutoff):
+async def bank_vouchers(db, cutoff, manual_references):
+    candidates = {}
     async for entry in db.bank_entries.find(
-        {"category": ACCOUNT_POSTING, "status": "Active", "transaction_date": {"$lte": cutoff}},
+        {"category": {"$in": [ACCOUNT_POSTING, *MATCHED_ENTRY_OFFSETS]}, "status": "Active",
+         "transaction_date": {"$lte": cutoff}},
         {"_id": 0},
     ):
+        source_ref = "bank:" + entry["id"]
+        if source_ref in manual_references:
+            continue
+        if entry["category"] != ACCOUNT_POSTING:
+            candidates[source_ref] = (bank_entry_source(entry), MATCHED_ENTRY_OFFSETS[entry["category"]])
+            continue
         yield {
-            "id": "bank:" + entry["id"],
+            "id": source_ref,
             "entry_date": entry["transaction_date"],
             "created_at": entry["created_at"],
             "description": entry["description"],
             "reference": " · ".join(value for value in (entry.get("reference"), entry.get("notes")) if value),
             "lines": posting_lines(entry),
+        }
+
+    async for capital in db.capital_contributions.find({"status": "Active"}, {"_id": 0}):
+        if capital.get("bank_name", "").casefold() == "cash":
+            continue
+        source = capital_bank_source(capital)
+        if source["source_ref"] not in manual_references:
+            candidates[source["source_ref"]] = (source, CAPITAL_CONTRIBUTIONS)
+
+    if not candidates:
+        return
+    links = await db.bank_links.find(
+        {"source_ref": {"$in": list(candidates)}, "statement_id": {"$ne": None}}, {"_id": 0},
+    ).to_list(None)
+    if not links:
+        return
+    statements = {row["id"]: row async for row in db.bank_statement_rows.find(
+        {"id": {"$in": [link["statement_id"] for link in links]}, "status": "Active",
+         "transaction_date": {"$lte": cutoff}},
+        {"_id": 0},
+    )}
+    for link in links:
+        source_ref = link["source_ref"]
+        source, offset = candidates[source_ref]
+        statement = statements.get(link["statement_id"])
+        if not statement or (
+            source["signature"] != link["source_signature"]
+            or statement["account_id"] != link["account_id"]
+            or statement["amount_paise"] != source["amount_paise"]
+            or source["fixed_account_id"] not in (None, statement["account_id"])
+            or source["origin_statement_id"] not in (None, statement["id"])
+        ):
+            continue
+        yield {
+            "id": source_ref,
+            "entry_date": statement["transaction_date"],
+            "created_at": statement["created_at"],
+            "description": source["description"],
+            "reference": statement.get("reference") or source_ref,
+            "lines": posting_lines({"amount_paise": statement["amount_paise"], "account_code": offset}),
         }
 
 
