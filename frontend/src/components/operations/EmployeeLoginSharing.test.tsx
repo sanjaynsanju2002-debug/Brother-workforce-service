@@ -84,3 +84,32 @@ it("opens employee sign-in even when the owner view was last used", () => {
     expect(host.querySelector("#employee-id")).toBeNull();
   } finally { cleanup(); }
 });
+
+it("shares only the permanent Android APK link, independently of company and login information", async () => {
+  const link = "https://brothersworkforcesolutions.in/downloads/BWS_Attendance.apk";
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json([])));
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Denied"));
+  const { host, cleanup } = mount(<EmployeeAccessManager initialCompanyId="private-company" initialAssignmentId="private-employee" />);
+  try {
+    const card = host.querySelector('[aria-label="Share Android APK"]')!;
+    const whatsapp = new URL(card.querySelector<HTMLAnchorElement>("a")!.href);
+    expect(whatsapp.origin).toBe("https://wa.me");
+    expect(whatsapp.pathname).toBe("/");
+    expect(Array.from(whatsapp.searchParams.keys())).toEqual(["text"]);
+    const text = whatsapp.searchParams.get("text")!;
+    expect(text).toContain("BWS Attendance for Android");
+    expect(text.endsWith(link)).toBe(true);
+    expect(text).not.toMatch(/private-|admin|\d{6}|BWS-\d+|portal=employee/);
+    expect(card.querySelector<HTMLAnchorElement>("a[download]")!.href).toBe(link);
+    expect(host.querySelector('[aria-label="Share employee login"]')).not.toBeNull();
+    const copy = card.querySelector("button")!;
+    await act(async () => copy.click());
+    expect(write).toHaveBeenCalledWith(link);
+    expect(card.textContent).toContain("APK link copied.");
+    await act(async () => copy.click());
+    const input = card.querySelector("input")!;
+    expect(input.value).toBe(link);
+    expect(input.selectionEnd).toBe(link.length);
+    expect(card.textContent).toContain("selected link");
+  } finally { cleanup(); }
+});
