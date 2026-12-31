@@ -23,8 +23,6 @@ import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageInfo;
-import android.content.pm.Signature;
 import android.net.Uri;
 import android.widget.*;
 import org.json.JSONArray;
@@ -33,7 +31,6 @@ import javax.net.ssl.HttpsURLConnection;
 import java.io.*;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -68,7 +65,7 @@ public class MainActivity extends Activity {
         if (token != null && dashboard != null && !busy && !showingSlips) refresh();
     }
     @Override protected void onDestroy() {
-        token = null; network.shutdownNow(); super.onDestroy();
+        token = null; updater.shutdownNow(); network.shutdownNow(); super.onDestroy();
     }
     private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private GradientDrawable bg(int color, int radius, int outline) {
@@ -167,6 +164,7 @@ public class MainActivity extends Activity {
         submit=button("Sign in",true);submit.setOnClickListener(v->signIn());add(card,submit,12);
         add(card,text("Forgot your PIN? Contact your manager for a reset.",13,MUTED,false),14);
         add(page,card,18);
+        updateControl(page);
     }
     private void signIn() {
         if(busy)return;
@@ -286,7 +284,7 @@ public class MainActivity extends Activity {
         Button requests=button("My requests",false);requests.setOnClickListener(v->openHistory(false));add(tools,requests,8);
         Button notifications=button("Notification history",false);notifications.setOnClickListener(v->openHistory(true));add(tools,notifications,8);
         Button idCard=button("Digital employee ID",false);idCard.setOnClickListener(v->renderEmployeeId());add(tools,idCard,8);
-        Button update=button("Check for app update",false);update.setOnClickListener(v->loadFeature("/app-release",this::showUpdate));add(tools,update,8);
+        updateControl(tools);
         add(page,tools,12);
         LinearLayout history=group(16,WHITE,16);
         add(history,text("Recent attendance",19,NAVY,true),0);
@@ -398,6 +396,13 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == AppUpdate.SETTINGS_REQUEST) {
+            JSONObject release = pendingUpdate;
+            pendingUpdate = null;
+            if (release != null && AppUpdate.permitted(this)) startUpdate(release);
+            else updateMessage("Update paused. You can keep using this version.");
+            return;
+        }
         if (request != SAVE_SLIP || pendingSlip == null) return;
         final String id = pendingSlip;
         pendingSlip = null;
@@ -494,31 +499,61 @@ public class MainActivity extends Activity {
         add(card,text("Role",13,MUTED,true),14);add(card,text(employee.optString("role","Not set"),17,NAVY,true),4);
         add(page,card,12);
     }
-    private String signingFingerprint() throws Exception {
-        Signature[] signatures;
-        if(Build.VERSION.SDK_INT>=28){
-            PackageInfo p=getPackageManager().getPackageInfo(getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
-            signatures=p.signingInfo.getApkContentsSigners();
-        } else signatures=getPackageManager().getPackageInfo(getPackageName(),PackageManager.GET_SIGNATURES).signatures;
-        if(signatures==null||signatures.length!=1)throw new IllegalStateException("Expected one signing certificate");
-        byte[] bytes=MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray());
-        StringBuilder hex=new StringBuilder();for(byte b:bytes)hex.append(String.format(Locale.US,"%02x",b&255));return hex.toString();
+    private JSONObject pendingUpdate;
+    private boolean checkingUpdate;
+    private final ExecutorService updater = Executors.newSingleThreadExecutor();
+    private void updateControl(LinearLayout parent) {
+        Button check = button("Check for app update", false);
+        check.setOnClickListener(v -> checkUpdate());
+        add(parent, check, 8);
+        try { add(parent, text("BWS Attendance v" + AppUpdate.installed(this).versionName, 13, MUTED, false), 6); }
+        catch (Exception ignored) { }
     }
-    private void showUpdate(JSONObject data){
-        try{
-            JSONObject release=data.optJSONObject("release");
-            int installed=getPackageManager().getPackageInfo(getPackageName(),0).versionCode;
-            if(release==null||release.optInt("version_code")<=installed){
-                new AlertDialog.Builder(this).setTitle("App updates").setMessage("No newer trusted release is available.").setPositiveButton("OK",null).show();return;
+    private void updateMessage(String message) {
+        if (!isDestroyed() && !isFinishing()) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+    private void checkUpdate() {
+        if (checkingUpdate || pendingUpdate != null) return;
+        checkingUpdate = true;
+        updateMessage("Checking for updates…");
+        updater.execute(() -> {
+            try {
+                JSONObject r = call("GET", "/app-release", null, null).optJSONObject("release");
+                boolean newer = AppUpdate.available(this, r);
+                boolean permission = AppUpdate.permitted(this);
+                runOnUiThread(() -> {
+                    checkingUpdate = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (!newer) { updateMessage("No newer BWS release is available."); return; }
+                    String message = "Keep your settings and attendance. Android will ask you to confirm the update."
+                        + (permission ? "" : " To continue, allow BWS Attendance to install this update in Android settings, then return here.");
+                    new AlertDialog.Builder(this).setTitle("Update to BWS Attendance " + r.optString("version_name"))
+                        .setMessage(message).setNegativeButton("Later", null)
+                        .setPositiveButton(permission ? "Update" : "Open settings", (dialog, which) -> {
+                            try {
+                                if (AppUpdate.permitted(this)) startUpdate(r);
+                                else { pendingUpdate = r; AppUpdate.permission(this); }
+                            } catch (RuntimeException e) { pendingUpdate = null; updateMessage("Unable to start the update. Contact BWS."); }
+                        }).show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    checkingUpdate = false;
+                    updateMessage(e instanceof SecurityException ? "This update does not match your BWS installation. Contact BWS."
+                            : "Unable to check for updates. Please try again.");
+                });
             }
-            if(!signingFingerprint().equalsIgnoreCase(release.optString("signer_sha256"))){
-                new AlertDialog.Builder(this).setTitle("Update requires migration").setMessage("Your installed pilot uses a different signing key. Contact BWS for the verified production release.").setPositiveButton("OK",null).show();return;
-            }
-            Uri uri=Uri.parse(release.optString("download_url"));String host=uri.getHost();
-            if(!"https".equals(uri.getScheme())||!("drive.google.com".equals(host)||"brothersworkforcesolutions.in".equals(host)))throw new IllegalStateException("Invalid release host");
-            new AlertDialog.Builder(this).setTitle("BWS Attendance "+release.optString("version_name")).setMessage("A newer release signed with your installed app's certificate is available. Android verifies the APK signature during installation. Download only from the provided link.")
-                .setNegativeButton("Later",null).setPositiveButton("Open download",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception e){Toast.makeText(this,"Unable to open download",Toast.LENGTH_LONG).show();}}).show();
-        }catch(Exception e){new AlertDialog.Builder(this).setTitle("Update unavailable").setMessage("The update could not be verified. Contact BWS.").setPositiveButton("OK",null).show();}
+        });
+    }
+    private void startUpdate(JSONObject release) {
+        if (checkingUpdate) return;
+        checkingUpdate = true;
+        updateMessage("Downloading and checking the BWS update…");
+        updater.execute(() -> {
+            try { AppUpdate.install(this, release); }
+            catch (Exception e) { runOnUiThread(() -> updateMessage("Update failed. Your current version is unchanged. Try again or contact BWS.")); }
+            finally { runOnUiThread(() -> checkingUpdate = false); }
+        });
     }
     private void featureHeader(String title) {
         resetPage();dashboardHeader(dashboard.optJSONObject("employee"));

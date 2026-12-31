@@ -14,7 +14,49 @@ import java.lang.reflect.Method;
 import org.json.JSONObject;
 
 public class StartupSmoke extends Instrumentation {
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    private String stage;
+    @Override public void onCreate(Bundle args) { super.onCreate(args); stage=args.getString("stage"); start(); }
+    private static String sha(byte[] bytes) throws Exception {
+        StringBuilder result = new StringBuilder();
+        for (byte b : java.security.MessageDigest.getInstance("SHA-256").digest(bytes))
+            result.append(String.format(java.util.Locale.US, "%02x", b & 255));
+        return result.toString();
+    }
+    private void checkUpgrade(Context c, SharedPreferences prefs) throws Exception {
+        Class<?> update=c.getClassLoader().loadClass(c.getPackageName()+".AppUpdate");
+        Method verify=update.getDeclaredMethod("verify",Context.class,JSONObject.class,java.io.File.class);
+        verify.setAccessible(true);
+        java.io.File apk=java.io.File.createTempFile("upgrade-", ".apk", c.getCacheDir());
+        try {
+            byte[] content;
+            try (java.io.InputStream input=getContext().getAssets().open("candidate.apk");
+                 java.io.FileOutputStream output=new java.io.FileOutputStream(apk)) {
+                content=input.readAllBytes();
+                output.write(content);
+            }
+            android.content.pm.PackageInfo next=c.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), android.content.pm.PackageManager.GET_SIGNATURES);
+            long code=next.getLongVersionCode();
+            String fingerprint=sha(next.signatures[0].toByteArray());
+            JSONObject release=new JSONObject().put("version_code",code).put("version_name",next.versionName)
+                .put("sha256",sha(content)).put("signer_sha256",fingerprint)
+                .put("download_url","https://brothersworkforcesolutions.in/downloads/BWS_Attendance.apk");
+            verify.invoke(null,c,release,apk);
+            for (String field : new String[]{"version_code","version_name","sha256","signer_sha256","download_url"}) {
+                JSONObject bad=new JSONObject(release.toString());
+                if (field.equals("version_code")) bad.put(field,code-1);
+                else if (field.equals("version_name")) bad.put(field,"1.1");
+                else if (field.equals("download_url")) bad.put(field,"https://brothersworkforcesolutions.in.example.org/downloads/BWS.apk");
+                else bad.put(field,new String(new char[64]).replace((char)0,'a'));
+                try {
+                    verify.invoke(null,c,bad,apk);
+                    throw new AssertionError("Invalid "+field+" accepted");
+                } catch (java.lang.reflect.InvocationTargetException expected) {
+                    require(expected.getCause() instanceof SecurityException, "Expected rejection for "+field);
+                }
+            }
+            require(prefs.edit().putLong("next",code).putString("marker","preserved").commit(),"Persist test marker");
+        } finally { apk.delete(); }
+    }
     private static boolean contains(View view,String expected){
         if(view instanceof TextView && ((TextView)view).getText().toString().contains(expected))return true;
         if(view instanceof ViewGroup){
@@ -29,6 +71,15 @@ public class StartupSmoke extends Instrumentation {
         Activity activity=null;
         try {
             Context c=getTargetContext();
+            SharedPreferences marker=c.getSharedPreferences("upgrade_test",Context.MODE_PRIVATE);
+            if ("PREPARE".equals(stage)) {
+                checkUpgrade(c,marker);
+                result.putString("stream","\nBWS_PREPARE_PASS\n");
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
+            require("preserved".equals(marker.getString("marker","")),"App data lost in upgrade");
+            require(c.getPackageManager().getPackageInfo(c.getPackageName(),0).getLongVersionCode()==marker.getLong("next",-1),"Wrong version installed");
             Intent launch=c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
             require(launch!=null,"Missing launcher activity");
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -40,6 +91,7 @@ public class StartupSmoke extends Instrumentation {
                 try{
                     require(contains(screen.getWindow().getDecorView(),"Employee sign in"),"Login screen not rendered");
                     require(contains(screen.getWindow().getDecorView(),"Six-digit PIN"),"PIN entry missing");
+                    require(contains(screen.getWindow().getDecorView(),"Check for app update"),"Login update button missing");
                     // Exercise the Android 14 network-bound scheduler without real employee data.
                     SharedPreferences prefs=c.getSharedPreferences("attendance_reminders",Context.MODE_PRIVATE);
                     prefs.edit().putBoolean("enabled",true).putString("device_token","offline-smoke-test").commit();
