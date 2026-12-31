@@ -1,3 +1,4 @@
+import { isEmployeeLoginLink } from "@/lib/employeeLogin";
 import EmployeeAccess from "@/components/operations/EmployeeAccess";
 import AttendanceEntry, { type EntryMode } from "@/components/operations/AttendanceEntry";
 import { useEffect, useMemo, useState } from "react";
@@ -240,6 +241,7 @@ export default function AttendanceApp() {
     };
   }, []);
   const [portal, setPortal] = useState<"employee" | "owner">(() => {
+    if (isEmployeeLoginLink(window.location.search)) return "employee";
     const saved = localStorage.getItem("bws-attendance-portal");
     if (saved === "employee" || saved === "owner") return saved;
     if (hasAttendanceToken()) return "owner";
@@ -247,6 +249,11 @@ export default function AttendanceApp() {
     return "employee";
   });
   const open = (next: "employee" | "owner") => {
+    if (isEmployeeLoginLink(window.location.search)) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("portal");
+      window.history.replaceState(window.history.state, "", url);
+    }
     localStorage.setItem("bws-attendance-portal", next);
     setPortal(next);
   };
