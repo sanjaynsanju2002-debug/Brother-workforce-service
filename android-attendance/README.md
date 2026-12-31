@@ -1,4 +1,4 @@
-# BWS Attendance 2.7
+# BWS Attendance 2.8
 Native Android employee attendance with employee ID and six-digit PIN. The signed-in dashboard header displays the authenticated employee name and assigned company on the upper right. Present, Absent, or Half-day; automatic row approval. No GPS. My Payslips uses the authenticated employee self-service API. Only the signed-in employee’s own released, fully paid slips are shown. The owner enables self-service and releases the reviewed register in Workforce → Employee services. The app asks Android where to save a PDF, then requests it again with the active session. It has no storage permission and keeps no private PDF cache. Previously saved copies remain under the employee’s control when access is withdrawn.
 
 Website Admin / Attendance (Manage employee app access) and Company Workforce (Attendance app access in each employee row) includes company shift timings, working days, holidays, bulk assignments (up to seven days), off/leave and daily shift selection for eligible employees. Night shifts use the start date until the shift ends. For companies without enabled shift timings, employees can still select and record their shift; shift reminders require company timings. Employees can change a self-selected shift until attendance is submitted; an explicit manager roster or off/leave day remains locked.
@@ -7,7 +7,7 @@ Version 2.3 declares the network-state permission required by Android 14 job sch
 
 ## Employee updates
 
-On the sign-in page or dashboard, tap **Check for app update**. A newer release must match the installed certificate. When asked, allow BWS Attendance to install the update and return to the app. Android shows a confirmation before installation. The app checks the BWS website URL, SHA-256, package name, version and signature. It downloads only on request and sends no employee credentials with the download.
+When employees open or return to BWS Attendance, it checks the public release feed. It checks every 15 minutes while open. An approved version above the installed build prompts **Update** or **Later**. Later snoozes that version for 24 hours. A separate notification uses an hourly Android job when permitted. Android can delay jobs and the app cannot guarantee immediate delivery. **Check for app update** on the sign-in page or dashboard bypasses the snooze. A newer release must match the installed certificate. When asked, allow BWS Attendance to install the update and return to the app. Android shows a confirmation before installation. The app checks the BWS website URL, SHA-256, package name, version and signature. It downloads only on request and sends no employee credentials with the download.
 
 The 2.6 pilot used a temporary certificate. Keep using it until BWS publishes the first permanent release. Before migrating, confirm the employee ID and PIN are available. Uninstall the pilot once, install the verified release, sign in and enable reminders. Subsequent releases must use the same private key. An Android update can restart the app and prompt for login. Attendance remains on the server.
 
@@ -25,11 +25,11 @@ Use a trusted owner computer with JDK 17, Python 3.10+ and GitHub CLI authentica
 
 ## Release procedure
 
-1. Keep `in.brothersworkforcesolutions.attendance` and increase both Android versionCode and versionName on each update. The first permanent version uses code 9. Review the code on main.
+1. Keep `in.brothersworkforcesolutions.attendance` and increase both Android versionCode and versionName on each update. The first permanent version uses code 10. Review the code on main.
 2. For the optional GitHub signing path only, run **Build BWS Attendance Android APK** on main with **production_release** checked. The workflow tests a disposable signature and runs an Android 14 upgrade test. It signs the same aligned APK with the permanent certificate, checks the pinned fingerprint and creates the production artifact. Normal pushes produce no distributable pilot.
 3. Check the signed artifact on a BWS phone. For an existing production release, install over that version without uninstalling. Verify reminders, attendance, employee access and My Payslips. Keep the working installation if the update fails.
 4. Publish the versioned APK from the release artifact to `frontend/public/downloads/` and its public release.json as `frontend/public/downloads/bws-release.json` in the same reviewed change. Preserve older URLs. Verify the actual downloaded file against the release digest.
-5. Under **Workforce → Workforce Operations → App releases**, verify the displayed version and fingerprints and select **Publish trusted update**. Use the direct BWS HTTPS link. Android 2.7 rejects Drive links and redirected downloads. Confirm that the app-release endpoint returns this version. To fix an issue publish a higher version with the same key.
+5. Under **Workforce → Workforce Operations → App releases**, verify the displayed version and fingerprints and select **Publish trusted update**. Use the direct BWS HTTPS link. Android 2.8 rejects Drive links and redirected downloads. Confirm that the app-release endpoint returns this version. To fix an issue publish a higher version with the same key.
 
 ## Build and test
 

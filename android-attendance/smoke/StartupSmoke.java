@@ -56,8 +56,43 @@ public class StartupSmoke extends Instrumentation {
             }
             require(prefs.edit().putLong("next",code).putString("marker","preserved").commit(),"Persist test marker");
             Intent open=c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
-            startActivitySync(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            Activity screen=startActivitySync(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             waitForIdleSync();
+            Method show=screen.getClass().getDeclaredMethod("showUpdate",JSONObject.class,boolean.class);
+            show.setAccessible(true);
+            java.lang.reflect.Field dialog=screen.getClass().getDeclaredField("updateDialog");
+            dialog.setAccessible(true);
+            final Throwable[] problem = new Throwable[1];
+            runOnMainSync(() -> {
+                try {
+                    show.invoke(screen,release,true);
+                    android.app.AlertDialog popup=(android.app.AlertDialog)dialog.get(screen);
+                    require(popup!=null && popup.isShowing(),"Automatic prompt not shown");
+                    require(contains(popup.getWindow().getDecorView(),"Update available"),"Missing update title");
+                    require("Update".contentEquals(popup.getButton(-1).getText()),"Update action missing");
+                    require("Later".contentEquals(popup.getButton(-2).getText()),"Later action missing");
+                    popup.getButton(-2).performClick();
+                } catch (Throwable e) { problem[0]=e; }
+            });
+            waitForIdleSync();
+            if(problem[0]!=null)throw new AssertionError("Update popup failed",problem[0]);
+            runOnMainSync(() -> {
+                try {
+                    require(dialog.get(screen)==null,"Later should close dialog");
+                    show.invoke(screen,release,true);
+                    require(dialog.get(screen)==null,"Later should suppress repeated prompts");
+                    show.invoke(screen,release,false);
+                    android.app.AlertDialog manual=(android.app.AlertDialog)dialog.get(screen);
+                    require(manual!=null && manual.isShowing(),"Manual check must bypass Later");
+                    manual.dismiss();
+                    require(c.getSystemService(JobScheduler.class).getAllPendingJobs().stream().anyMatch(job->job.getId()==7135),"Missing background release check");
+                } catch (Throwable e) { problem[0]=e; }
+            });
+            waitForIdleSync();
+            if(problem[0]!=null)throw new AssertionError("Later failed",problem[0]);
+            Bundle checked=new Bundle();
+            checked.putString("stream","\nBWS_UPDATE_POPUP_PASS\n");
+            sendStatus(0,checked);
             Method submit=update.getDeclaredMethod("submit",Context.class,JSONObject.class,java.io.File.class);
             submit.setAccessible(true);
             submit.invoke(null,c,release,apk);

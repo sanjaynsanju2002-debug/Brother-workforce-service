@@ -22,7 +22,7 @@ def package(build, downloads, trusted):
     prior = json.loads(previous.read_text()) if previous.exists() else None
     if prior and prior["signer_sha256"] != trusted:
         raise ValueError("Refusing to change the published signing identity")
-    if code <= (prior["version_code"] if prior else 8):
+    if code <= (prior["version_code"] if prior else 9):
         raise ValueError("Increase the Android version code")
     filename = f"BWS_Attendance_v{name}_{code}.apk"
     if (downloads / filename).exists():

@@ -61,5 +61,5 @@ public class ReminderReceiver extends BroadcastReceiver {
         try{if(manager!=null)manager.cancel(71);}catch(RuntimeException e){Log.w("BWSAttendance","Unable to clear reminder",e);}
     }
     static void createChannel(Context c){try{ReminderJob.createChannel(c);}catch(RuntimeException e){Log.w("BWSAttendance","Unable to create reminder channel",e);}}
-    @Override public void onReceive(Context c, Intent i){schedule(c);}
+    @Override public void onReceive(Context c, Intent i){schedule(c);UpdateJob.schedule(c);}
 }

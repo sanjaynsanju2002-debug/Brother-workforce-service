@@ -59,9 +59,37 @@ public class MainActivity extends Activity {
         showLogin("");
         ReminderReceiver.createChannel(this);
         ReminderReceiver.schedule(this);
+        UpdateJob.schedule(this);
+        fromAlert = UpdateJob.OPEN.equals(getIntent().getAction());
+    }
+    private boolean foreground, fromAlert;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pollRelease = new Runnable() {
+        @Override public void run() {
+            if (!foreground) return;
+            if (!hasWindowFocus() || busy || checkingUpdate || pendingUpdate != null || updateDialog != null) {
+                handler.postDelayed(this, 5000);
+                return;
+            }
+            checkUpdate(!fromAlert);
+            fromAlert = false;
+            handler.postDelayed(this, 15*60*1000L);
+        }
+    };
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (UpdateJob.OPEN.equals(intent.getAction())) fromAlert = true;
+    }
+    @Override protected void onPause() {
+        foreground = false;
+        handler.removeCallbacks(pollRelease);
+        super.onPause();
     }
     @Override protected void onResume() {
         super.onResume();
+        foreground = true;
+        handler.removeCallbacks(pollRelease);
+        handler.postDelayed(pollRelease, 600);
         if (token != null && dashboard != null && !busy && !showingSlips) refresh();
     }
     @Override protected void onDestroy() {
@@ -504,7 +532,7 @@ public class MainActivity extends Activity {
     private final ExecutorService updater = Executors.newSingleThreadExecutor();
     private void updateControl(LinearLayout parent) {
         Button check = button("Check for app update", false);
-        check.setOnClickListener(v -> checkUpdate());
+        check.setOnClickListener(v -> checkUpdate(false));
         add(parent, check, 8);
         try { add(parent, text("BWS Attendance v" + AppUpdate.installed(this).versionName, 13, MUTED, false), 6); }
         catch (Exception ignored) { }
@@ -512,38 +540,49 @@ public class MainActivity extends Activity {
     private void updateMessage(String message) {
         if (!isDestroyed() && !isFinishing()) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
-    private void checkUpdate() {
-        if (checkingUpdate || pendingUpdate != null) return;
+    private AlertDialog updateDialog;
+    private void checkUpdate(boolean automatic) {
+        if (checkingUpdate || pendingUpdate != null || updateDialog != null) return;
         checkingUpdate = true;
-        updateMessage("Checking for updates…");
+        if (!automatic) updateMessage("Checking for updates…");
         updater.execute(() -> {
             try {
                 JSONObject r = call("GET", "/app-release", null, null).optJSONObject("release");
                 boolean newer = AppUpdate.available(this, r);
-                boolean permission = AppUpdate.permitted(this);
                 runOnUiThread(() -> {
                     checkingUpdate = false;
-                    if (isFinishing() || isDestroyed()) return;
-                    if (!newer) { updateMessage("No newer BWS release is available."); return; }
-                    String message = "Keep your settings and attendance. Android will ask you to confirm the update."
-                        + (permission ? "" : " To continue, allow BWS Attendance to install this update in Android settings, then return here.");
-                    new AlertDialog.Builder(this).setTitle("Update to BWS Attendance " + r.optString("version_name"))
-                        .setMessage(message).setNegativeButton("Later", null)
-                        .setPositiveButton(permission ? "Update" : "Open settings", (dialog, which) -> {
-                            try {
-                                if (AppUpdate.permitted(this)) startUpdate(r);
-                                else { pendingUpdate = r; AppUpdate.permission(this); }
-                            } catch (RuntimeException e) { pendingUpdate = null; updateMessage("Unable to start the update. Contact BWS."); }
-                        }).show();
+                    if (!foreground || isFinishing() || isDestroyed()) return;
+                    if (newer) showUpdate(r, automatic);
+                    else if (!automatic) updateMessage("No newer BWS release is available.");
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     checkingUpdate = false;
-                    updateMessage(e instanceof SecurityException ? "This update does not match your BWS installation. Contact BWS."
+                    if (!automatic) updateMessage(e instanceof SecurityException ? "This update does not match your BWS installation. Contact BWS."
                             : "Unable to check for updates. Please try again.");
                 });
             }
         });
+    }
+    private void showUpdate(JSONObject r, boolean automatic) {
+        long code = r.optLong("version_code");
+        if (updateDialog != null || pendingUpdate != null || isFinishing() || isDestroyed()) return;
+        if (automatic && (busy || UpdateJob.deferred(this, code))) return;
+        String message = "BWS Attendance " + r.optString("version_name")
+            + " is ready. Tap Update to download it and keep your settings. Android will ask you to confirm."
+            + (AppUpdate.permitted(this) ? "" : " If prompted, allow updates from BWS Attendance in Android settings, then return here.");
+        updateDialog = new AlertDialog.Builder(this).setTitle("Update available")
+            .setMessage(message).setNegativeButton("Later", (d, which) -> UpdateJob.later(this, code))
+            .setOnCancelListener(d -> UpdateJob.later(this, code))
+            .setPositiveButton("Update", (dialog, which) -> {
+                try {
+                    if (AppUpdate.permitted(this)) startUpdate(r);
+                    else { pendingUpdate = r; AppUpdate.permission(this); }
+                } catch (RuntimeException e) { pendingUpdate = null; updateMessage("Unable to start the update. Contact BWS."); }
+            }).create();
+        updateDialog.setOnDismissListener(d -> updateDialog = null);
+        updateDialog.show();
+        UpdateJob.reviewed(this, code);
     }
     private void startUpdate(JSONObject release) {
         if (checkingUpdate) return;
@@ -698,7 +737,7 @@ public class MainActivity extends Activity {
         if(e instanceof ApiFailure)return e.getMessage();
         return "Unable to connect. Check your internet connection and try again.";
     }
-    private JSONObject call(String method,String path,JSONObject data,String access)throws Exception{
+    static JSONObject call(String method,String path,JSONObject data,String access)throws Exception{
         HttpsURLConnection conn=(HttpsURLConnection)new URL(API+path).openConnection();
         try{
             conn.setRequestMethod(method);conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(15000);conn.setReadTimeout(30000);

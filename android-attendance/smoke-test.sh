@@ -28,6 +28,7 @@ runner=$!
 trap 'cat build/smoke/install.txt; adb logcat -d -t 150 | grep -Ei "install|bws|exception" || true' ERR
 python3 smoke/confirm_update.py
 wait "$runner" || true # app replacement terminates the original instrumentation process
+grep BWS_UPDATE_POPUP_PASS build/smoke/install.txt
 trap - ERR
 echo BWS_IN_PLACE_UPDATE_PASS
 instrument SMOKE
