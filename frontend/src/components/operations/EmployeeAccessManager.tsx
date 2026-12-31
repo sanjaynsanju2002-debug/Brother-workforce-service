@@ -4,6 +4,7 @@ import { KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPut, apiDelete } from "@/lib/api";
 import { getCompanies, operationError, selectClass } from "@/lib/operations";
+import EmployeeLoginSharing from "./EmployeeLoginSharing";
 import EmployeeAccess from "./EmployeeAccess";
 
 /** Owner-only Attendance Access section under Workforce in the website admin. */
@@ -32,6 +33,7 @@ export default function EmployeeAccessManager({ initialCompanyId = "", initialAs
       {companies.isError && <div role="alert" className="mt-3 text-sm text-red-700">{operationError(companies.error)} <Button type="button" variant="outline" onClick={() => void companies.refetch()}>Try again</Button></div>}
       {!companies.isPending && !companies.isError && !selected && <p className="mt-3 text-sm text-slate-500">Select a company to manage its employees’ attendance access.</p>}
     </div>
+    <EmployeeLoginSharing />
     {selected && <EmployeeAccess key={`${selected.id}:${assignmentId ?? "all"}`} companyId={selected.id} companyName={selected.name} assignmentId={assignmentId} api={{ apiGet, apiPut, apiDelete }} formatError={operationError} />}
   </section>;
 }
