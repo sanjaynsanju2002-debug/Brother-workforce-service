@@ -45,7 +45,8 @@ public class MainActivity extends Activity {
     private static final int NAVY = Color.rgb(15,36,68), ORANGE = Color.rgb(194,65,12);
     private static final int WHITE = Color.WHITE, MUTED = Color.rgb(71,85,105), BG = Color.rgb(241,245,249), BORDER = Color.rgb(203,213,225);
     private final ExecutorService network = Executors.newSingleThreadExecutor();
-    private String token = null, selected = null;
+    private volatile String token = null;
+    private String selected = null;
     private JSONObject dashboard;
     private LinearLayout page;
     private TextView notice;
@@ -64,7 +65,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
-        if (token != null && dashboard != null && !busy) refresh();
+        if (token != null && dashboard != null && !busy && !showingSlips) refresh();
     }
     @Override protected void onDestroy() {
         token = null; network.shutdownNow(); super.onDestroy();
@@ -93,6 +94,7 @@ public class MainActivity extends Activity {
         b.setMinHeight(dp(54));b.setPadding(dp(12),dp(9),dp(12),dp(9));return b;
     }
     private void resetPage() {
+        showingSlips = false;
         ScrollView scroll = new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
         page = group(20,BG,0);scroll.addView(page,new ScrollView.LayoutParams(-1,-2));setContentView(scroll);
     }
@@ -151,7 +153,7 @@ public class MainActivity extends Activity {
         e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});e.setBackground(bg(WHITE,10,BORDER));return e;
     }
     private void showLogin(String message) {
-        token=null;dashboard=null;selected=null;busy=false;resetPage();header("Brothers Workforce Solutions");
+        token=null;pendingSlip=null;dashboard=null;selected=null;busy=false;resetPage();header("Brothers Workforce Solutions");
         LinearLayout card=group(20,WHITE,18);add(card,text("Employee sign in",22,NAVY,true),0);
         add(card,text("Enter the employee ID and personal PIN given by your manager.",15,MUTED,false),8);
         TextView idLabel=text("Employee ID",14,NAVY,true);
@@ -274,7 +276,10 @@ public class MainActivity extends Activity {
             add(reminders,text("Your company has not set shift reminders yet. Ask your manager.",13,MUTED,false),8);
         }else add(reminders,text("Your manager sets shift reminders. They stop when attendance is recorded. Android may delay background sync; keep notifications enabled and internet connected.",13,MUTED,false),8);
         add(page,reminders,12);
-        LinearLayout tools=group(16,WHITE,16);add(tools,text("Attendance & leave",19,NAVY,true),0);
+        LinearLayout tools=group(16,WHITE,16);add(tools,text("Employee services",19,NAVY,true),0);
+        Button slips = button("My Payslips", false);
+        slips.setOnClickListener(v -> openPayslips());
+        add(tools, slips, 10);
         Button calendar=button("Monthly attendance calendar",false);calendar.setOnClickListener(v->openCalendar(dashboard.optString("server_date").substring(0,7)));add(tools,calendar,10);
         Button correction=button("Request attendance correction",false);correction.setOnClickListener(v->requestForm("Correction"));add(tools,correction,8);
         Button leave=button("Request leave",false);leave.setOnClickListener(v->requestForm("Leave"));add(tools,leave,8);
@@ -311,6 +316,166 @@ public class MainActivity extends Activity {
         if(e instanceof ApiFailure&&((ApiFailure)e).status==401){showLogin("Session expired. Sign in again.");return;}
         new AlertDialog.Builder(this).setTitle("Unable to complete request").setMessage(error(e)).setPositiveButton("OK",null).show();
     }
+    private static final int SAVE_SLIP = 2608;
+    // Never persist a login, payslip, or pending selection across activity recreation.
+    private String pendingSlip;
+    private boolean showingSlips;
+
+    private void openPayslips() {
+        loadFeature("/self-service", this::renderPayslips);
+    }
+
+    private void renderPayslips(JSONObject data) {
+        featureHeader("My Payslips");
+        showingSlips = true;
+        LinearLayout intro = group(16, WHITE, 16);
+        boolean enabled = data.optBoolean("enabled");
+        JSONArray rows = data.optJSONArray("payslips");
+        if (!enabled) {
+            add(intro, text("Self-service is off", 18, NAVY, true), 0);
+            add(intro, text("Ask BWS to enable employee self-service for your attendance login.", 15, MUTED, false), 6);
+        } else if (rows == null || rows.length() == 0) {
+            add(intro, text("No payslips available yet", 18, NAVY, true), 0);
+            add(intro, text("Your payslips appear when BWS releases the payroll and records your full payment.", 15, MUTED, false), 6);
+        } else {
+            add(intro, text("Monthly salary slips", 18, NAVY, true), 0);
+            add(intro, text("Choose a month and save the PDF to a private folder. A saved copy stays there after sign-out.", 14, MUTED, false), 6);
+        }
+        Button refreshSlips = button("Refresh payslips", false);
+        refreshSlips.setOnClickListener(v -> openPayslips());
+        add(intro, refreshSlips, 12);
+        add(page, intro, 12);
+        if (!enabled || rows == null) return;
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            String month = row.optString("month");
+            String id = row.optString("id");
+            if (!month.matches("[0-9]{4}-(0[1-9]|1[0-2])") ||
+                !id.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")) continue;
+            String period = new java.text.DateFormatSymbols(Locale.ENGLISH)
+                .getMonths()[Integer.parseInt(month.substring(5))-1] + " " + month.substring(0,4);
+            LinearLayout card = group(16, WHITE, 16);
+            add(card, text(period, 20, NAVY, true), 0);
+            add(card, text("Paid in full", 14, Color.rgb(4,120,87), true), 5);
+            add(card, text("Net pay   ₹" + row.optString("net_pay"), 17, NAVY, true), 9);
+            Button download = button("Download PDF", true);
+            download.setContentDescription("Download PDF for " + period);
+            download.setOnClickListener(v -> chooseDestination(id, month));
+            add(card, download, 12);
+            add(page, card, 12);
+        }
+    }
+
+    @Override public void onBackPressed() {
+        if (showingSlips) {
+            if (!busy) renderDashboard();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private Intent saveIntent(String month) {
+        String employee = dashboard.optJSONObject("employee").optString("employee_id", "")
+                .replaceAll("[^a-zA-Z0-9_-]", "");
+        String name = "BWS-Payslip-" + month + (employee.isEmpty() ? "" : "-" + employee) + ".pdf";
+        return new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/pdf").putExtra(Intent.EXTRA_TITLE, name);
+    }
+
+    private void chooseDestination(String id, String month) {
+        if (token == null || busy || !showingSlips) return;
+        busy = true;
+        pendingSlip = id;
+        try {
+            startActivityForResult(saveIntent(month), SAVE_SLIP);
+        } catch (RuntimeException e) {
+            busy = false;
+            pendingSlip = null;
+            Toast.makeText(this, "Enable the Android Files app and try again.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != SAVE_SLIP || pendingSlip == null) return;
+        final String id = pendingSlip;
+        pendingSlip = null;
+        final String access = token;
+        final Uri destination = data == null ? null : data.getData();
+        if (access == null || result != RESULT_OK || destination == null || !"content".equals(destination.getScheme())) {
+            busy = false;
+            return;
+        }
+        Toast.makeText(this, "Downloading payslip…", Toast.LENGTH_SHORT).show();
+        network.execute(() -> {
+            try {
+                // Recheck the employee's release and payment on the server after the picker returns.
+                byte[] pdf = fetchPayslip(id, access);
+                if (!access.equals(token) || Thread.currentThread().isInterrupted()) return;
+                try (OutputStream out = getContentResolver().openOutputStream(destination, "wt")) {
+                    if (out == null) throw new IOException("Could not open destination");
+                    out.write(pdf);
+                }
+                runOnUiThread(() -> {
+                    if (!access.equals(token) || isFinishing() || isDestroyed()) return;
+                    busy = false;
+                    Toast.makeText(this, "Payslip saved to your selected folder.", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (!access.equals(token) || isFinishing() || isDestroyed()) return;
+                    if (error instanceof ApiFailure && (((ApiFailure)error).status == 403 || ((ApiFailure)error).status == 404)) {
+                        busy = false;
+                        renderDashboard();
+                        Toast.makeText(this, "This payslip is no longer available. Check with BWS.", Toast.LENGTH_LONG).show();
+                    } else {
+                        featureFailure(access, error instanceof ApiFailure ? error :
+                            new ApiFailure(0, "Could not save the PDF. Check your connection and folder, then retry."));
+                    }
+                });
+            }
+        });
+    }
+
+    private byte[] fetchPayslip(String id, String access) throws Exception {
+        HttpsURLConnection conn = (HttpsURLConnection)new URL(API + "/self-service/payslips/" + id + ".pdf").openConnection();
+        try {
+            conn.setInstanceFollowRedirects(false);
+            conn.setUseCaches(false);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.setRequestProperty("Authorization", "Bearer " + access);
+            conn.setRequestProperty("Cache-Control", "no-store");
+            conn.setRequestProperty("Accept", "application/pdf");
+            int status = conn.getResponseCode();
+            if (status != 200) throw new ApiFailure(status, "Payslip unavailable. Refresh and try again.");
+            try (InputStream input = conn.getInputStream()) {
+                return readPdf(input, conn.getContentType());
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static byte[] readPdf(InputStream input, String type) throws IOException {
+        if (type == null || !"application/pdf".equalsIgnoreCase(type.split(";", 2)[0].trim()))
+            throw new IOException("Expected a PDF");
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] block = new byte[8192];
+        int n;
+        while ((n = input.read(block)) != -1) {
+            if (buffer.size() + n > 5 * 1024 * 1024) throw new IOException("PDF too large");
+            buffer.write(block, 0, n);
+        }
+        byte[] pdf = buffer.toByteArray();
+        int tail = Math.max(0, pdf.length - 1024);
+        if (pdf.length < 10 || !new String(pdf, 0, 5, StandardCharsets.US_ASCII).equals("%PDF-") ||
+            !new String(pdf, tail, pdf.length-tail, StandardCharsets.US_ASCII).trim().endsWith("%%EOF"))
+            throw new IOException("Invalid or incomplete PDF");
+        return pdf;
+    }
+
     private void renderEmployeeId(){
         if(dashboard==null)return;
         featureHeader("Digital employee ID");
@@ -516,4 +681,3 @@ public class MainActivity extends Activity {
         }finally{conn.disconnect();}
     }
 }
-

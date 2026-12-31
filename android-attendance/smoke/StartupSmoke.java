@@ -61,6 +61,40 @@ public class StartupSmoke extends Instrumentation {
                     require(contains(root,"Present")&&contains(root,"Absent")&&contains(root,"Half-day"),"Status controls missing");
                     require(contains(root,"Monthly attendance calendar")&&contains(root,"Request leave")&&contains(root,"Request attendance correction")&&contains(root,"Notification history"),"New attendance controls missing");
                     require(contains(root,"Digital employee ID")&&contains(root,"Check for app update"),"Phase 2 employee controls missing");
+                    require(contains(root,"My Payslips"),"Payslips entry missing");
+                    Method slips=screen.getClass().getDeclaredMethod("renderPayslips",JSONObject.class);
+                    slips.setAccessible(true);
+                    slips.invoke(screen, new JSONObject().put("enabled",false));
+                    require(contains(root,"Self-service is off")&&!contains(root,"Download PDF"),"Access disabled state");
+                    slips.invoke(screen, new JSONObject().put("enabled",true).put("payslips",new org.json.JSONArray()));
+                    require(contains(root,"No payslips available")&&!contains(root,"Download PDF"),"Empty payroll state");
+                    org.json.JSONArray periods=new org.json.JSONArray();
+                    for(String month:new String[]{"2026-11","2026-10"}){
+                        periods.put(new JSONObject().put("month",month).put("net_pay","12345.00")
+                            .put("id",java.util.UUID.randomUUID().toString()));
+                    }
+                    slips.invoke(screen,new JSONObject().put("enabled",true).put("payslips",periods));
+                    require(contains(root,"November 2026")&&contains(root,"October 2026")&&contains(root,"Download PDF")
+                        &&contains(root,"12345.00"),"Released salary slip history");
+                    Method picker=screen.getClass().getDeclaredMethod("saveIntent",String.class);
+                    picker.setAccessible(true);
+                    Intent save=(Intent)picker.invoke(screen,"2026-11");
+                    require(Intent.ACTION_CREATE_DOCUMENT.equals(save.getAction())&&"application/pdf".equals(save.getType())
+                        &&"BWS-Payslip-2026-11-TEST-001.pdf".equals(save.getStringExtra(Intent.EXTRA_TITLE)),"Save destination");
+                    Method read=screen.getClass().getDeclaredMethod("readPdf",java.io.InputStream.class,String.class);
+                    read.setAccessible(true);
+                    byte[] sample="%PDF-1.4\n%%EOF\n".getBytes("UTF-8");
+                    require(java.util.Arrays.equals(sample,(byte[])read.invoke(null,new java.io.ByteArrayInputStream(sample),"application/pdf")),"PDF data");
+                    for (String invalid:new String[]{"<html>Sign in</html>","%PDF-1.4 truncated"}) {
+                        try {
+                            read.invoke(null,new java.io.ByteArrayInputStream(invalid.getBytes("UTF-8")),"application/pdf");
+                            throw new AssertionError("Invalid response accepted");
+                        } catch (java.lang.reflect.InvocationTargetException e) {
+                            require(e.getCause() instanceof java.io.IOException,"Unexpected PDF error");
+                        }
+                    }
+                    screen.onBackPressed();
+                    require(contains(root,"My Payslips")&&contains(root,"Present"),"Back from payslips failed");
                     Method id=screen.getClass().getDeclaredMethod("renderEmployeeId");id.setAccessible(true);id.invoke(screen);
                     require(contains(screen.getWindow().getDecorView(),"TEST-001")&&contains(screen.getWindow().getDecorView(),"Assembler")&&contains(screen.getWindow().getDecorView(),"Example Company"),"Digital employee ID failed to render");
                     Method calendar=screen.getClass().getDeclaredMethod("renderCalendar",JSONObject.class);calendar.setAccessible(true);
