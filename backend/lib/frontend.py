@@ -2,12 +2,13 @@
 from base64 import b64encode
 from hashlib import sha256
 import json
+import os
 import re
 from pathlib import Path
 from html import escape
 from urllib.parse import quote
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from lib.db import db
@@ -182,5 +183,36 @@ def mount_frontend(app: FastAPI, directory: Path) -> None:
     @app.api_route("/app/", methods=["GET", "HEAD"], include_in_schema=False)
     async def app_page():
         return _public_page((directory / "app.html").read_text(encoding="utf-8"), cache_control="no-cache")
+
+    @app.api_route("/downloads/BWS_Attendance.apk", methods=["GET", "HEAD"], include_in_schema=False)
+    async def download_attendance_apk():
+        # A permanent WhatsApp link. A build waiting for owner review must never
+        # supersede the published release. The first production APK predates publication.
+        doc = await db.settings.find_one({"id": "attendance_release"}, {"release": 1})
+        release = (doc or {}).get("release")
+        unavailable = HTTPException(503, "The Android download is temporarily unavailable.",
+                                    headers={"Cache-Control": "no-store"})
+        if release is None:
+            name = "BWS_Attendance_v2.8_10.apk"
+            digest = "e78d8a1b1ca5dd208256439f299352b0f3f23a55625a4b336058d7f662e1d1d2"
+        else:
+            trusted = os.getenv("BWS_ANDROID_SIGNER_SHA256", "").strip().lower()
+            if not isinstance(release, dict) or not re.fullmatch(r"[0-9a-f]{64}", trusted):
+                raise unavailable
+            version, code = release.get("version_name"), release.get("version_code")
+            if (release.get("signer_sha256") != trusted or type(code) is not int or code < 10
+                    or not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version)):
+                raise unavailable
+            name = f"BWS_Attendance_v{version}_{code}.apk"
+            digest = release.get("sha256")
+        apk = directory / "downloads" / name
+        try:
+            if (apk.is_symlink() or not 0 < apk.stat().st_size <= 16 * 1024 * 1024
+                    or sha256(apk.read_bytes()).hexdigest() != digest):
+                raise unavailable
+        except OSError:
+            raise unavailable
+        return FileResponse(apk, filename=name, media_type="application/vnd.android.package-archive",
+                            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     app.mount("/", WebsiteFiles(directory=directory, html=True), name="frontend")
