@@ -101,31 +101,35 @@ public final class AppUpdate extends BroadcastReceiver {
         File apk = File.createTempFile("bws-update-", ".apk", c.getCacheDir());
         try {
             download(r, apk);
-            verify(c, r, apk);
-            PackageInstaller installer = c.getPackageManager().getPackageInstaller();
-            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-            params.setAppPackageName(c.getPackageName());
-            params.setSize(apk.length());
-            if (Build.VERSION.SDK_INT >= 31)
-                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
-            int id = installer.createSession(params);
-            boolean submitted = false;
-            try (PackageInstaller.Session session = installer.openSession(id)) {
-                try (InputStream in = new FileInputStream(apk);
-                     OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
-                    byte[] b = new byte[16384];
-                    int n;
-                    while ((n = in.read(b)) != -1) out.write(b, 0, n);
-                    session.fsync(out);
-                }
-                if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-                Intent result = new Intent(c, AppUpdate.class).setAction(ACTION);
-                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-                if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
-                session.commit(PendingIntent.getBroadcast(c, id, result, flags).getIntentSender());
-                submitted = true;
-            } finally { if (!submitted) installer.abandonSession(id); }
+            submit(c, r, apk);
         } finally { apk.delete(); }
+    }
+    private static void submit(Context c, JSONObject r, File apk) throws Exception {
+        if (!permitted(c)) throw new SecurityException();
+        verify(c, r, apk);
+        PackageInstaller installer = c.getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setAppPackageName(c.getPackageName());
+        params.setSize(apk.length());
+        if (Build.VERSION.SDK_INT >= 31)
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+        int id = installer.createSession(params);
+        boolean submitted = false;
+        try (PackageInstaller.Session session = installer.openSession(id)) {
+            try (InputStream in = new FileInputStream(apk);
+                 OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
+                byte[] b = new byte[16384];
+                int n;
+                while ((n = in.read(b)) != -1) out.write(b, 0, n);
+                session.fsync(out);
+            }
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+            Intent result = new Intent(c, AppUpdate.class).setAction(ACTION);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+            session.commit(PendingIntent.getBroadcast(c, id, result, flags).getIntentSender());
+            submitted = true;
+        } finally { if (!submitted) installer.abandonSession(id); }
     }
     @Override public void onReceive(Context c, Intent result) {
         if (!ACTION.equals(result.getAction())) return;

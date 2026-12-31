@@ -3,7 +3,6 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 test "${BWS_CI_TEST_ONLY:-}" = 1
-pkg=in.brothersworkforcesolutions.attendance
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/previous"

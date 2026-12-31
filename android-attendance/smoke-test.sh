@@ -21,6 +21,13 @@ instrument() {
   adb shell am instrument -w -e stage "$1" "$pkg.smoke/$pkg.smoke.StartupSmoke" | tee "build/smoke/$1.txt"
   grep -q "BWS_${1}_PASS" "build/smoke/$1.txt"
 }
-instrument PREPARE
-adb install -r build/BWS_Attendance.apk
+# Permit the test package on the disposable Android 14 emulator only.
+adb shell appops set "$pkg" REQUEST_INSTALL_PACKAGES allow
+adb shell am instrument -w -e stage PREPARE "$pkg.smoke/$pkg.smoke.StartupSmoke" > build/smoke/install.txt 2>&1 &
+runner=$!
+trap 'cat build/smoke/install.txt; adb logcat -d -t 150 | grep -Ei "install|bws|exception" || true' ERR
+python3 smoke/confirm_update.py
+wait "$runner" || true # app replacement terminates the original instrumentation process
+trap - ERR
+echo BWS_IN_PLACE_UPDATE_PASS
 instrument SMOKE

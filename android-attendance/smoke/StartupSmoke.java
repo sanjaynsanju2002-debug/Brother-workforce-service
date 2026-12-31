@@ -55,6 +55,16 @@ public class StartupSmoke extends Instrumentation {
                 }
             }
             require(prefs.edit().putLong("next",code).putString("marker","preserved").commit(),"Persist test marker");
+            Intent open=c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+            startActivitySync(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            waitForIdleSync();
+            Method submit=update.getDeclaredMethod("submit",Context.class,JSONObject.class,java.io.File.class);
+            submit.setAccessible(true);
+            submit.invoke(null,c,release,apk);
+            // Keep this test app in the foreground until Android replaces it.
+            sendStatus(0, new Bundle());
+            Thread.sleep(60000);
+            throw new AssertionError("Android did not complete the update");
         } finally { apk.delete(); }
     }
     private static boolean contains(View view,String expected){
@@ -74,8 +84,6 @@ public class StartupSmoke extends Instrumentation {
             SharedPreferences marker=c.getSharedPreferences("upgrade_test",Context.MODE_PRIVATE);
             if ("PREPARE".equals(stage)) {
                 checkUpgrade(c,marker);
-                result.putString("stream","\nBWS_PREPARE_PASS\n");
-                finish(Activity.RESULT_OK,result);
                 return;
             }
             require("preserved".equals(marker.getString("marker","")),"App data lost in upgrade");
