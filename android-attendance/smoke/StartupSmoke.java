@@ -83,8 +83,26 @@ public class StartupSmoke extends Instrumentation {
                         &&"BWS-Payslip-2026-11-TEST-001.pdf".equals(save.getStringExtra(Intent.EXTRA_TITLE)),"Save destination");
                     Method read=screen.getClass().getDeclaredMethod("readPdf",java.io.InputStream.class,String.class);
                     read.setAccessible(true);
-                    byte[] sample="%PDF-1.4\n%%EOF\n".getBytes("UTF-8");
+                    java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                    android.graphics.pdf.PdfDocument document = new android.graphics.pdf.PdfDocument();
+                    android.graphics.pdf.PdfDocument.Page page = document.startPage(
+                        new android.graphics.pdf.PdfDocument.PageInfo.Builder(595,842,1).create());
+                    page.getCanvas().drawText("Sample payslip",20,40,new android.graphics.Paint());
+                    document.finishPage(page);
+                    document.writeTo(bytes);
+                    document.close();
+                    byte[] sample=bytes.toByteArray();
                     require(java.util.Arrays.equals(sample,(byte[])read.invoke(null,new java.io.ByteArrayInputStream(sample),"application/pdf")),"PDF data");
+                    Method savePdf=screen.getClass().getDeclaredMethod("savePdf",android.net.Uri.class,byte[].class);
+                    savePdf.setAccessible(true);
+                    java.io.File saved=java.io.File.createTempFile("salary-slip-",".pdf",c.getCacheDir());
+                    try {
+                        savePdf.invoke(screen,android.net.Uri.fromFile(saved),sample);
+                        try (android.os.ParcelFileDescriptor file=android.os.ParcelFileDescriptor.open(saved,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+                             android.graphics.pdf.PdfRenderer pdf=new android.graphics.pdf.PdfRenderer(file)) {
+                            require(pdf.getPageCount()==1 && saved.length()==sample.length,"Saved PDF could not be opened");
+                        }
+                    } finally { saved.delete(); }
                     for (String invalid:new String[]{"<html>Sign in</html>","%PDF-1.4 truncated"}) {
                         try {
                             read.invoke(null,new java.io.ByteArrayInputStream(invalid.getBytes("UTF-8")),"application/pdf");

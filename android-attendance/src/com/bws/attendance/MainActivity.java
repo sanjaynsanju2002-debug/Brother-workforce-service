@@ -413,10 +413,7 @@ public class MainActivity extends Activity {
                 // Recheck the employee's release and payment on the server after the picker returns.
                 byte[] pdf = fetchPayslip(id, access);
                 if (!access.equals(token) || Thread.currentThread().isInterrupted()) return;
-                try (OutputStream out = getContentResolver().openOutputStream(destination, "wt")) {
-                    if (out == null) throw new IOException("Could not open destination");
-                    out.write(pdf);
-                }
+                savePdf(destination, pdf);
                 runOnUiThread(() -> {
                     if (!access.equals(token) || isFinishing() || isDestroyed()) return;
                     busy = false;
@@ -436,6 +433,13 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void savePdf(Uri destination, byte[] pdf) throws IOException {
+        try (OutputStream out = getContentResolver().openOutputStream(destination, "wt")) {
+            if (out == null) throw new IOException("Could not open destination");
+            out.write(pdf);
+        }
     }
 
     private byte[] fetchPayslip(String id, String access) throws Exception {
