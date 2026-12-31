@@ -71,6 +71,7 @@ const ProfitLoss = lazy(() => import("@/components/site/ProfitLoss"));
 const Banking = lazy(() => import("@/components/site/Banking"));
 const BalanceSheet = lazy(() => import("@/components/site/BalanceSheet"));
 const Accounting = lazy(() => import("@/components/site/Accounting"));
+const SalarySlips = lazy(() => import("@/components/operations/SalarySlips"));
 const Payroll = lazy(() => import("@/components/site/Payroll"));
 const Staffing = lazy(() => import("@/components/operations/Staffing"));
 const Attendance = lazy(() => import("@/components/operations/Attendance"));
@@ -1227,6 +1228,7 @@ function Dashboard({
           </AdminSection>
           <AdminSection activeTab={activeTab} value="requirements" className="mt-0"><Staffing guard={recruitmentGuard} initial={requirementSeed} /></AdminSection>
           <AdminSection activeTab={activeTab} value="recruitment" className="mt-0"><Recruitment guard={recruitmentGuard} prepare={["owner", "operator"].includes(account.data?.role ?? "") ? draft => { if (navigateSection("workforce")) setDeployment(draft); } : undefined} /></AdminSection>
+          <AdminSection activeTab={activeTab} value="salary-slips" className="mt-0">{allowedTab(account.data?.role, "salary-slips") && <SalarySlips />}</AdminSection>
           <AdminSection activeTab={activeTab} value="salary-payments" className="mt-0"><SalaryPayments initial={cycle} /></AdminSection>
           <AdminSection activeTab={activeTab} value="documents" className="mt-0"><Documents isOwner={account.data?.role === "owner"} /></AdminSection>
           <AdminSection activeTab={activeTab} value="business-documents" className="mt-0">{account.data?.role === "owner" && <Documents isOwner internalOnly />}</AdminSection>
