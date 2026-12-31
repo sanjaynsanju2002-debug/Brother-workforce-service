@@ -2,7 +2,6 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from io import BytesIO
-from pathlib import Path
 from typing import Literal
 from uuid import UUID
 from xml.sax.saxutils import escape
@@ -10,6 +9,10 @@ from xml.sax.saxutils import escape
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ConfigDict
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import StreamingResponse
+from starlette.background import BackgroundTask
+
+from lib.salary_slips import Slip, build_archive, payment_index, safe_name
 
 from lib.auth import require_admin
 from lib.db import db
@@ -157,17 +160,14 @@ async def void_salary_payment(payroll_id: str, payment_id: str, payload: VoidInp
 def pdf_document(title, lines, supplier_name="Brothers Workforce Solutions"):
     from reportlab.lib import colors
     from reportlab.lib.styles import getSampleStyleSheet
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Image
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
     from reportlab.lib.pagesizes import A4
     buf = BytesIO()
     styles = getSampleStyleSheet()
     styles["Title"].textColor = colors.HexColor("#0F2444")
     blocks = [Paragraph(escape(supplier_name), styles["Title"]), Paragraph(escape(title), styles["Heading2"]), Spacer(1, 16)]
-    if title == "Employee payslip":
-        blocks.insert(0, Image(str(Path(__file__).resolve().parents[1] / "assets" / "bws.png"), 46, 46))
-        styles["Normal"].leading = 11
     for label, value in lines:
-        blocks.extend([Paragraph(f'<b>{escape(str(label))}</b>: {escape(str(value))}', styles["Normal"]), Spacer(1, 4 if title == "Employee payslip" else 8)])
+        blocks.extend([Paragraph(f'<b>{escape(str(label))}</b>: {escape(str(value))}', styles["Normal"]), Spacer(1, 8)])
     SimpleDocTemplate(buf, pagesize=A4, title=title, author="Brothers Workforce Solutions").build(blocks)
     return buf.getvalue()
 
@@ -186,52 +186,67 @@ async def download_receipt(invoice_id: str, payment_id: str):
     return Response(content, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="BWS-Receipt-{p["id"]}.pdf"', "Cache-Control": "private, no-store"})
 
 
+@router.get("/payroll/slip-months")
+async def slip_months(company_id: str = Query(min_length=1, max_length=80)):
+    periods = await db.payroll.find({"company_id": company_id}, {"month": 1, "_id": 0}).sort("month", -1).to_list(None)
+    return [item["month"] for item in periods]
+
+
+@router.get("/payroll/slips")
+async def slip_list(response: Response, company_id: str = Query(min_length=1, max_length=80),
+                    month: str = Query(pattern=MONTH_PATTERN)):
+    doc = await db.payroll.find_one({"company_id": company_id, "month": month},
+                                    {"id": 1, "revision": 1, "lines": 1, "_id": 0})
+    if not doc:
+        raise HTTPException(404, "No saved payroll for this company and month. Refresh the list.")
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"id": doc["id"], "revision": doc["revision"],
+            "items": [{k: row.get(k) for k in ("assignment_id", "full_name", "employee_id", "role", "payable")}
+                      for row in doc["lines"]]}
+
+
+def check_revision(doc, revision):
+    if revision is not None and doc["revision"] != revision:
+        raise HTTPException(409, "Payroll changed. Refresh the employee list before downloading.")
+
+
 @router.get("/payroll/{payroll_id}/payslip/{assignment_id}.pdf")
-async def download_payslip(payroll_id: str, assignment_id: str):
+async def download_payslip(payroll_id: str, assignment_id: str, revision: int | None = Query(None, ge=1)):
     doc = await record("payroll", payroll_id)
+    check_revision(doc, revision)
     return await payslip_response(doc, assignment_id)
+
+
+INVALID_SLIP = "Could not reconcile the saved payroll. Review the register before downloading."
 
 
 async def payslip_response(doc: dict, assignment_id: str):
     line = next((r for r in doc["lines"] if r["assignment_id"] == assignment_id), None)
     if not line:
         raise HTTPException(404, "Employee not found in this payroll")
-    cutoff = today()
-    paid = salary_paid(doc, assignment_id, as_of=cutoff)
-    status = "Paid" if paid > 0 and paid == amount(line["payable"]) else "Partial" if paid else "Unpaid"
-    entries = [t for t in doc.get("salary_payments", []) if t["assignment_id"] == assignment_id and not t.get("voided_at") and t["payment_date"] <= cutoff]
-    lines = [("Company", doc["company_name"]), ("Payroll month", doc["month"]), ("Employee", line["full_name"]),
-             ("Employee ID", line.get("employee_id") or "Not supplied"), ("Role", line.get("role") or "Not supplied")]
-    if line.get("calculation_method") == "Monthly" and line.get("monthly_pay_basis") == "WorkedDays":
-        import calendar
-        month_days = calendar.monthrange(int(doc["month"][:4]), int(doc["month"][5:]))[1]
-        lines.extend([("Monthly salary (INR)", line.get("base_salary", "0")), ("Calendar days in month", month_days),
-                      ("Worked days", line["worked_days"]), ("Per-day salary (INR)", line.get("per_day_salary", "0")),
-                      ("Calculation", "Monthly salary / calendar days x worked days; no automatic Sunday addition"),
-                      ("Salary loan / advance (INR)", line.get("salary_advance", "0")), ("Penalty (INR)", line.get("penalty", "0")),
-                      ("Allowance (INR)", line.get("allowance", "0")), ("ESI rounding", "Each share rounded up to the next rupee")])
-    elif line.get("calculation_method") == "Monthly":
-        lines.extend([("Days present", line["worked_days"]), ("Days absent", line.get("days_absent", "0")),
-                      ("Credit leave", line.get("credit_leave", "0")), ("Loss of pay days", line.get("loss_of_pay", "0")),
-                      ("Government holidays", line.get("government_holidays", "0")), ("Sunday holidays", line.get("sunday_holidays", "0")),
-                      ("Paid days", line.get("paid_days", "0")), ("Monthly salary (INR)", line.get("base_salary", "0")),
-                      ("Per-day salary (INR)", line.get("per_day_salary", "0")), ("Leave deduction (INR)", line.get("leave_deduction", "0")),
-                      ("Salary loan / advance (INR)", line.get("salary_advance", "0")), ("Penalty (INR)", line.get("penalty", "0")),
-                      ("Allowance (INR)", line.get("allowance", "0"))])
-    else:
-        lines.extend([("Worked days", line["worked_days"]), ("Daily rate (INR)", line["daily_rate"])])
-    lines.extend([("Overtime hours / hourly rate (INR)", f'{line.get("overtime_hours", "0")} / {line.get("effective_overtime_rate", line.get("overtime_rate", "0"))}'),
-             ("Overtime amount (INR)", line.get("overtime_amount", "0")), ("Gross salary (INR)", line["gross_wages"]),
-             ("Employee ESI (INR)", line["esi_deduction"]),
-             ("Employee PF (INR)", line["pf_deduction"]), ("Employer PF (INR)", line.get("pf_employer_contribution", "0")),
-             ("Professional tax (PT)", "Not applied"), ("Net salary (INR)", line["payable"]), ("Payment status", status),
-             ("Employer ESI - separate employer cost (INR)", line.get("esi_employer_contribution", "0")),
-             ("Advances paid (INR)", money(sum((amount(t["amount"]) for t in entries if t["kind"] == "Advance"), Decimal("0")))),
-             ("Total paid including advances (INR)", money(paid)), ("Balance (INR)", money(amount(line["payable"]) - paid)),
-             ("Salary paid by", doc.get("cost_responsibility", "Agency")), ("Register revision", doc["revision"])])
-    for entry in entries:
-        lines.append((entry["payment_date"] + " · " + entry["kind"], f'INR {entry["amount"]} · {entry["method"]} · {entry.get("reference") or "No reference"}'))
-    content = await run_in_threadpool(pdf_document, "Employee payslip", lines, doc.get("supplier", {}).get("name", "Brothers Workforce Solutions"))
-    import re
-    safe_id = re.sub(r"[^A-Za-z0-9_-]", "", assignment_id)[:80] or "employee"
-    return Response(content, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="BWS-Payslip-{doc["month"]}-{safe_id}.pdf"', "Cache-Control": "private, no-store"})
+    entries = payment_index(doc, today())[assignment_id]
+    try:
+        content = await run_in_threadpool(Slip().render, doc, line, entries)
+    except ValueError as exc:
+        raise HTTPException(422, INVALID_SLIP) from exc
+    employee = safe_name(line.get("employee_id") or assignment_id)
+    name = f'BWS-Payslip-{doc["month"]}-{employee}.pdf'
+    return Response(content, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "private, no-store"})
+
+
+@router.get("/payroll/{payroll_id}/payslips.zip")
+async def download_all_payslips(payroll_id: str, revision: int = Query(ge=1)):
+    doc = await record("payroll", payroll_id)
+    check_revision(doc, revision)
+    if not doc["lines"]:
+        raise HTTPException(404, "No employees in this payroll")
+    try:
+        archive = await run_in_threadpool(build_archive, doc, today())
+    except ValueError as exc:
+        raise HTTPException(422, INVALID_SLIP) from exc
+    name = f'BWS-Payslips-{safe_name(doc["company_name"])}-{doc["month"]}.zip'
+    return StreamingResponse(iter(lambda: archive.read(65536), b""), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                      "Cache-Control": "private, no-store"},
+                             background=BackgroundTask(archive.close))
