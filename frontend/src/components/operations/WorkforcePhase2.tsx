@@ -99,7 +99,7 @@ export default function WorkforcePhase2({initial,onPendingChange,onPayroll,onInv
          <p className="break-all text-sm">APK SHA-256 · {app.candidate.sha256}</p>
          <p className="break-all text-sm">Signing certificate SHA-256 · {app.candidate.signer_sha256}</p>
        </details>
-       <p>Employees on the old pilot need a one-time reinstall. Future updates keep their app settings.</p>
+       <p>Employees on the old pilot need a one-time reinstall. Once they have version 2.8, they will see an update prompt when they open the app after you publish a newer version.</p>
        {(app.release?.version_code??0)<app.candidate.version_code?
          <Button disabled={busy} onClick={()=>{
            const candidate=app.candidate;

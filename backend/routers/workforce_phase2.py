@@ -307,7 +307,7 @@ def staged_release(trusted: str):
     """Read only the packaged file pair. Never fetch admin-supplied URLs."""
     try:
         release = ReleaseInput.model_validate_json((APK_DIR / "bws-release.json").read_bytes())
-        if release.signer_sha256 != trusted or release.version_code <= 8:
+        if release.signer_sha256 != trusted or release.version_code <= 9:
             return None
         name = f"BWS_Attendance_v{release.version_name}_{release.version_code}.apk"
         if release.download_url != "https://brothersworkforcesolutions.in/downloads/" + name:

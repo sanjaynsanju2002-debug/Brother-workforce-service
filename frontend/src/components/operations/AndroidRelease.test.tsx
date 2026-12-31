@@ -10,8 +10,8 @@ import WorkforcePhase2 from "./WorkforcePhase2";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 it("reviews the verified APK without typing hashes and publishes only after owner confirmation", async () => {
-  const candidate = {version_name:"2.7",version_code:9,sha256:"a".repeat(64),signer_sha256:"b".repeat(64),
-    download_url:"https://brothersworkforcesolutions.in/downloads/BWS_Attendance_v2.7_9.apk"};
+  const candidate = {version_name:"2.8",version_code:10,sha256:"a".repeat(64),signer_sha256:"b".repeat(64),
+    download_url:"https://brothersworkforcesolutions.in/downloads/BWS_Attendance_v2.8_10.apk"};
   const client = new QueryClient({defaultOptions:{queries:{retry:false}}});
   const host = document.createElement("div");
   const root = createRoot(host);

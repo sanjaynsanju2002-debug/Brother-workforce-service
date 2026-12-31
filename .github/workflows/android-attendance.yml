@@ -81,7 +81,7 @@ jobs:
             python3 android-attendance/smoke/check_hosted.py
           fi
       - name: Stage tested unsigned input for offline signing
-        if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.production_release && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/improve/android-stable-signing') }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.production_release && github.ref == 'refs/heads/main') }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/offline"
@@ -89,7 +89,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging android-attendance/build/aligned.apk > "$RUNNER_TEMP/offline/badging.txt"
           sha256sum "$RUNNER_TEMP/offline/aligned.apk"
       - uses: actions/upload-artifact@v4
-        if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.production_release && github.ref == 'refs/heads/main') || (github.event_name == 'push' && github.ref == 'refs/heads/improve/android-stable-signing') }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.production_release && github.ref == 'refs/heads/main') }}
         with:
           name: BWS_Unsigned_Offline_Input
           path: ${{ runner.temp }}/offline

@@ -11,9 +11,9 @@ from routers import workforce_phase2 as wf
 @pytest.mark.asyncio
 async def test_publish_only_hosted_and_reviewed_bws_package(tmp_path, monkeypatch):
     pin = "1"*64
-    apk = tmp_path / "BWS_Attendance_v2.7_9.apk"
+    apk = tmp_path / "BWS_Attendance_v2.8_10.apk"
     apk.write_bytes(b"example file")
-    release = dict(version_name="2.7", version_code=9, signer_sha256=pin,
+    release = dict(version_name="2.8", version_code=10, signer_sha256=pin,
                    download_url="https://brothersworkforcesolutions.in/downloads/" + apk.name,
                    sha256=hashlib.sha256(apk.read_bytes()).hexdigest())
     meta = tmp_path / "bws-release.json"
