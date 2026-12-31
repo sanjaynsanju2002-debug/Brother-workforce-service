@@ -20,13 +20,18 @@ mapfile -d '' classes < <(find build/classes -name '*.class' -print0)
 "$tools/d8" --lib "$platform" --min-api 23 --output build/dex "${classes[@]}"
 (cd build/dex && zip -q -X ../unsigned.apk classes.dex)
 "$tools/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
+if [[ "${BWS_CI_TEST_ONLY:-}" != 1 && -z "${BWS_KEYSTORE:-}" ]]; then
+  echo "No BWS release keystore configured. Refusing to generate a substitute." >&2
+  exit 1
+fi
 if [[ -n "${BWS_KEYSTORE:-}" ]]; then
+  test "${BWS_CI_TEST_ONLY:-}" != 1
   # Keep the signing key and passwords outside the source repository.
   : "${BWS_KEY_ALIAS:?}" "${BWS_STORE_PASSWORD:?}" "${BWS_KEY_PASSWORD:?}"
   "$tools/apksigner" sign --ks "$BWS_KEYSTORE" --ks-key-alias "$BWS_KEY_ALIAS" \
     --ks-pass env:BWS_STORE_PASSWORD --key-pass env:BWS_KEY_PASSWORD --out build/BWS_Attendance.apk build/aligned.apk
 else
-  # Pilot-only signing key; keep this file for later installs/upgrades.
+  # Test signature for emulator installs only.
   key="$HOME/.android/bws-attendance-pilot.jks"
   mkdir -p "$(dirname "$key")"
   if [[ ! -f "$key" ]]; then

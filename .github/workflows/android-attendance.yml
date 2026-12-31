@@ -1,12 +1,12 @@
 name: Build BWS Attendance Android APK
 on:
   push:
-    branches: [main, 'improve/android-attendance', 'improve/shift-reminders', 'improve/employee-shift-picker', 'improve/employee-profile-header', 'improve/android-startup-fix', 'improve/android-emulator-fix', 'improve/attendance-management-v24', 'improve/workforce-phase2-v25', 'improve/android-payslips-v26']
-    paths: ['android-attendance/**', '.github/workflows/android-attendance.yml']
+    branches: [main, 'improve/android-*']
+    paths: ['android-attendance/**', '.github/workflows/android-attendance.yml', 'frontend/public/downloads/**']
   workflow_dispatch:
     inputs:
       production_release:
-        description: "Require dedicated production signing key (main only)"
+        description: "Sign using configured GitHub secrets. Leave unchecked for offline signing on main."
         required: false
         type: boolean
         default: false
@@ -45,29 +45,8 @@ jobs:
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null
           set -o pipefail
           sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
-      - name: Build CI pilot APK
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.production_release) }}
-        shell: bash
-        run: |
-          echo "CI pilot build — not for long-term production updates"
-          bash android-attendance/build-apk.sh
-      - name: Build and verify production APK
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.production_release && github.ref == 'refs/heads/main' }}
-        env:
-          BWS_KEYSTORE_B64: ${{ secrets.BWS_ANDROID_KEYSTORE_B64 }}
-          BWS_KEY_ALIAS: ${{ secrets.BWS_ANDROID_KEY_ALIAS }}
-          BWS_STORE_PASSWORD: ${{ secrets.BWS_ANDROID_STORE_PASSWORD }}
-          BWS_KEY_PASSWORD: ${{ secrets.BWS_ANDROID_KEY_PASSWORD }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          : "${BWS_KEYSTORE_B64:?Dedicated release key is required}" "${BWS_KEY_ALIAS:?}" "${BWS_STORE_PASSWORD:?}" "${BWS_KEY_PASSWORD:?}"
-          key="$RUNNER_TEMP/bws-release.jks"
-          umask 077
-          trap 'rm -f "$key"' EXIT
-          printf '%s' "$BWS_KEYSTORE_B64" | base64 -d > "$key"
-          export BWS_KEYSTORE="$key"
-          bash android-attendance/build-apk.sh
+      - name: Build for testing only
+        run: BWS_CI_TEST_ONLY=1 bash android-attendance/build-apk.sh
       - name: Smoke test on Android 14
         shell: bash
         run: |
@@ -97,10 +76,48 @@ jobs:
           done
           test "$booted" = true
           adb shell input keyevent 82
-          bash android-attendance/smoke-test.sh
+          BWS_CI_TEST_ONLY=1 bash android-attendance/upgrade-test.sh
+          if [[ -f frontend/public/downloads/bws-release.json ]]; then
+            python3 android-attendance/smoke/check_hosted.py
+          fi
+      - name: Stage tested unsigned input for offline signing
+        if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.production_release && github.ref == 'refs/heads/main') }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/offline"
+          cp android-attendance/build/aligned.apk "$RUNNER_TEMP/offline/"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging android-attendance/build/aligned.apk > "$RUNNER_TEMP/offline/badging.txt"
+          sha256sum "$RUNNER_TEMP/offline/aligned.apk"
       - uses: actions/upload-artifact@v4
+        if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.production_release && github.ref == 'refs/heads/main') }}
         with:
-          name: BWS_Attendance
-          path: android-attendance/build/BWS_Attendance.apk
+          name: BWS_Unsigned_Offline_Input
+          path: ${{ runner.temp }}/offline
+          if-no-files-found: error
+          retention-days: 7
+      - name: Sign only the tested aligned APK for a manual release on main
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.production_release && github.ref == 'refs/heads/main' }}
+        env:
+          BWS_KEYSTORE_B64: ${{ secrets.BWS_ANDROID_KEYSTORE_B64 }}
+          BWS_KEY_ALIAS: ${{ secrets.BWS_ANDROID_KEY_ALIAS }}
+          BWS_STORE_PASSWORD: ${{ secrets.BWS_ANDROID_STORE_PASSWORD }}
+          BWS_KEY_PASSWORD: ${{ secrets.BWS_ANDROID_KEY_PASSWORD }}
+          BWS_ANDROID_SIGNER_SHA256: ${{ vars.BWS_ANDROID_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${BWS_KEYSTORE_B64:?Missing production keystore}" "${BWS_KEY_ALIAS:?}" "${BWS_STORE_PASSWORD:?}" "${BWS_KEY_PASSWORD:?}" "${BWS_ANDROID_SIGNER_SHA256:?Missing pinned certificate}"
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/bws-release.XXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$BWS_KEYSTORE_B64" | base64 -d > "$key"
+          unset BWS_KEYSTORE_B64
+          BWS_KEYSTORE="$key" bash android-attendance/release.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.production_release && github.ref == 'refs/heads/main' }}
+        with:
+          name: BWS_Attendance_Release
+          path: |
+            android-attendance/build/release/*.apk
+            android-attendance/build/release/release.json
           if-no-files-found: error
           retention-days: 30
