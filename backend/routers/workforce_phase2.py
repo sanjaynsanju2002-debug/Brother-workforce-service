@@ -2,6 +2,7 @@
 from contextlib import AsyncExitStack
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 from hashlib import sha256
 import json
 from typing import Literal
@@ -289,7 +290,8 @@ async def release_info():
     import os
     doc=await ea.db.settings.find_one({"id":"attendance_release"}) or {}
     trusted=os.getenv("BWS_ANDROID_SIGNER_SHA256","").strip().lower()
-    return {"configured":len(trusted)==64,"release":doc.get("release")}
+    candidate=staged_release(trusted)
+    return {"configured":len(trusted)==64,"release":doc.get("release"),"candidate":candidate}
 
 class ReleaseInput(Model):
     version_code:int=Field(ge=7,le=1000000)
@@ -298,16 +300,36 @@ class ReleaseInput(Model):
     sha256:str=Field(pattern=r"^[a-fA-F0-9]{64}$")
     signer_sha256:str=Field(pattern=r"^[a-fA-F0-9]{64}$")
 
+APK_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist" / "downloads"
+
+
+def staged_release(trusted: str):
+    """Read only the packaged file pair. Never fetch admin-supplied URLs."""
+    try:
+        release = ReleaseInput.model_validate_json((APK_DIR / "bws-release.json").read_bytes())
+        if release.signer_sha256 != trusted or release.version_code <= 8:
+            return None
+        name = f"BWS_Attendance_v{release.version_name}_{release.version_code}.apk"
+        if release.download_url != "https://brothersworkforcesolutions.in/downloads/" + name:
+            return None
+        apk = APK_DIR / name
+        if apk.is_symlink() or not 0 < apk.stat().st_size <= 16 * 1024 * 1024:
+            return None
+        if sha256(apk.read_bytes()).hexdigest() != release.sha256:
+            return None
+        return release.model_dump()
+    except (OSError, ValueError):
+        return None
+
+
 @owner.post("/release")
 async def publish_release(payload:ReleaseInput):
     import os
-    from urllib.parse import urlparse
     trusted=os.getenv("BWS_ANDROID_SIGNER_SHA256","").strip().lower()
     if len(trusted)!=64 or payload.signer_sha256.lower()!=trusted:
         raise HTTPException(409,"Configure the dedicated release signing certificate before publishing")
-    link=urlparse(payload.download_url)
-    if link.scheme!="https" or link.hostname not in {"drive.google.com","brothersworkforcesolutions.in"} or link.username or link.password:
-        raise HTTPException(422,"Use a trusted HTTPS BWS or Google Drive download link")
+    if payload.model_dump() != staged_release(trusted):
+        raise HTTPException(409,"The hosted APK or its release details changed. Refresh and review the release again.")
     current=await ea.db.settings.find_one({"id":"attendance_release"}) or {}
     if (current.get("release") or {}).get("version_code",0)>=payload.version_code:
         raise HTTPException(409,"A published update must have a higher version code")

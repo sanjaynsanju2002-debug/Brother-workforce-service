@@ -11,7 +11,11 @@ On the sign-in page or dashboard, tap **Check for app update**. A newer release 
 
 The 2.6 pilot used a temporary certificate. Keep using it until BWS publishes the first permanent release. Before migrating, confirm the employee ID and PIN are available. Uninstall the pilot once, install the verified release, sign in and enable reminders. Subsequent releases must use the same private key. An Android update can restart the app and prompt for login. Attendance remains on the server.
 
-## One-time signing setup for a new BWS identity
+## Existing production identity
+
+Always use the original encrypted BWS signing backup and verify its public fingerprint against the published bws-release.json. Never post the password, keystore, or a backup link to a public issue. To sign offline, run **Build BWS Attendance Android APK** on main with **production_release** unchecked. Download the unsigned offline input to a private working directory on the owner computer. Compare the aligned.apk digest with the build log. Extract aligned.apk into android-attendance/build. Configure ANDROID_HOME, BWS_KEYSTORE (private path outside the repository), BWS_KEY_ALIAS (bwsattendance), BWS_STORE_PASSWORD, BWS_KEY_PASSWORD (same password), and BWS_ANDROID_SIGNER_SHA256 (public fingerprint). Load passwords using a local secure prompt or password manager. Run `bash android-attendance/release.sh`, verify the output, then follow release steps 3–5. Clear the secret environment variables after signing.
+
+## Optional one-time setup for GitHub signing
 
 Use a trusted owner computer with JDK 17, Python 3.10+ and GitHub CLI authenticated to the BWS repository. Protect GitHub access with MFA and restrict workflow changes. If a company production key already exists, keep it and configure the existing keystore directly. Never create a replacement to fix a failed build.
 
@@ -22,10 +26,10 @@ Use a trusted owner computer with JDK 17, Python 3.10+ and GitHub CLI authentica
 ## Release procedure
 
 1. Keep `in.brothersworkforcesolutions.attendance` and increase both Android versionCode and versionName on each update. The first permanent version uses code 9. Review the code on main.
-2. Run **Build BWS Attendance Android APK** on main with **production_release** checked. The workflow tests a disposable signature and runs an Android 14 upgrade test. It signs the same aligned APK with the permanent certificate, checks the pinned fingerprint and creates the production artifact. Normal pushes produce no distributable pilot.
+2. For the optional GitHub signing path only, run **Build BWS Attendance Android APK** on main with **production_release** checked. The workflow tests a disposable signature and runs an Android 14 upgrade test. It signs the same aligned APK with the permanent certificate, checks the pinned fingerprint and creates the production artifact. Normal pushes produce no distributable pilot.
 3. Check the signed artifact on a BWS phone. For an existing production release, install over that version without uninstalling. Verify reminders, attendance, employee access and My Payslips. Keep the working installation if the update fails.
 4. Publish the versioned APK from the release artifact to `frontend/public/downloads/` and its public release.json as `frontend/public/downloads/bws-release.json` in the same reviewed change. Preserve older URLs. Verify the actual downloaded file against the release digest.
-5. In **App releases**, use the five exact values from release.json and select **Publish trusted update**. Use the direct BWS HTTPS link. Android 2.7 rejects Drive links and redirected downloads. Confirm that the app-release endpoint returns this version. To fix an issue publish a higher version with the same key.
+5. Under **Workforce → Workforce Operations → App releases**, verify the displayed version and fingerprints and select **Publish trusted update**. Use the direct BWS HTTPS link. Android 2.7 rejects Drive links and redirected downloads. Confirm that the app-release endpoint returns this version. To fix an issue publish a higher version with the same key.
 
 ## Build and test
 
