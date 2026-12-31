@@ -77,6 +77,28 @@ jobs:
           test "$booted" = true
           adb shell input keyevent 82
           BWS_CI_TEST_ONLY=1 bash android-attendance/upgrade-test.sh
+      - name: Stage tested unsigned input for offline signing
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/improve/android-stable-signing' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/offline/tools"
+          cp android-attendance/build/aligned.apk "$RUNNER_TEMP/offline/"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging android-attendance/build/aligned.apk > "$RUNNER_TEMP/offline/badging.txt"
+          cd "$RUNNER_TEMP/offline"
+          # Collect the open source Ubuntu signer with its license notices for the offline owner.
+          sudo apt-get -qq update -o Acquire::Retries=3
+          apt-get download apksigner libapksig-java
+          for file in *.deb; do dpkg-deb -x "$file" tools; done
+          java -cp 'tools/usr/share/java/*' com.android.apksigner.ApkSignerTool version
+          sha256sum aligned.apk *.deb
+          rm -r tools
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/improve/android-stable-signing' }}
+        with:
+          name: BWS_Unsigned_Offline_Input
+          path: ${{ runner.temp }}/offline
+          if-no-files-found: error
+          retention-days: 1
       - name: Sign only the tested aligned APK for a manual release on main
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.production_release && github.ref == 'refs/heads/main' }}
         env:
